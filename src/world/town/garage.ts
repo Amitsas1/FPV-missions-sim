@@ -2,12 +2,16 @@ import { box } from '../collision';
 import { type Built, addBox, addRamp, addWall } from './built';
 import type { BuildingSpec } from './layout';
 
-const CONCRETE = 0xaaa69f;
-const COLUMN = 0xbab6ae;
-const PARAPET = 0xbab6ae; // same as the columns: their faces meet the parapets
-const RAMP = 0x9e9a93;
-const FLOOR = 0x8f8b85;
-const CARS = [0x9b2f2f, 0x2f4f7f, 0xd8d8d2, 0x333638, 0x6b7a3a];
+/** Garage colours (the cars are plain colours; everything else is concrete). */
+export const GARAGE_COLOURS = {
+  concrete: 0xaaa69f,
+  column: 0xbab6ae,
+  parapet: 0xbab6ae, // same as the columns: their faces meet the parapets
+  ramp: 0x9e9a93,
+  floor: 0x8f8b85,
+  cars: [0x9b2f2f, 0x2f4f7f, 0xd8d8d2, 0x333638, 0x6b7a3a],
+};
+const { concrete: CONCRETE, column: COLUMN, parapet: PARAPET, ramp: RAMP, floor: FLOOR, cars: CARS } = GARAGE_COLOURS;
 
 /** Garage sizes, metres. */
 export const GARAGE = {

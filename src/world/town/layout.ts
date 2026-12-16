@@ -99,6 +99,14 @@ export const STREETS = {
 export const WALL_COLOURS = [0xf2ead8, 0xe8d3a8, 0xd9a86c, 0xc9795a, 0xe5c8a0, 0xbcc9c4, 0xd8b3a3, 0xefe2c4];
 export const ROOF_TERRACOTTA = 0xb4634a;
 export const ROOF_PALE = 0xd6cbb8;
+/** Colours of the named buildings and props. */
+export const SPECIAL_COLOURS = {
+  church: 0xefe6d2,
+  tower: 0xd9c4a0,
+  garage: 0xaaa69f,
+  fountain: 0xd2c6ae,
+  bridge: 0xe0c9a2,
+};
 
 /** Small, repeatable random numbers: the same town every time. */
 function random(seed: number): () => number {
@@ -230,7 +238,7 @@ export function createTownLayout(seed = 1): TownLayout {
     x0: nw2.x0,
     floors: 1,
     floorHeight: 11,
-    colour: 0xefe6d2,
+    colour: SPECIAL_COLOURS.church,
     roof: ROOF_TERRACOTTA,
     interior: 'church',
   });
@@ -265,8 +273,8 @@ export function createTownLayout(seed = 1): TownLayout {
     ...garage,
     floors: 3,
     floorHeight: 3,
-    colour: 0xaaa69f,
-    roof: 0xaaa69f,
+    colour: SPECIAL_COLOURS.garage,
+    roof: SPECIAL_COLOURS.garage,
     front: 'n',
   });
 
@@ -282,7 +290,7 @@ export function createTownLayout(seed = 1): TownLayout {
     z1: -t + 8,
     floors: 1,
     floorHeight: 30,
-    colour: 0xd9c4a0,
+    colour: SPECIAL_COLOURS.tower,
     roof: ROOF_TERRACOTTA,
     front: 's',
   });
@@ -298,14 +306,14 @@ export function createTownLayout(seed = 1): TownLayout {
     { kind: 'alley', x0: 64, x1: 68, z0: STREETS.e.half, z1: 23 },
   ];
 
-  const stone = 0xd2c6ae;
+  const stone = SPECIAL_COLOURS.fountain;
   const props: Prop[] = [
     // fountain in the middle of the square
     { x0: -3.5, y0: 0, z0: -3.5, x1: 3.5, y1: 0.7, z1: 3.5, colour: stone },
     { x0: -0.6, y0: 0.7, z0: -0.6, x1: 0.6, y1: 2.6, z1: 0.6, colour: stone },
     { x0: -1.4, y0: 2.6, z0: -1.4, x1: 1.4, y1: 2.9, z1: 1.4, colour: stone },
     // a covered bridge over the Old lane, joining the houses on both sides
-    { x0: -STREETS.s.half - 0.5, y0: 3.8, z0: 60, x1: STREETS.s.half + 0.5, y1: 6.2, z1: 64, colour: 0xe0c9a2 },
+    { x0: -STREETS.s.half - 0.5, y0: 3.8, z0: 60, x1: STREETS.s.half + 0.5, y1: 6.2, z1: 64, colour: SPECIAL_COLOURS.bridge },
   ];
 
   return {

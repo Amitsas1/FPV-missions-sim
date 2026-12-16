@@ -17,6 +17,33 @@ export interface WallSpec {
   d0: number;
   d1: number;
   colour: number;
+  /** Colour of the +d surface, if different (e.g. a floor's top, over a lighter ceiling). */
+  colour2?: number;
+}
+
+/** How a colour is drawn: which surface (material) and how many metres one texture copy covers. */
+export interface Look {
+  surface: number;
+  tile: readonly [number, number];
+}
+
+const PLAIN: Look = { surface: 0, tile: [1, 1] };
+
+/** One run of triangles drawn with the same surface (vertex offsets). */
+export interface SurfaceGroup {
+  surface: number;
+  start: number;
+  count: number;
+}
+
+/**
+ * Texture coordinates in metres, the same everywhere in the world, so
+ * neighbouring faces line up with no seams: flat faces use x and z,
+ * upright faces use the distance along the wall and the height.
+ */
+export function worldUV(p: readonly number[], n: readonly number[]): [number, number] {
+  if (Math.abs(n[1]) > 0.5) return [p[0], p[2]];
+  return Math.abs(n[0]) > Math.abs(n[2]) ? [p[2], p[1]] : [p[0], p[1]];
 }
 
 /**
@@ -24,16 +51,69 @@ export interface WallSpec {
  * one surface each side plus the inside faces of every door and window,
  * so there are no hidden faces between wall pieces to show through as lines.
  * Plain arrays; townScene.ts turns them into a Three.js geometry.
+ *
+ * Each colour is drawn with a surface (`look`), and each face can be
+ * darkened (`shade`, e.g. inside buildings, where the sky does not reach).
  */
 export class MeshData {
   readonly positions: number[] = [];
   readonly normals: number[] = [];
   readonly colours: number[] = [];
+  readonly uvs: number[] = [];
+  /** Surface of each triangle. */
+  readonly surfaces: number[] = [];
 
-  constructor(private readonly rgb: (hex: number) => [number, number, number]) {}
+  constructor(
+    private readonly rgb: (hex: number) => [number, number, number],
+    private readonly look: (hex: number) => Look = () => PLAIN,
+    private readonly shade: (centre: number[], normal: number[]) => number = () => 1,
+  ) {}
 
   get triangles(): number {
     return this.positions.length / 9;
+  }
+
+  /** Two triangles (six corners) sharing one normal and colour. */
+  private emit(corners: number[][], n: number[], colour: number): void {
+    const centre = [0, 1, 2].map((k) => corners.reduce((sum, p) => sum + p[k], 0) / corners.length);
+    const f = this.shade(centre, n);
+    const [r, g, b] = this.rgb(colour);
+    const { surface, tile } = this.look(colour);
+    for (const p of corners) {
+      this.positions.push(p[0], p[1], p[2]);
+      this.normals.push(n[0], n[1], n[2]);
+      this.colours.push(r * f, g * f, b * f);
+      const [u, v] = worldUV(p, n);
+      this.uvs.push(u / tile[0], v / tile[1]);
+    }
+    for (let i = 0; i < corners.length / 3; i++) this.surfaces.push(surface);
+  }
+
+  /**
+   * All attributes reordered so each surface's triangles are together,
+   * plus the groups (one draw call per surface).
+   */
+  grouped(): { positions: Float32Array; normals: Float32Array; colours: Float32Array; uvs: Float32Array; groups: SurfaceGroup[] } {
+    const n = this.triangles;
+    const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => this.surfaces[a] - this.surfaces[b] || a - b);
+    const positions = new Float32Array(n * 9);
+    const normals = new Float32Array(n * 9);
+    const colours = new Float32Array(n * 9);
+    const uvs = new Float32Array(n * 6);
+    const groups: SurfaceGroup[] = [];
+    order.forEach((tri, i) => {
+      for (let k = 0; k < 9; k++) {
+        positions[i * 9 + k] = this.positions[tri * 9 + k];
+        normals[i * 9 + k] = this.normals[tri * 9 + k];
+        colours[i * 9 + k] = this.colours[tri * 9 + k];
+      }
+      for (let k = 0; k < 6; k++) uvs[i * 6 + k] = this.uvs[tri * 6 + k];
+      const surface = this.surfaces[tri];
+      const last = groups[groups.length - 1];
+      if (last && last.surface === surface) last.count += 3;
+      else groups.push({ surface, start: i * 3, count: 3 });
+    });
+    return { positions, normals, colours, uvs, groups };
   }
 
   /**
@@ -59,12 +139,7 @@ export class MeshData {
     const tris = sign > 0 ? [a, b, cc, a, cc, d] : [a, cc, b, a, d, cc];
     const n = [0, 0, 0];
     n[axis] = sign;
-    const [r, g, bl] = this.rgb(colour);
-    for (const p of tris) {
-      this.positions.push(p[0], p[1], p[2]);
-      this.normals.push(n[0], n[1], n[2]);
-      this.colours.push(r, g, bl);
-    }
+    this.emit(tris, n, colour);
   }
 
   /**
@@ -82,12 +157,7 @@ export class MeshData {
     const ordered = n[0] * outward[0] + n[1] * outward[1] + n[2] * outward[2] >= 0 ? corners : [...corners].reverse();
     if (ordered !== corners) n = n.map((v) => -v);
     const [a, b, c, d] = ordered;
-    const [r, g, bl] = this.rgb(colour);
-    for (const p of [a, b, c, a, c, d]) {
-      this.positions.push(p[0], p[1], p[2]);
-      this.normals.push(n[0], n[1], n[2]);
-      this.colours.push(r, g, bl);
-    }
+    this.emit([a, b, c, a, c, d], n, colour);
   }
 
   /** A sloped slab (garage ramp): sloped top and bottom, upright sides and ends. */
@@ -134,7 +204,7 @@ export class MeshData {
     for (const r of cutHoles(o, w.holes)) {
       const [lo, hi] = range([r.s0, r.s1], [r.t0, r.t1], D);
       this.face(w.d, -1, w.d0, lo, hi, w.colour);
-      this.face(w.d, 1, w.d1, lo, hi, w.colour);
+      this.face(w.d, 1, w.d1, lo, hi, w.colour2 ?? w.colour);
     }
     // inside faces of each hole (none where a hole meets the edge, e.g. under a door)
     for (const h of clipHoles(o, w.holes)) {

@@ -19,8 +19,12 @@ export const OPENINGS = {
   stairwell: { w: 3.2, d: 2.6 },
 };
 
-const SLAB_COLOUR = 0xbdb5a8;
-const STONE = 0xd6cbb6;
+export const SLAB_COLOUR = 0xe2dccf;
+export const STONE = 0xd6cbb6;
+/** Wooden landings in the bell tower, the bell, and the floors laid inside hollow buildings. */
+export const LANDING_WOOD = 0x8a6a4a;
+export const BELL = 0x8a6a3a;
+export const FLOOR_TILES = 0xb59878;
 
 const opposite: Record<Side, Side> = { n: 's', s: 'n', e: 'w', w: 'e' };
 
@@ -107,8 +111,8 @@ function wallSpan(spec: BuildingSpec, side: Side, t: number): [number, number] {
 }
 
 /** A horizontal slab over the footprint's inside, with optional holes (x as s, z as t). */
-function slab(out: Built, x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, holes: Rect[], colour: number): void {
-  addWall(out, { s: 0, t: 2, d: 1, outer: { s0: x0, s1: x1, t0: z0, t1: z1 }, holes, d0: y0, d1: y1, colour });
+function slab(out: Built, x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, holes: Rect[], colour: number, top = colour): void {
+  addWall(out, { s: 0, t: 2, d: 1, outer: { s0: x0, s1: x1, t0: z0, t1: z1 }, holes, d0: y0, d1: y1, colour, colour2: top });
 }
 
 /** A world box's footprint as a slab hole (x as s, z as t). */
@@ -186,8 +190,10 @@ function shellParts(spec: BuildingSpec, out: Built): void {
     const y = f * fh;
     const z = stairZone(frame, plan, f - 1);
     const hole = footprint(frame.box(z.a0, z.a1, z.b0, z.b1, 0, 0));
-    slab(out, ix0, iz0, ix1, iz1, y - OPENINGS.slab, y, [hole], SLAB_COLOUR);
+    slab(out, ix0, iz0, ix1, iz1, y - OPENINGS.slab, y, [hole], SLAB_COLOUR, tall ? STONE : FLOOR_TILES);
   }
+  // a floor laid inside (drawn only: the ground is what you land on)
+  parts.push({ b: box(ix0, -0.05, iz0, ix1, 0.02, iz1), colour: tall ? STONE : FLOOR_TILES, solid: false, drawn: true });
   // roof over everything: a light ceiling underneath, roof colour on top
   parts.push({ b: box(spec.x0, h - 0.3, spec.z0, spec.x1, h - 0.06, spec.z1), colour: SLAB_COLOUR, solid: true, drawn: true });
   parts.push({ b: box(spec.x0, h - 0.06, spec.z0, spec.x1, h, spec.z1), colour: spec.roof, solid: true, drawn: true });
@@ -222,17 +228,18 @@ function towerParts(spec: BuildingSpec, out: Built): void {
   parts.push({ b: box(spec.x0 - 0.3, h - 0.4, spec.z0 - 0.3, spec.x1 + 0.3, h, spec.z1 + 0.3), colour: STONE, solid: true, drawn: true });
   const cx = (spec.x0 + spec.x1) / 2;
   const cz = (spec.z0 + spec.z1) / 2;
+  parts.push({ b: box(spec.x0 + t, -0.05, spec.z0 + t, spec.x1 - t, 0.02, spec.z1 - t), colour: STONE, solid: false, drawn: true });
   // two wooden landings in the shaft, holes in opposite corners: zig-zag up to the belfry
   for (const l of TOWER_LANDINGS) {
     const hx = cx + l.dx;
     const hz = cz + l.dz;
     const hole = { s0: hx - 1.5, s1: hx + 1.5, t0: hz - 1.5, t1: hz + 1.5 };
-    slab(out, spec.x0 + t, spec.z0 + t, spec.x1 - t, spec.z1 - t, l.y - 0.2, l.y, [hole], 0x8a6a4a);
+    slab(out, spec.x0 + t, spec.z0 + t, spec.x1 - t, spec.z1 - t, l.y - 0.2, l.y, [hole], LANDING_WOOD);
   }
   // spire and bell
   parts.push({ b: box(cx - 2, h, cz - 2, cx + 2, h + 2, cz + 2), colour: spec.roof, solid: true, drawn: true });
   parts.push({ b: box(cx - 1, h + 2, cz - 1, cx + 1, h + 4.5, cz + 1), colour: spec.roof, solid: true, drawn: true });
-  parts.push({ b: box(cx - 0.8, belfry.y0 + 1.6, cz - 0.8, cx + 0.8, belfry.y0 + 3.2, cz + 0.8), colour: 0x8a6a3a, solid: true, drawn: true });
+  parts.push({ b: box(cx - 0.8, belfry.y0 + 1.6, cz - 0.8, cx + 0.8, belfry.y0 + 3.2, cz + 0.8), colour: BELL, solid: true, drawn: true });
 }
 
 /**
@@ -275,7 +282,7 @@ function arcadeParts(spec: BuildingSpec): Part[] {
   return parts;
 }
 
-const PAVING_COLOURS = { square: 0xd3c7b0, road: 0x7d7a76, street: 0xb3a892, lane: 0xc2b59c, alley: 0xb9ae99 };
+export const PAVING_COLOURS = { square: 0xd3c7b0, road: 0x7d7a76, street: 0xb3a892, lane: 0xc2b59c, alley: 0xb9ae99 };
 
 /** The whole town: buildings, props and (not solid) paving. */
 export function buildTown(layout: TownLayout): Built {

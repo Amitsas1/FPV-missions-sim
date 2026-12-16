@@ -5,10 +5,10 @@ RC radio (EdgeTX over USB), an Xbox or PlayStation controller, or on-screen touc
 
 Status: early prototype, built step by step. See the build order in the project plan.
 
-## The town (grey-box)
+## The town
 
-A fictional Mediterranean town centre, still in plain colours (textures come later). You start on the
-south side of the square, facing north. Around you:
+A fictional Mediterranean town centre on a sunny afternoon. You start on the south side of the square,
+facing north. Around you:
 
 - **The square** (50 × 50 m) with a fountain, the **church** on the north side, an **arcade** to fly
   under on the west side, and the **bell tower** in the north-east corner: go in at the bottom door,
@@ -24,6 +24,15 @@ south side of the square, facing north. Around you:
   The church has pews, two rows of columns to slalom and an altar at the back.
 - **The parking garage** behind the Main road (turn in at the driveway): three open decks on a grid of
   columns, parked cars, and a ramp up to each level. Climb all the ramps and fly off the open roof.
+
+**The look.** Photo textures (free CC0 ones from ambientCG, see `public/textures/CREDITS.md`) on every
+surface: plaster on the houses, stone on the church and tower, clay roof tiles, cobbles on the square and
+streets, asphalt on the Main road, concrete in the garage and wooden floors inside. Each house keeps its
+own plaster colour. The sun casts shadows around you, under a blue sky with a few clouds. Rooms are darker
+than the street, and the camera adjusts when you fly in or out of a building, like a real FPV camera
+(about half a second). Settings → Quality: **Low** (the phone default) uses smaller textures, no bump
+maps and softer shadows; **High** uses sharper textures with bump maps. The shadow detail changes on the
+next page load.
 
 **Crashes.** Scraping along a wall or skidding on the floor is fine: the quad bounces off. It only
 crashes when it hits something hard, straight on (Settings → Crashes: Easy never crashes, Normal above
@@ -80,7 +89,11 @@ are saved in the browser.
   `buildingGen.ts` (buildings → walls with door and window holes, floors, roofs),
   `interiors.ts` (rooms, stairs and furniture), `garage.ts` (the parking garage),
   `frame.ts` (a building's own front/back coordinates), `built.ts` (boxes, walls and ramps),
-  `meshData.ts` (walls and ramps → triangles), `townScene.ts` (draws it all as one mesh).
+  `meshData.ts` (walls and ramps → triangles with texture coordinates), `townScene.ts` (draws it all as
+  one mesh, one draw call per surface). `src/world/zones.ts`: indoor spaces and the camera's auto-exposure.
+- `src/render/surfaces.ts` — what every town colour is made of (plaster, stone, roof tiles…) and the texture
+  size in metres. `src/render/townLook.ts` — materials, textures, sky, sun and shadows.
+- `public/textures/` — the baked textures and their credits; `tools/bake-textures.sh` made them.
 - `src/render/`, `src/ui/`, `src/input/` — drawing, on-screen display, controls.
 
 ## Run it

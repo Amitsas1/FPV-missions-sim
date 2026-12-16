@@ -1,0 +1,78 @@
+import { type AABB, box } from './collision';
+import { OPENINGS } from './town/buildingGen';
+import { GARAGE } from './town/garage';
+import type { TownLayout } from './town/layout';
+
+/**
+ * Indoor spaces: the inside of every building you can fly into (rooms,
+ * the bell tower's shaft, the covered garage decks). Used to darken
+ * indoor surfaces when the town is built, and for the camera's
+ * auto-exposure while flying.
+ */
+export function interiorZones(layout: TownLayout): AABB[] {
+  const zones: AABB[] = [];
+  for (const b of layout.buildings) {
+    const h = b.floors * b.floorHeight;
+    if (b.kind === 'shell') {
+      const t = OPENINGS.wall;
+      zones.push(box(b.x0 + t, 0, b.z0 + t, b.x1 - t, h - 0.3, b.z1 - t));
+    } else if (b.kind === 'tower') {
+      const t = 0.5;
+      zones.push(box(b.x0 + t, 0, b.z0 + t, b.x1 - t, h - 0.4, b.z1 - t));
+    } else if (b.kind === 'garage') {
+      // everything under the top deck (the top deck is open to the sky)
+      zones.push(box(b.x0, 0, b.z0, b.x1, b.floors * GARAGE.level - GARAGE.slab, b.z1));
+    }
+  }
+  return zones;
+}
+
+/** Is point p inside any of the zones? */
+export function isInside(zones: readonly AABB[], p: { x: number; y: number; z: number }): boolean {
+  for (const z of zones) {
+    if (p.x > z.min.x && p.x < z.max.x && p.y > z.min.y && p.y < z.max.y && p.z > z.min.z && p.z < z.max.z) return true;
+  }
+  return false;
+}
+
+/** How much darker indoor surfaces are drawn (the sky light does not reach in). */
+export const INDOOR_SHADE = 0.6;
+/** Ceilings are lit by light bouncing off the floor, so they are darkened less. */
+export const CEILING_SHADE = 0.8;
+
+/**
+ * Brightness factor for a face of the town: faces that look into a room
+ * are darker. A face counts as indoors when a point just in front of it is
+ * inside, so the outside of a wall stays bright and its inside goes dark.
+ */
+export function faceShade(zones: readonly AABB[], centre: readonly number[], normal: readonly number[]): number {
+  const p = { x: centre[0] + normal[0] * 0.05, y: centre[1] + normal[1] * 0.05, z: centre[2] + normal[2] * 0.05 };
+  if (!isInside(zones, p)) return 1;
+  return normal[1] < -0.5 ? CEILING_SHADE : INDOOR_SHADE;
+}
+
+/** The camera's exposure outdoors and indoors, and how fast it adjusts. */
+export const EXPOSURE = { outside: 1, inside: 1.6, seconds: 0.6 };
+
+/**
+ * Auto-exposure, like a real FPV camera: flying into a building, the
+ * picture brightens over about half a second; flying out, it darkens again.
+ */
+export class AutoExposure {
+  value = EXPOSURE.outside;
+
+  /** Moves the exposure towards the target for `inside`; returns the new value. */
+  update(inside: boolean, dt: number): number {
+    const target = inside ? EXPOSURE.inside : EXPOSURE.outside;
+    // most of the way (95%) in EXPOSURE.seconds
+    const k = 1 - Math.exp((-3 * Math.max(0, dt)) / EXPOSURE.seconds);
+    this.value += (target - this.value) * k;
+    this.value = Math.min(EXPOSURE.inside, Math.max(EXPOSURE.outside, this.value));
+    return this.value;
+  }
+
+  /** Jump straight to the right exposure (after a reset). */
+  snap(inside: boolean): void {
+    this.value = inside ? EXPOSURE.inside : EXPOSURE.outside;
+  }
+}
