@@ -14,7 +14,7 @@ import { createRenderer, isTouchDevice } from './render/renderer';
 import { CalibrationWizard } from './ui/calibrationWizard';
 import { Osd } from './ui/osd';
 import { SettingsPanel } from './ui/settingsPanel';
-import { createTestArea } from './world/testArea';
+import { createTown } from './world/town/townScene';
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('view') as HTMLCanvasElement;
@@ -32,7 +32,7 @@ async function start(): Promise<void> {
   const ctx = await createRenderer(canvas, { forceWebGL: params.get('webgl') === '1' });
 
   const config = cloneConfig();
-  const level = createTestArea();
+  const level = createTown();
   const drone = new Drone(config);
   const respawn = (): void => drone.reset(level.spawn, level.spawn.yaw);
   respawn();
