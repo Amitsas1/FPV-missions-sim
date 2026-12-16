@@ -1,0 +1,190 @@
+import { type Settings, DEFAULT_SETTINGS, sanitize } from '../core/settings';
+
+type Field =
+  | { key: keyof Settings; label: string; kind: 'choice'; options: [string, string][] }
+  | { key: keyof Settings; label: string; kind: 'range'; min: number; max: number; step: number; unit: string }
+  | { key: keyof Settings; label: string; kind: 'toggle' };
+
+const FIELDS: { title: string; fields: Field[] }[] = [
+  {
+    title: 'Flying',
+    fields: [
+      { key: 'flightMode', label: 'Flight mode', kind: 'choice', options: [['angle', 'Angle (self-levelling)'], ['acro', 'Acro']] },
+      { key: 'ratePreset', label: 'Rates', kind: 'choice', options: [['soft', 'Soft (keyboard, gamepad)'], ['radio', 'Betaflight default (radio)']] },
+      { key: 'airMode', label: 'Air mode', kind: 'toggle' },
+    ],
+  },
+  {
+    title: 'Controller',
+    fields: [
+      { key: 'stickMode', label: 'Stick mode', kind: 'choice', options: [['2', 'Mode 2: throttle on left'], ['1', 'Mode 1: throttle on right']] },
+      { key: 'throttleStyle', label: 'Gamepad throttle', kind: 'choice', options: [['stick', 'Stick position (centre = 50%)'], ['hold', 'Holds when released']] },
+    ],
+  },
+  {
+    title: 'Camera',
+    fields: [
+      { key: 'uptilt', label: 'Camera uptilt', kind: 'range', min: 0, max: 60, step: 1, unit: '°' },
+      { key: 'fov', label: 'Field of view', kind: 'range', min: 70, max: 150, step: 1, unit: '°' },
+      { key: 'camera', label: 'View', kind: 'choice', options: [['fpv', 'FPV'], ['chase', 'Chase']] },
+    ],
+  },
+];
+
+/**
+ * A simple settings dialog. The game pauses while it is open.
+ * Every change is applied and saved immediately.
+ */
+export class SettingsPanel {
+  private readonly root: HTMLDivElement;
+  private readonly status: HTMLParagraphElement;
+  private readonly inputs = new Map<keyof Settings, HTMLInputElement | HTMLSelectElement>();
+
+  constructor(
+    parent: HTMLElement,
+    private readonly settings: Settings,
+    private readonly onChange: (s: Settings) => void,
+  ) {
+    this.root = document.createElement('div');
+    this.root.className = 'panel-backdrop';
+    this.root.hidden = true;
+    const panel = document.createElement('div');
+    panel.className = 'panel';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Settings');
+    this.root.appendChild(panel);
+
+    const h = document.createElement('h2');
+    h.textContent = 'Settings';
+    panel.appendChild(h);
+    this.status = document.createElement('p');
+    this.status.className = 'panel-status';
+    panel.appendChild(this.status);
+
+    for (const group of FIELDS) {
+      const fs = document.createElement('fieldset');
+      const lg = document.createElement('legend');
+      lg.textContent = group.title;
+      fs.appendChild(lg);
+      for (const f of group.fields) fs.appendChild(this.row(f));
+      panel.appendChild(fs);
+    }
+
+    const buttons = document.createElement('div');
+    buttons.className = 'panel-buttons';
+    const reset = button('Reset to defaults', () => {
+      Object.assign(this.settings, DEFAULT_SETTINGS);
+      this.refresh();
+      this.onChange(this.settings);
+    });
+    const close = button('Back to flying', () => this.close());
+    close.classList.add('primary');
+    buttons.append(reset, close);
+    panel.appendChild(buttons);
+
+    this.root.addEventListener('click', (e) => {
+      if (e.target === this.root) this.close();
+    });
+    parent.appendChild(this.root);
+    this.refresh();
+  }
+
+  get isOpen(): boolean {
+    return !this.root.hidden;
+  }
+
+  open(): void {
+    this.refresh();
+    this.root.hidden = false;
+    (this.root.querySelector('button.primary') as HTMLButtonElement | null)?.focus();
+  }
+
+  close(): void {
+    this.root.hidden = true;
+    (document.activeElement as HTMLElement | null)?.blur();
+  }
+
+  toggle(): void {
+    if (this.isOpen) this.close();
+    else this.open();
+  }
+
+  /** Line under the title, e.g. which controller is connected. */
+  setStatus(text: string): void {
+    if (this.status.textContent !== text) this.status.textContent = text;
+  }
+
+  refresh(): void {
+    for (const [key, input] of this.inputs) {
+      const v = this.settings[key];
+      if (input instanceof HTMLInputElement && input.type === 'checkbox') input.checked = Boolean(v);
+      else input.value = String(v);
+      this.updateRangeLabel(key);
+    }
+  }
+
+  private row(f: Field): HTMLElement {
+    const label = document.createElement('label');
+    label.className = 'panel-row';
+    const name = document.createElement('span');
+    name.textContent = f.label;
+    label.appendChild(name);
+
+    let input: HTMLInputElement | HTMLSelectElement;
+    if (f.kind === 'choice') {
+      const sel = document.createElement('select');
+      for (const [value, text] of f.options) {
+        const o = document.createElement('option');
+        o.value = value;
+        o.textContent = text;
+        sel.appendChild(o);
+      }
+      input = sel;
+    } else if (f.kind === 'range') {
+      const r = document.createElement('input');
+      r.type = 'range';
+      r.min = String(f.min);
+      r.max = String(f.max);
+      r.step = String(f.step);
+      const out = document.createElement('output');
+      out.dataset.unit = f.unit;
+      label.appendChild(r);
+      label.appendChild(out);
+      input = r;
+    } else {
+      const c = document.createElement('input');
+      c.type = 'checkbox';
+      input = c;
+    }
+    if (f.kind !== 'range') label.appendChild(input);
+
+    input.addEventListener('input', () => {
+      const raw: unknown =
+        input instanceof HTMLInputElement && input.type === 'checkbox'
+          ? input.checked
+          : f.kind === 'range' || f.key === 'stickMode'
+            ? Number(input.value)
+            : input.value;
+      const next = sanitize({ ...this.settings, [f.key]: raw } as Settings);
+      Object.assign(this.settings, next);
+      this.updateRangeLabel(f.key);
+      this.onChange(this.settings);
+    });
+    this.inputs.set(f.key, input);
+    return label;
+  }
+
+  private updateRangeLabel(key: keyof Settings): void {
+    const input = this.inputs.get(key);
+    const out = input?.parentElement?.querySelector('output');
+    if (input && out) out.textContent = `${input.value}${out.dataset.unit ?? ''}`;
+  }
+}
+
+function button(text: string, onClick: () => void): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = text;
+  b.addEventListener('click', onClick);
+  return b;
+}

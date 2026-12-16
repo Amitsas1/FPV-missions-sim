@@ -1,0 +1,72 @@
+import type { RatePresetName } from '../flight/config';
+import type { FlightMode } from '../flight/controller';
+
+/** Everything the player can change, saved in this browser (localStorage). */
+export interface Settings {
+  /** Mode 2 (most pilots): left stick throttle + yaw. Mode 1: left stick pitch + yaw. */
+  stickMode: 1 | 2;
+  /**
+   * Gamepad throttle:
+   *  'stick' = stick position is the throttle (bottom 0%, centre 50%, top 100%)
+   *  'hold'  = push up/down to change it; let go and it stays
+   */
+  throttleStyle: 'stick' | 'hold';
+  ratePreset: RatePresetName;
+  flightMode: FlightMode;
+  airMode: boolean;
+  /** FPV camera tilt, degrees (0–60). */
+  uptilt: number;
+  /** Horizontal field of view, degrees. */
+  fov: number;
+  camera: 'fpv' | 'chase';
+  showHelp: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  stickMode: 2,
+  throttleStyle: 'stick',
+  ratePreset: 'soft',
+  flightMode: 'angle',
+  airMode: true,
+  uptilt: 25,
+  fov: 110,
+  camera: 'fpv',
+  showHelp: true,
+};
+
+const KEY = 'fpvmissions.settings.v1';
+
+export function loadSettings(): Settings {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return sanitize({ ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) });
+  } catch {
+    // private browsing or corrupt data: fall back to defaults
+  }
+  return { ...DEFAULT_SETTINGS };
+}
+
+export function saveSettings(s: Settings): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    // storage full or blocked: settings just won't persist
+  }
+}
+
+/** Keep hand-edited or old saved values inside sensible limits. */
+export function sanitize(s: Settings): Settings {
+  const num = (v: unknown, lo: number, hi: number, d: number): number =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
+  return {
+    stickMode: s.stickMode === 1 ? 1 : 2,
+    throttleStyle: s.throttleStyle === 'hold' ? 'hold' : 'stick',
+    ratePreset: s.ratePreset === 'radio' ? 'radio' : 'soft',
+    flightMode: s.flightMode === 'acro' ? 'acro' : 'angle',
+    airMode: s.airMode !== false,
+    uptilt: num(s.uptilt, 0, 60, DEFAULT_SETTINGS.uptilt),
+    fov: num(s.fov, 70, 150, DEFAULT_SETTINGS.fov),
+    camera: s.camera === 'chase' ? 'chase' : 'fpv',
+    showHelp: s.showHelp !== false,
+  };
+}

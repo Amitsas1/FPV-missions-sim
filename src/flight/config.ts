@@ -65,6 +65,14 @@ export interface ControllerConfig {
   rateIRelax: number;
   /** Angle mode: how hard it pulls back to the target tilt, 1/s. */
   angleGain: number;
+}
+
+/**
+ * How strongly the quad answers the sticks. Swappable at any time:
+ * a radio pilot wants Betaflight's rates, a keyboard or gamepad needs softer ones.
+ */
+export interface FlightProfile {
+  rates: Rates;
   /** Angle mode: tilt at full stick, degrees. */
   angleMaxTilt: number;
   /** Angle mode: fastest self-levelling rotation, degrees/s. */
@@ -74,7 +82,8 @@ export interface ControllerConfig {
 export interface FlightConfig {
   quad: QuadConfig;
   controller: ControllerConfig;
-  rates: Rates;
+  /** The profile a new drone starts with (see RATE_PRESETS). */
+  profile: FlightProfile;
   /** Physics steps per second. */
   physicsHz: number;
   /** Hitting something faster than this (m/s, straight into it) is a crash. */
@@ -82,11 +91,29 @@ export interface FlightConfig {
   gravity: number;
 }
 
-/** Betaflight 4.x default Actual rates. */
-export const DEFAULT_RATES: Rates = {
-  roll: { center: 70, max: 670, expo: 0.54 },
-  pitch: { center: 70, max: 670, expo: 0.54 },
-  yaw: { center: 70, max: 670, expo: 0.54 },
+export type RatePresetName = 'soft' | 'radio';
+
+export const RATE_PRESETS: Record<RatePresetName, FlightProfile> = {
+  /** Keyboard, gamepad and touch: a key or a short thumbstick is easy to push all the way. */
+  soft: {
+    rates: {
+      roll: { center: 50, max: 300, expo: 0.4 },
+      pitch: { center: 50, max: 300, expo: 0.4 },
+      yaw: { center: 50, max: 180, expo: 0.3 },
+    },
+    angleMaxTilt: 30,
+    angleMaxRate: 300,
+  },
+  /** Betaflight 4.x default Actual rates, for a real radio. */
+  radio: {
+    rates: {
+      roll: { center: 70, max: 670, expo: 0.54 },
+      pitch: { center: 70, max: 670, expo: 0.54 },
+      yaw: { center: 70, max: 670, expo: 0.54 },
+    },
+    angleMaxTilt: 55,
+    angleMaxRate: 450,
+  },
 };
 
 export const DEFAULT_CONFIG: FlightConfig = {
@@ -110,10 +137,8 @@ export const DEFAULT_CONFIG: FlightConfig = {
     rateILimit: 60,
     rateIRelax: 1.5,
     angleGain: 8,
-    angleMaxTilt: 55,
-    angleMaxRate: 450,
   },
-  rates: DEFAULT_RATES,
+  profile: RATE_PRESETS.radio,
   physicsHz: 500,
   crashSpeed: 3.5,
   gravity: 9.81,

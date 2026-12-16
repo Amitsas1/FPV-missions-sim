@@ -11,7 +11,9 @@ export class Osd {
   private readonly left: HTMLDivElement;
   private readonly right: HTMLDivElement;
   private readonly help: HTMLDivElement;
+  private readonly padLine: HTMLDivElement;
   private lastText = '';
+  private lastPad = '';
 
   constructor(parent: HTMLElement) {
     this.root = el('div', 'osd', parent);
@@ -20,20 +22,33 @@ export class Osd {
     this.right = el('div', 'osd-right', this.root);
     el('div', 'osd-cross', this.root);
     this.help = el('div', 'osd-help', this.root);
-    this.help.innerHTML =
+    this.padLine = el('div', '', this.help);
+    const text = el('div', '', this.help);
+    text.innerHTML =
       '<b>Keyboard</b>\n' +
       'W / S      throttle up / down\n' +
       'A / D      yaw\n' +
       'arrows     pitch and roll\n' +
       'Enter      arm / disarm\n' +
-      'R          reset\n' +
-      'M          Acro / Angle mode\n' +
-      'C          FPV / chase camera\n' +
-      'H          hide this help';
+      'R reset · M Acro/Angle · C camera\n' +
+      'Esc settings · H hide help\n' +
+      '<b>Xbox / PlayStation</b>\n' +
+      'A ✕ arm    B ○ reset\n' +
+      'X □ mode   Y △ camera\n' +
+      'Menu       settings';
   }
 
-  toggleHelp(): void {
-    this.help.hidden = !this.help.hidden;
+  setHelpVisible(visible: boolean): void {
+    this.help.hidden = !visible;
+  }
+
+  /** First line of the help box: is a controller connected? */
+  setControllerStatus(text: string, ok: boolean): void {
+    const key = text + ok;
+    if (key === this.lastPad) return;
+    this.lastPad = key;
+    this.padLine.className = ok ? 'pad-ok' : 'pad-warn';
+    this.padLine.textContent = text;
   }
 
   update(d: Drone, input: StickInput, view: string): void {
