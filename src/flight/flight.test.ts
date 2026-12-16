@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FixedStep } from '../core/fixedStep';
-import { cloneConfig, hoverThrottle, maxMotorThrust, type FlightConfig } from './config';
+import { RATE_PRESETS, cloneConfig, hoverThrottle, maxMotorThrust, type FlightConfig } from './config';
 import { FlightController, type FlightMode, type Sticks } from './controller';
 import { DEG, quatFromAxisAngle, rotateVec, vec3 } from './math';
 import { createQuadState, stepQuad, type QuadState } from './quad';
@@ -96,8 +96,8 @@ describe('Flight model', () => {
   it('full roll stick settles at the configured max roll rate (acro)', () => {
     const { s } = fly(cfg, { throttle: hoverThrottle(cfg), roll: 1, pitch: 0, yaw: 0 }, 0.6);
     const rollRate = -s.w.z / DEG; // roll right is negative w.z
-    expect(rollRate).toBeGreaterThan(cfg.rates.roll.max * 0.97);
-    expect(rollRate).toBeLessThan(cfg.rates.roll.max * 1.03);
+    expect(rollRate).toBeGreaterThan(cfg.profile.rates.roll.max * 0.97);
+    expect(rollRate).toBeLessThan(cfg.profile.rates.roll.max * 1.03);
   });
 
   it('snaps to the roll rate quickly without overshooting', () => {
@@ -112,21 +112,21 @@ describe('Flight model', () => {
       stepQuad(s, fc.update(s, { throttle: 0.4, roll: 1, pitch: 0, yaw: 0 }, true, dt), cfg2.quad, cfg2.gravity, dt);
       const r = -s.w.z / DEG;
       peak = Math.max(peak, r);
-      if (reached90 < 0 && r > 0.9 * cfg2.rates.roll.max) reached90 = i * dt;
+      if (reached90 < 0 && r > 0.9 * cfg2.profile.rates.roll.max) reached90 = i * dt;
     }
-    expect(peak).toBeLessThan(cfg2.rates.roll.max * 1.05);
+    expect(peak).toBeLessThan(cfg2.profile.rates.roll.max * 1.05);
     expect(reached90).toBeGreaterThan(0);
     expect(reached90).toBeLessThan(0.2);
   });
 
   it('full yaw stick settles at the configured max yaw rate', () => {
     const { s } = fly(cfg, { throttle: hoverThrottle(cfg), roll: 0, pitch: 0, yaw: 1 }, 1.0);
-    expect(-s.w.y / DEG).toBeGreaterThan(cfg.rates.yaw.max * 0.95);
+    expect(-s.w.y / DEG).toBeGreaterThan(cfg.profile.rates.yaw.max * 0.95);
   });
 
   it('keeps full control at zero throttle with air mode', () => {
     const { s } = fly(cfg, { throttle: 0, roll: 1, pitch: 0, yaw: 0 }, 0.4);
-    expect(-s.w.z / DEG).toBeGreaterThan(cfg.rates.roll.max * 0.9);
+    expect(-s.w.z / DEG).toBeGreaterThan(cfg.profile.rates.roll.max * 0.9);
   });
 
   it('acro holds its angle when the sticks are centred', () => {
@@ -155,7 +155,7 @@ describe('Flight model', () => {
 
   it('angle mode holds the commanded tilt', () => {
     const { s } = fly(cfg, { throttle: hoverThrottle(cfg), roll: 0.5, pitch: 0, yaw: 0 }, 1, { mode: 'angle' });
-    expect(tiltDeg(s)).toBeCloseTo(cfg.controller.angleMaxTilt * 0.5, 0);
+    expect(tiltDeg(s)).toBeCloseTo(cfg.profile.angleMaxTilt * 0.5, 0);
   });
 
   it('sticks move the quad the right way', () => {
@@ -186,6 +186,34 @@ describe('Flight model', () => {
 
   it('max motor thrust matches the thrust-to-weight setting', () => {
     expect(maxMotorThrust(cfg.quad, cfg.gravity) * 4).toBeCloseTo(cfg.quad.mass * cfg.gravity * cfg.quad.thrustToWeight, 6);
+  });
+});
+
+describe('Soft rate preset (keyboard and gamepad)', () => {
+  const cfg = cloneConfig();
+  cfg.profile = RATE_PRESETS.soft;
+
+  it('caps full roll stick at 300°/s', () => {
+    const { s } = fly(cfg, { throttle: hoverThrottle(cfg), roll: 1, pitch: 0, yaw: 0 }, 0.6);
+    expect(-s.w.z / DEG).toBeCloseTo(300, -1);
+  });
+
+  it('caps full yaw stick at 180°/s', () => {
+    const { s } = fly(cfg, { throttle: hoverThrottle(cfg), roll: 0, pitch: 0, yaw: 1 }, 1);
+    expect(-s.w.y / DEG).toBeGreaterThan(170);
+    expect(-s.w.y / DEG).toBeLessThan(190);
+  });
+
+  it('tilts only 30° at full stick in Angle mode', () => {
+    const { s } = fly(cfg, { throttle: hoverThrottle(cfg), roll: 1, pitch: 0, yaw: 0 }, 1, { mode: 'angle' });
+    expect(tiltDeg(s)).toBeCloseTo(30, 0);
+  });
+
+  it('can be swapped on a running controller', () => {
+    const fc = new FlightController(cloneConfig());
+    expect(fc.profile.rates.roll.max).toBe(670);
+    fc.profile = RATE_PRESETS.soft;
+    expect(fc.profile.rates.roll.max).toBe(300);
   });
 });
 

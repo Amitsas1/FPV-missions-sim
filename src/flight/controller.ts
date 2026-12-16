@@ -1,4 +1,4 @@
-import type { FlightConfig } from './config';
+import type { FlightConfig, FlightProfile } from './config';
 import { maxMotorThrust } from './config';
 import {
   type Quat,
@@ -43,6 +43,8 @@ export interface Sticks {
 export class FlightController {
   mode: FlightMode = 'acro';
   airMode = true;
+  /** Rates and Angle-mode limits in use; swap freely (keyboard vs radio). */
+  profile: FlightProfile;
 
   /** Rotation speed the controller is aiming for, body frame, rad/s (for the OSD/tests). */
   readonly targetRate = vec3();
@@ -51,7 +53,9 @@ export class FlightController {
   private hasLastRate = false;
   private readonly command: [number, number, number, number] = [0, 0, 0, 0];
 
-  constructor(private readonly cfg: FlightConfig) {}
+  constructor(private readonly cfg: FlightConfig) {
+    this.profile = cfg.profile;
+  }
 
   reset(): void {
     this.integral.x = this.integral.y = this.integral.z = 0;
@@ -68,7 +72,8 @@ export class FlightController {
       return cmd;
     }
     const c = this.cfg.controller;
-    const r = this.cfg.rates;
+    const p = this.profile;
+    const r = p.rates;
 
     // --- 1. what rotation speed do we want? ---
     const yawRate = actualRate(sticks.yaw, r.yaw) * DEG;
@@ -76,7 +81,7 @@ export class FlightController {
       this.targetRate.x = -actualRate(sticks.pitch, r.pitch) * DEG;
       this.targetRate.z = -actualRate(sticks.roll, r.roll) * DEG;
     } else {
-      angleModeRates(s.q, sticks, c.angleMaxTilt * DEG, c.angleGain, c.angleMaxRate * DEG, this.targetRate);
+      angleModeRates(s.q, sticks, p.angleMaxTilt * DEG, c.angleGain, p.angleMaxRate * DEG, this.targetRate);
     }
     this.targetRate.y = -yawRate;
 

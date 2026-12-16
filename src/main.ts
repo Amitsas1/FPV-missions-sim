@@ -1,13 +1,15 @@
 import * as THREE from 'three/webgpu';
 import { DebugOverlay } from './core/debugOverlay';
 import { FixedStep } from './core/fixedStep';
-import { cloneConfig } from './flight/config';
+import { type Settings, loadSettings, saveSettings } from './core/settings';
+import { RATE_PRESETS, cloneConfig } from './flight/config';
 import { Drone } from './game/drone';
-import { KeyboardInput } from './input/keyboard';
+import { InputManager } from './input/inputManager';
 import { CameraRig } from './render/cameraRig';
 import { DroneMesh } from './render/droneMesh';
 import { createRenderer } from './render/renderer';
 import { Osd } from './ui/osd';
+import { SettingsPanel } from './ui/settingsPanel';
 import { createTestArea } from './world/testArea';
 
 const params = new URLSearchParams(location.search);
@@ -28,20 +30,37 @@ async function start(): Promise<void> {
   const config = cloneConfig();
   const level = createTestArea();
   const drone = new Drone(config);
-  drone.mode = 'angle'; // keyboard flying is far easier self-levelling; M switches to Acro
   const respawn = (): void => drone.reset(level.spawn, level.spawn.yaw);
   respawn();
 
   const mesh = new DroneMesh();
   level.scene.add(mesh.group);
   const rig = new CameraRig();
-  const keyboard = new KeyboardInput();
+  const input = new InputManager();
   const osd = new Osd(ui);
   const physics = new FixedStep(config.physicsHz);
 
+  // ---- settings: load, apply, and re-apply on every change ----
+  const settings = loadSettings();
+  const applySettings = (s: Settings): void => {
+    drone.mode = s.flightMode;
+    drone.controller.airMode = s.airMode;
+    drone.controller.profile = RATE_PRESETS[s.ratePreset];
+    input.gamepad.stickMode = s.stickMode;
+    input.gamepad.throttleStyle = s.throttleStyle;
+    rig.uptilt = s.uptilt;
+    rig.hFov = s.fov;
+    rig.view = s.camera;
+    rig.setAspect(window.innerWidth / window.innerHeight);
+    osd.setHelpVisible(s.showHelp);
+    saveSettings(s);
+  };
+  const panel = new SettingsPanel(ui, settings, applySettings);
+  applySettings(settings);
+
   // The overlay is on by default while the project is young; ?debug=0 hides it.
   const overlay = params.get('debug') === '0' ? null : new DebugOverlay(ui, ctx.backend, ctx.renderer);
-  if (params.has('debug')) Object.assign(window, { fpv: { config, drone, rig } });
+  if (params.has('debug')) Object.assign(window, { fpv: { config, drone, rig, input, settings } });
 
   const onResize = (): void => {
     ctx.resize();
@@ -61,20 +80,33 @@ async function start(): Promise<void> {
     last = now;
     const dt = Math.min(frameMs / 1000, 0.1);
 
-    for (const action of keyboard.takeActions()) {
+    const sticks = input.update(dt);
+    for (const action of input.takeActions()) {
+      if (action === 'settings') panel.toggle();
+      if (panel.isOpen) continue; // only the settings button works while paused
       if (action === 'reset') {
-        keyboard.resetSticks();
+        input.resetSticks();
         respawn();
         physics.reset();
-      } else if (action === 'mode') drone.mode = drone.mode === 'acro' ? 'angle' : 'acro';
-      else if (action === 'camera') rig.toggle();
-      else if (action === 'help') osd.toggleHelp();
+      } else if (action === 'mode') {
+        settings.flightMode = drone.mode === 'acro' ? 'angle' : 'acro';
+        applySettings(settings);
+      } else if (action === 'camera') {
+        settings.camera = rig.view === 'fpv' ? 'chase' : 'fpv';
+        applySettings(settings);
+      } else if (action === 'help') {
+        settings.showHelp = !settings.showHelp;
+        applySettings(settings);
+      }
     }
-    const input = keyboard.update(dt);
 
-    const t0 = performance.now();
-    const alpha = physics.advance(dt, (step) => drone.step(step, input, input.arm, level.world));
-    physicsMs = physicsMs * 0.95 + (performance.now() - t0) * 0.05;
+    // paused while the settings panel is open
+    let alpha = 1;
+    if (!panel.isOpen) {
+      const t0 = performance.now();
+      alpha = physics.advance(dt, (step) => drone.step(step, sticks, sticks.arm, level.world));
+      physicsMs = physicsMs * 0.95 + (performance.now() - t0) * 0.05;
+    }
 
     // draw between the last two physics states so motion is smooth at any frame rate
     const s = drone.state;
@@ -92,12 +124,29 @@ async function start(): Promise<void> {
     rig.update(drawPos, drawRot, dt);
 
     ctx.renderer.render(level.scene, rig.camera);
-    osd.update(drone, input, rig.view);
+    osd.update(drone, sticks, rig.view);
+    const pad = controllerStatus(input);
+    osd.setControllerStatus(pad.text, pad.ok);
+    panel.setStatus(pad.text);
     if (overlay) {
-      overlay.extra = `physics ${physicsMs.toFixed(2)} ms (${physics.lastSteps} steps)`;
+      overlay.extra = `physics ${physicsMs.toFixed(2)} ms (${physics.lastSteps} steps)\ninput ${input.source}`;
       overlay.frame(frameMs);
     }
   });
+}
+
+function controllerStatus(input: InputManager): { text: string; ok: boolean } {
+  const g = input.gamepad;
+  switch (g.status) {
+    case 'standard':
+      return { text: `Controller connected${input.source === 'gamepad' ? ', flying' : ''}`, ok: true };
+    case 'other':
+      return { text: 'Radio/joystick found: calibration comes in the next update', ok: false };
+    case 'blocked':
+      return { text: 'This page is not allowed to use controllers', ok: false };
+    default:
+      return { text: 'Controller: move a stick or press a button to connect', ok: false };
+  }
 }
 
 start().catch((err: unknown) => {

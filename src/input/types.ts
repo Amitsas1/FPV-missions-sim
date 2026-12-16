@@ -10,4 +10,4 @@ export interface StickInput extends Sticks {
 }
 
 /** One-shot buttons (pressed this frame). */
-export type InputAction = 'reset' | 'mode' | 'camera' | 'help';
+export type InputAction = 'reset' | 'mode' | 'camera' | 'help' | 'settings';

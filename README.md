@@ -5,7 +5,7 @@ RC radio (EdgeTX over USB), an Xbox or PlayStation controller, or on-screen touc
 
 Status: early prototype, built step by step. See the build order in the project plan.
 
-## Fly it (keyboard, for now)
+## Fly it
 
 | Key | Action |
 | --- | --- |
@@ -16,7 +16,14 @@ Status: early prototype, built step by step. See the build order in the project 
 | R | reset to the start |
 | M | switch Acro / Angle mode (starts in Angle) |
 | C | FPV / chase camera |
+| Esc or P | settings (pauses the game) |
 | H | hide the help |
+
+**Xbox / PlayStation controller** (Mode 2 by default): left stick throttle + yaw, right stick pitch + roll.
+A/✕ arm, B/○ reset, X/□ Acro/Angle, Y/△ camera, Menu/Options settings.
+The browser only shows a controller after you move a stick or press a button.
+
+Settings (rates preset, stick mode, gamepad throttle style, camera uptilt and FOV) are saved in the browser.
 
 ## Code map
 

@@ -6,11 +6,11 @@ import type { InputAction, StickInput } from './types';
  *   A / D        yaw left / right
  *   arrow keys   pitch and roll (spring back to centre)
  *   Enter/Space  arm / disarm
- *   R reset · M Acro/Angle · C camera · H help
+ *   R reset · M Acro/Angle · C camera · H help · Esc/P settings
  */
 export class KeyboardInput {
   readonly sticks: StickInput = { throttle: 0, roll: 0, pitch: 0, yaw: 0, arm: false };
-  /** True once any flying key has been pressed. */
+  /** Set when a flying key is pressed; the input manager clears it every frame. */
   used = false;
 
   private readonly down = new Set<string>();
@@ -40,6 +40,7 @@ export class KeyboardInput {
       if (k === 'KeyM') this.actions.push('mode');
       if (k === 'KeyC') this.actions.push('camera');
       if (k === 'KeyH') this.actions.push('help');
+      if (k === 'Escape' || k === 'KeyP') this.actions.push('settings');
     } else {
       this.down.delete(k);
     }
@@ -60,9 +61,9 @@ export class KeyboardInput {
     const s = this.sticks;
     const key = (c: string): number => (this.down.has(c) ? 1 : 0);
     s.throttle = Math.min(1, Math.max(0, s.throttle + (key('KeyW') - key('KeyS')) * 0.4 * dt));
-    s.yaw = approach(s.yaw, key('KeyD') - key('KeyA'), dt * 4);
-    s.roll = approach(s.roll, key('ArrowRight') - key('ArrowLeft'), dt * 4);
-    s.pitch = approach(s.pitch, key('ArrowUp') - key('ArrowDown'), dt * 4);
+    s.yaw = approach(s.yaw, key('KeyD') - key('KeyA'), dt * 2.5);
+    s.roll = approach(s.roll, key('ArrowRight') - key('ArrowLeft'), dt * 2.5);
+    s.pitch = approach(s.pitch, key('ArrowUp') - key('ArrowDown'), dt * 2.5);
     return s;
   }
 }
