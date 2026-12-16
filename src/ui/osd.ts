@@ -51,7 +51,10 @@ export class Osd {
     this.padLine.textContent = text;
   }
 
-  update(d: Drone, input: StickInput, view: string): void {
+  /**
+   * @param armHint how to arm with the device in use, e.g. "Enter to arm"
+   */
+  update(d: Drone, input: StickInput, view: string, armHint = 'Enter to arm'): void {
     const s = d.state;
     let status = '';
     let cls = '';
@@ -67,7 +70,7 @@ export class Osd {
       status = 'DISARM, THEN ARM AGAIN';
       cls = 'warn';
     } else {
-      status = 'DISARMED · Enter to arm';
+      status = `DISARMED · ${armHint}`;
     }
     const speed = Math.hypot(s.v.x, s.v.y, s.v.z) * 3.6;
     const t = d.flightTime;

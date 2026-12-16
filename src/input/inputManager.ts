@@ -2,7 +2,7 @@ import { GamepadInput } from './gamepad';
 import { KeyboardInput } from './keyboard';
 import type { InputAction, StickInput } from './types';
 
-export type InputSource = 'keyboard' | 'gamepad';
+export type InputSource = 'keyboard' | 'gamepad' | 'radio';
 
 /**
  * Picks which device flies the quad: whichever was touched last. Each device
@@ -16,13 +16,15 @@ export class InputManager {
   update(dt: number): StickInput {
     const keys = this.keyboard.update(dt);
     const pad = this.gamepad.update(dt);
+    const padSource: InputSource = this.gamepad.status === 'radio' ? 'radio' : 'gamepad';
 
-    if (this.gamepad.active) this.source = 'gamepad';
+    if (this.gamepad.active) this.source = padSource;
     if (this.keyboard.used) this.source = 'keyboard';
     this.keyboard.used = false; // "a flying key was pressed since last frame"
     if (!pad) this.source = 'keyboard';
+    else if (this.source !== 'keyboard') this.source = padSource;
 
-    return this.source === 'gamepad' && pad ? pad : keys;
+    return this.source !== 'keyboard' && pad ? pad : keys;
   }
 
   takeActions(): InputAction[] {

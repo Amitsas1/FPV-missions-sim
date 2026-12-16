@@ -47,3 +47,24 @@ html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: 
 .panel-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .osd-help .pad-ok { color: #54e08a; }
 .osd-help .pad-warn { color: #ffcc4d; }
+.panel-row > button { grid-column: 2 / 4; }
+
+/* ---- radio calibration wizard ---- */
+.wizard { width: min(560px, 100%); }
+.wizard-text { min-height: 3em; margin: 4px 0 10px; font-size: 15px; line-height: 1.45; }
+.wizard-progress { height: 8px; margin: 0 0 12px; border-radius: 4px; background: #1b2330; overflow: hidden; }
+.wizard-progress > div { height: 100%; width: 0; background: #54e08a; transition: width 0.1s; }
+.wizard-bars { display: grid; gap: 4px; margin-bottom: 10px; }
+.wizard-bars:empty { display: none; }
+.wizard-bars-title { color: #3fd8e8; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.bar-row { display: grid; grid-template-columns: 5.5em 1fr minmax(4.5em, auto); align-items: center; gap: 8px;
+  font: 12px ui-monospace, Menlo, Consolas, monospace; color: #8b95a7; }
+.bar-row.assigned { color: #e7ebf1; }
+.bar-row.active { color: #ffcc4d; }
+.bar-row > span:last-child { text-align: right; }
+.bar-track { position: relative; height: 12px; border-radius: 3px; background: #1b2330; overflow: hidden; }
+.bar-track.centred::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #4a5568; }
+.bar-fill { position: absolute; top: 0; bottom: 0; left: 50%; width: 0; background: #3fd8e8; }
+.bar-row.active .bar-fill { background: #ffcc4d; }
+.reverse { display: flex; align-items: center; gap: 4px; font-size: 12px; color: #8b95a7; }
+.arm-state { grid-column: 2 / 4; color: #e7ebf1; }

@@ -8,6 +8,7 @@ import { InputManager } from './input/inputManager';
 import { CameraRig } from './render/cameraRig';
 import { DroneMesh } from './render/droneMesh';
 import { createRenderer } from './render/renderer';
+import { CalibrationWizard } from './ui/calibrationWizard';
 import { Osd } from './ui/osd';
 import { SettingsPanel } from './ui/settingsPanel';
 import { createTestArea } from './world/testArea';
@@ -45,7 +46,6 @@ async function start(): Promise<void> {
   const applySettings = (s: Settings): void => {
     drone.mode = s.flightMode;
     drone.controller.airMode = s.airMode;
-    drone.controller.profile = RATE_PRESETS[s.ratePreset];
     input.gamepad.stickMode = s.stickMode;
     input.gamepad.throttleStyle = s.throttleStyle;
     rig.uptilt = s.uptilt;
@@ -55,7 +55,15 @@ async function start(): Promise<void> {
     osd.setHelpVisible(s.showHelp);
     saveSettings(s);
   };
-  const panel = new SettingsPanel(ui, settings, applySettings);
+  const wizard = new CalibrationWizard(
+    ui,
+    () => input.gamepad.reloadProfiles(),
+    () => panel.open(), // back to settings after the wizard
+  );
+  const panel = new SettingsPanel(ui, settings, applySettings, () => {
+    panel.close();
+    wizard.open();
+  });
   applySettings(settings);
 
   // The overlay is on by default while the project is young; ?debug=0 hides it.
@@ -82,6 +90,10 @@ async function start(): Promise<void> {
 
     const sticks = input.update(dt);
     for (const action of input.takeActions()) {
+      if (wizard.isOpen) {
+        if (action === 'settings') wizard.close();
+        continue;
+      }
       if (action === 'settings') panel.toggle();
       if (panel.isOpen) continue; // only the settings button works while paused
       if (action === 'reset') {
@@ -100,9 +112,13 @@ async function start(): Promise<void> {
       }
     }
 
-    // paused while the settings panel is open
+    // radio and keyboard/gamepad each have their own rates
+    drone.controller.profile = RATE_PRESETS[input.source === 'radio' ? settings.radioRatePreset : settings.ratePreset];
+    wizard.update(dt, (id) => input.gamepad.profileFor(id) !== undefined);
+
+    // paused while a dialog is open
     let alpha = 1;
-    if (!panel.isOpen) {
+    if (!panel.isOpen && !wizard.isOpen) {
       const t0 = performance.now();
       alpha = physics.advance(dt, (step) => drone.step(step, sticks, sticks.arm, level.world));
       physicsMs = physicsMs * 0.95 + (performance.now() - t0) * 0.05;
@@ -124,7 +140,7 @@ async function start(): Promise<void> {
     rig.update(drawPos, drawRot, dt);
 
     ctx.renderer.render(level.scene, rig.camera);
-    osd.update(drone, sticks, rig.view);
+    osd.update(drone, sticks, rig.view, armHint(input));
     const pad = controllerStatus(input);
     osd.setControllerStatus(pad.text, pad.ok);
     panel.setStatus(pad.text);
@@ -135,17 +151,28 @@ async function start(): Promise<void> {
   });
 }
 
+function armHint(input: InputManager): string {
+  if (input.source === 'gamepad') return 'A to arm';
+  if (input.source === 'radio') {
+    const p = input.gamepad.profileFor(input.gamepad.name);
+    return p?.arm ? 'flip arm switch' : 'throttle down + yaw right to arm';
+  }
+  return 'Enter to arm';
+}
+
 function controllerStatus(input: InputManager): { text: string; ok: boolean } {
   const g = input.gamepad;
   switch (g.status) {
     case 'standard':
       return { text: `Controller connected${input.source === 'gamepad' ? ', flying' : ''}`, ok: true };
+    case 'radio':
+      return { text: `Radio connected${input.source === 'radio' ? ', flying' : ''}`, ok: true };
     case 'other':
-      return { text: 'Radio/joystick found: calibration comes in the next update', ok: false };
+      return { text: 'Radio found: press Esc, then "Calibrate radio"', ok: false };
     case 'blocked':
       return { text: 'This page is not allowed to use controllers', ok: false };
     default:
-      return { text: 'Controller: move a stick or press a button to connect', ok: false };
+      return { text: 'Controller or radio: move a stick or press a button to connect', ok: false };
   }
 }
 

@@ -23,7 +23,13 @@ Status: early prototype, built step by step. See the build order in the project 
 A/✕ arm, B/○ reset, X/□ Acro/Angle, Y/△ camera, Menu/Options settings.
 The browser only shows a controller after you move a stick or press a button.
 
-Settings (rates preset, stick mode, gamepad throttle style, camera uptilt and FOV) are saved in the browser.
+**RC radio (EdgeTX / OpenTX over USB):** set the radio to USB Joystick mode, plug it in, move a stick,
+then Esc → **Calibrate radio**. The wizard asks you to move each stick in turn and flip your arm switch
+(or skip it and arm with the sticks: throttle down + yaw right). The calibration is saved per radio.
+Radios use Betaflight's default rates; keyboard and gamepad use softer ones (both changeable in settings).
+iPhone and iPad cannot use radios over USB.
+
+Settings (rates presets, stick mode, gamepad throttle style, camera uptilt and FOV) are saved in the browser.
 
 ## Code map
 
