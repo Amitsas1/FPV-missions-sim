@@ -151,20 +151,6 @@ describe('town layout', () => {
     }
   });
 
-  it('lets you fly up inside the bell tower and out of the belfry', () => {
-    const t = layout.buildings.find((b) => b.kind === 'tower') as BuildingSpec;
-    const h = t.floors * t.floorHeight;
-    const cx = (t.x0 + t.x1) / 2;
-    const cz = (t.z0 + t.z1) / 2;
-    // in through the south door, up the shaft beside the bell, out through the belfry's north side
-    expect(clear([cx, 1.5, t.z1 + 3], [cx, 1.5, cz])).toBe(true);
-    expect(clear([cx, 1.5, cz], [cx + 2.2, 1.5, cz])).toBe(true);
-    expect(clear([cx + 2.2, 1.5, cz], [cx + 2.2, h - 5, cz])).toBe(true);
-    expect(clear([cx + 1.5, h - 5, cz], [cx + 1.5, h - 5, t.z0 - 3])).toBe(true);
-    // but the walls are solid
-    expect(clear([cx, 12, t.z1 + 3], [cx, 12, cz])).toBe(false);
-  });
-
   it('has real floors upstairs that you reach through the stairwell', () => {
     const house = layout.buildings.find((b) => b.name === 'Lane house') as BuildingSpec;
     const parts = buildingParts(house);

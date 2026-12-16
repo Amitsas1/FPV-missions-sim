@@ -12,14 +12,14 @@ import { createTownLayout } from './layout';
  */
 export function createTown(): Level {
   const layout = createTownLayout();
-  const { parts, walls } = buildTown(layout);
+  const { parts, walls, ramps } = buildTown(layout);
 
   const scene = new THREE.Scene();
   const sky = new THREE.Color(0xa9cdea);
   scene.background = sky;
   scene.fog = new THREE.Fog(sky, 90, 380);
 
-  scene.add(new THREE.HemisphereLight(0xd6eaff, 0x8f7d66, 1.15));
+  scene.add(new THREE.HemisphereLight(0xd6eaff, 0xc9c2b4, 1.25));
   const sun = new THREE.DirectionalLight(0xfff0d2, 2.5);
   sun.position.set(70, 100, 40);
   scene.add(sun);
@@ -41,6 +41,7 @@ export function createTown(): Level {
   });
   for (const p of parts) if (p.drawn) data.box(p.b, p.colour);
   for (const w of walls) data.wall(w);
+  for (const r of ramps) data.ramp(r);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(data.positions, 3));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(data.normals, 3));

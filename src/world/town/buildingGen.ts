@@ -1,26 +1,13 @@
 import { type AABB, box } from '../collision';
+import { type Built, type Part, addWall, emptyBuilt } from './built';
+import { Frame } from './frame';
+import { garageParts } from './garage';
+import { buildInterior, planInterior, stairZone } from './interiors';
 import type { BuildingSpec, Side, TownLayout } from './layout';
-import type { Axis, WallSpec } from './meshData';
-import { type Rect, cutHoles } from './rects';
+import type { Rect } from './rects';
 
 export { cutHoles, type Rect } from './rects';
-
-/**
- * One box. Solid parts go into the collision world. Drawn parts are drawn
- * as a box; wall pieces are not (their wall is drawn as one surface instead).
- */
-export interface Part {
-  b: AABB;
-  colour: number;
-  solid: boolean;
-  drawn: boolean;
-}
-
-/** A building or the whole town: collision boxes plus what to draw. */
-export interface Built {
-  parts: Part[];
-  walls: WallSpec[];
-}
+export type { Built, Part } from './built';
 
 /** Sizes for doors and windows, metres. */
 export const OPENINGS = {
@@ -46,8 +33,11 @@ function centres(s0: number, s1: number, spacing: number, margin = 1.2): number[
 
 /** Everything for one building: collision boxes and what to draw. */
 export function buildBuilding(spec: BuildingSpec): Built {
-  const out: Built = { parts: [], walls: [] };
+  const out = emptyBuilt();
   switch (spec.kind) {
+    case 'garage':
+      garageParts(spec, out);
+      break;
     case 'shell':
       shellParts(spec, out);
       break;
@@ -108,16 +98,7 @@ function wall(
   const holes = openings.map((o) => ({ s0: o.s - o.w / 2, s1: o.s + o.w / 2, t0: o.y0, t1: o.y1 }));
   const [d0, d1] =
     side === 'n' ? [z0, z0 + t] : side === 's' ? [z1 - t, z1] : side === 'w' ? [x0, x0 + t] : [x1 - t, x1];
-  out.walls.push({ s: alongX ? 0 : 2, t: 1, d: alongX ? 2 : 0, outer, holes, d0, d1, colour });
-  const rects = cutHoles(outer, holes);
-  for (const r of rects) {
-    let b: AABB;
-    if (side === 'n') b = box(r.s0, r.t0, z0, r.s1, r.t1, z0 + t);
-    else if (side === 's') b = box(r.s0, r.t0, z1 - t, r.s1, r.t1, z1);
-    else if (side === 'w') b = box(x0, r.t0, r.s0, x0 + t, r.t1, r.s1);
-    else b = box(x1 - t, r.t0, r.s0, x1, r.t1, r.s1);
-    out.parts.push({ b, colour, solid: true, drawn: false });
-  }
+  addWall(out, { s: alongX ? 0 : 2, t: 1, d: alongX ? 2 : 0, outer, holes, d0, d1, colour });
 }
 
 /** Wall length range along its own axis (for placing openings). */
@@ -127,11 +108,28 @@ function wallSpan(spec: BuildingSpec, side: Side, t: number): [number, number] {
 
 /** A horizontal slab over the footprint's inside, with optional holes (x as s, z as t). */
 function slab(out: Built, x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, holes: Rect[], colour: number): void {
-  const outer = { s0: x0, s1: x1, t0: z0, t1: z1 };
-  out.walls.push({ s: 0 as Axis, t: 2 as Axis, d: 1 as Axis, outer, holes, d0: y0, d1: y1, colour });
-  for (const r of cutHoles(outer, holes)) {
-    out.parts.push({ b: box(r.s0, y0, r.t0, r.s1, y1, r.t1), colour, solid: true, drawn: false });
-  }
+  addWall(out, { s: 0, t: 2, d: 1, outer: { s0: x0, s1: x1, t0: z0, t1: z1 }, holes, d0: y0, d1: y1, colour });
+}
+
+/** A world box's footprint as a slab hole (x as s, z as t). */
+function footprint(b: AABB): Rect {
+  return { s0: b.min.x, s1: b.max.x, t0: b.min.z, t1: b.max.z };
+}
+
+/** Where a hollow building's front (and back) door is, measured across the front. */
+export function frontDoorA(spec: BuildingSpec): number {
+  const t = OPENINGS.wall;
+  const [s0, s1] = wallSpan(spec, spec.front, t);
+  const cs = centres(s0, s1, spec.floorHeight > 6 ? 4.5 : 3.6);
+  const mid = (s0 + s1) / 2;
+  const doorAt = cs.reduce((p, c) => (Math.abs(c - mid) < Math.abs(p - mid) ? c : p), cs[0]);
+  return new Frame(spec).localA(doorAt);
+}
+
+/** The interior plan (doors, dividing wall, stairs) of a hollow building. */
+export function shellPlan(spec: BuildingSpec) {
+  const frame = new Frame(spec);
+  return { frame, plan: planInterior(frame, spec.interior ?? 'house', frontDoorA(spec), OPENINGS.wall, spec.floors, spec.floorHeight) };
 }
 
 /**
@@ -146,6 +144,8 @@ function shellParts(spec: BuildingSpec, out: Built): void {
   const tall = fh > 6; // church: one tall hall
   const parts = out.parts;
   const sides: Side[] = ['n', 's', 'e', 'w'];
+  const frame = new Frame(spec);
+  const doorA = frontDoorA(spec);
 
   for (const side of sides) {
     const [s0, s1] = wallSpan(spec, side, t);
@@ -175,28 +175,29 @@ function shellParts(spec: BuildingSpec, out: Built): void {
     wall(out, spec, side, 0, h - 0.3, t, openings, spec.colour);
   }
 
-  // upper floors, each with a stairwell hole in the back-left corner (seen from the front)
+  // rooms, stairs and furniture; each upper floor has a hole over the stairs below it
   const ix0 = spec.x0 + t;
   const ix1 = spec.x1 - t;
   const iz0 = spec.z0 + t;
   const iz1 = spec.z1 - t;
-  const sw = OPENINGS.stairwell;
-  const hole: Rect =
-    spec.front === 's' || spec.front === 'n'
-      ? spec.front === 's'
-        ? { s0: ix0 + 0.4, s1: ix0 + 0.4 + sw.w, t0: iz0 + 0.4, t1: iz0 + 0.4 + sw.d }
-        : { s0: ix1 - 0.4 - sw.w, s1: ix1 - 0.4, t0: iz1 - 0.4 - sw.d, t1: iz1 - 0.4 }
-      : spec.front === 'e'
-        ? { s0: ix0 + 0.4, s1: ix0 + 0.4 + sw.d, t0: iz1 - 0.4 - sw.w, t1: iz1 - 0.4 }
-        : { s0: ix1 - 0.4 - sw.d, s1: ix1 - 0.4, t0: iz0 + 0.4, t1: iz0 + 0.4 + sw.w };
+  const plan = planInterior(frame, spec.interior ?? 'house', doorA, t, spec.floors, fh);
+  if (spec.interior) buildInterior(out, frame, spec.interior, plan);
   for (let f = 1; f < spec.floors; f++) {
     const y = f * fh;
+    const z = stairZone(frame, plan, f - 1);
+    const hole = footprint(frame.box(z.a0, z.a1, z.b0, z.b1, 0, 0));
     slab(out, ix0, iz0, ix1, iz1, y - OPENINGS.slab, y, [hole], SLAB_COLOUR);
   }
   // roof over everything: a light ceiling underneath, roof colour on top
   parts.push({ b: box(spec.x0, h - 0.3, spec.z0, spec.x1, h - 0.06, spec.z1), colour: SLAB_COLOUR, solid: true, drawn: true });
   parts.push({ b: box(spec.x0, h - 0.06, spec.z0, spec.x1, h, spec.z1), colour: spec.roof, solid: true, drawn: true });
 }
+
+/** Landings inside the bell tower: height and where the hole's centre is (from the shaft's centre). */
+export const TOWER_LANDINGS = [
+  { y: 11, dx: -1.6, dz: 1.6 },
+  { y: 17, dx: 1.6, dz: -1.6 },
+];
 
 /**
  * Bell tower: a hollow shaft. Doors at the bottom on the front and on the
@@ -221,6 +222,13 @@ function towerParts(spec: BuildingSpec, out: Built): void {
   parts.push({ b: box(spec.x0 - 0.3, h - 0.4, spec.z0 - 0.3, spec.x1 + 0.3, h, spec.z1 + 0.3), colour: STONE, solid: true, drawn: true });
   const cx = (spec.x0 + spec.x1) / 2;
   const cz = (spec.z0 + spec.z1) / 2;
+  // two wooden landings in the shaft, holes in opposite corners: zig-zag up to the belfry
+  for (const l of TOWER_LANDINGS) {
+    const hx = cx + l.dx;
+    const hz = cz + l.dz;
+    const hole = { s0: hx - 1.5, s1: hx + 1.5, t0: hz - 1.5, t1: hz + 1.5 };
+    slab(out, spec.x0 + t, spec.z0 + t, spec.x1 - t, spec.z1 - t, l.y - 0.2, l.y, [hole], 0x8a6a4a);
+  }
   // spire and bell
   parts.push({ b: box(cx - 2, h, cz - 2, cx + 2, h + 2, cz + 2), colour: spec.roof, solid: true, drawn: true });
   parts.push({ b: box(cx - 1, h + 2, cz - 1, cx + 1, h + 4.5, cz + 1), colour: spec.roof, solid: true, drawn: true });
@@ -271,8 +279,8 @@ const PAVING_COLOURS = { square: 0xd3c7b0, road: 0x7d7a76, street: 0xb3a892, lan
 
 /** The whole town: buildings, props and (not solid) paving. */
 export function buildTown(layout: TownLayout): Built {
-  const parts: Part[] = [];
-  const walls: WallSpec[] = [];
+  const town = emptyBuilt();
+  const { parts, walls, ramps } = town;
   for (const p of layout.paving) {
     // paving sits just on the ground (drawn only; the ground plane is what you hit)
     parts.push({ b: box(p.x0, -0.05, p.z0, p.x1, p.kind === 'square' ? 0.03 : 0.02, p.z1), colour: PAVING_COLOURS[p.kind], solid: false, drawn: true });
@@ -281,9 +289,10 @@ export function buildTown(layout: TownLayout): Built {
     const built = buildBuilding(b);
     parts.push(...built.parts);
     walls.push(...built.walls);
+    ramps.push(...built.ramps);
   }
   for (const p of layout.props) parts.push({ b: box(p.x0, p.y0, p.z0, p.x1, p.y1, p.z1), colour: p.colour, solid: true, drawn: true });
-  return { parts, walls };
+  return town;
 }
 
 /** Every box in the town (collision and drawn). */

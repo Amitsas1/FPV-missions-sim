@@ -1,4 +1,5 @@
 import type { AABB } from '../collision';
+import type { RampSpec } from './built';
 import { type Rect, clipHoles, cutHoles } from './rects';
 
 export type Axis = 0 | 1 | 2;
@@ -64,6 +65,47 @@ export class MeshData {
       this.normals.push(n[0], n[1], n[2]);
       this.colours.push(r, g, bl);
     }
+  }
+
+  /**
+   * Any flat four-cornered face (corners in order round the edge). Its
+   * winding is fixed so it faces `outward`; the normal comes from the corners.
+   */
+  quad(corners: number[][], outward: number[], colour: number): void {
+    const [p0, p1, p2] = corners;
+    const e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+    const e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+    let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    const len = Math.hypot(n[0], n[1], n[2]);
+    if (len < 1e-12) return;
+    n = n.map((v) => v / len);
+    const ordered = n[0] * outward[0] + n[1] * outward[1] + n[2] * outward[2] >= 0 ? corners : [...corners].reverse();
+    if (ordered !== corners) n = n.map((v) => -v);
+    const [a, b, c, d] = ordered;
+    const [r, g, bl] = this.rgb(colour);
+    for (const p of [a, b, c, a, c, d]) {
+      this.positions.push(p[0], p[1], p[2]);
+      this.normals.push(n[0], n[1], n[2]);
+      this.colours.push(r, g, bl);
+    }
+  }
+
+  /** A sloped slab (garage ramp): sloped top and bottom, upright sides and ends. */
+  ramp(r: RampSpec): void {
+    const t = r.thickness;
+    const top = [
+      [r.x0, r.yz0, r.z0],
+      [r.x1, r.yz0, r.z0],
+      [r.x1, r.yz1, r.z1],
+      [r.x0, r.yz1, r.z1],
+    ];
+    const bot = top.map((p) => [p[0], p[1] - t, p[2]]);
+    this.quad(top, [0, 1, 0], r.colour);
+    this.quad(bot, [0, -1, 0], r.colour);
+    this.quad([top[0], top[3], bot[3], bot[0]], [-1, 0, 0], r.colour);
+    this.quad([top[1], top[2], bot[2], bot[1]], [1, 0, 0], r.colour);
+    this.quad([top[0], top[1], bot[1], bot[0]], [0, 0, -1], r.colour);
+    this.quad([top[3], top[2], bot[2], bot[3]], [0, 0, 1], r.colour);
   }
 
   /** All six sides of a box. */

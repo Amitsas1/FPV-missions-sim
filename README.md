@@ -12,13 +12,18 @@ south side of the square, facing north. Around you:
 
 - **The square** (50 × 50 m) with a fountain, the **church** on the north side, an **arcade** to fly
   under on the west side, and the **bell tower** in the north-east corner: go in at the bottom door,
-  up the hollow shaft past the bell, and out through the belfry.
+  zig-zag up the shaft through the holes in two wooden landings, past the bell, and out through the belfry.
 - **Four streets:** Market street (north), the wide Main road (east, carries on out of town for speed),
   the narrow Old lane (south, with a bridge to fly under) and Harbour street (west).
 - **Side alleys and back blocks** behind the street fronts.
 - **Buildings you can fly into:** the church, the café on the square, the market shop, the Main road
-  shop, the lane house and the harbour house. Each has a door at the front and back, windows on every
-  floor, and a stairwell hole to fly between floors.
+  shop, the two-floor lane house and the harbour house. Each has a door at the front and back and
+  windows on every floor. Inside are real-size rooms: a 0.9 × 2.1 m doorway between the front and back
+  room, stairs with a gap beside them to fly up to the next floor, and furniture (café tables and
+  chairs, shop shelves and crates, sofas, kitchens, beds). Upstairs, fly out through a balcony door.
+  The church has pews, two rows of columns to slalom and an altar at the back.
+- **The parking garage** behind the Main road (turn in at the driveway): three open decks on a grid of
+  columns, parked cars, and a ramp up to each level. Climb all the ramps and fly off the open roof.
 
 Hitting anything faster than 3.5 m/s is a crash: press R (B on the gamepad, RESET on the phone).
 
@@ -68,7 +73,9 @@ are saved in the browser.
 - `src/game/drone.ts` — one drone: flight model + arming + crashes (player and, later, bots).
 - `src/world/` — collision boxes. `src/world/town/`: `layout.ts` (the town as data),
   `buildingGen.ts` (buildings → walls with door and window holes, floors, roofs),
-  `meshData.ts` (walls → triangles), `townScene.ts` (draws it all as one mesh).
+  `interiors.ts` (rooms, stairs and furniture), `garage.ts` (the parking garage),
+  `frame.ts` (a building's own front/back coordinates), `built.ts` (boxes, walls and ramps),
+  `meshData.ts` (walls and ramps → triangles), `townScene.ts` (draws it all as one mesh).
 - `src/render/`, `src/ui/`, `src/input/` — drawing, on-screen display, controls.
 
 ## Run it
