@@ -1,0 +1,79 @@
+import type { Drone } from '../game/drone';
+import type { StickInput } from '../input/types';
+
+/**
+ * On-screen display, styled like a Betaflight OSD: arm state, flight mode,
+ * throttle, speed, height, flight timer. Plain HTML over the 3D view.
+ */
+export class Osd {
+  private readonly root: HTMLDivElement;
+  private readonly status: HTMLDivElement;
+  private readonly left: HTMLDivElement;
+  private readonly right: HTMLDivElement;
+  private readonly help: HTMLDivElement;
+  private lastText = '';
+
+  constructor(parent: HTMLElement) {
+    this.root = el('div', 'osd', parent);
+    this.status = el('div', 'osd-status', this.root);
+    this.left = el('div', 'osd-left', this.root);
+    this.right = el('div', 'osd-right', this.root);
+    el('div', 'osd-cross', this.root);
+    this.help = el('div', 'osd-help', this.root);
+    this.help.innerHTML =
+      '<b>Keyboard</b>\n' +
+      'W / S      throttle up / down\n' +
+      'A / D      yaw\n' +
+      'arrows     pitch and roll\n' +
+      'Enter      arm / disarm\n' +
+      'R          reset\n' +
+      'M          Acro / Angle mode\n' +
+      'C          FPV / chase camera\n' +
+      'H          hide this help';
+  }
+
+  toggleHelp(): void {
+    this.help.hidden = !this.help.hidden;
+  }
+
+  update(d: Drone, input: StickInput, view: string): void {
+    const s = d.state;
+    let status = '';
+    let cls = '';
+    if (d.crashed) {
+      status = 'CRASHED · press R';
+      cls = 'bad';
+    } else if (d.armed) {
+      status = '';
+    } else if (d.armBlock === 'throttle') {
+      status = 'THROTTLE DOWN TO ARM';
+      cls = 'warn';
+    } else if (d.armBlock === 'switch') {
+      status = 'DISARM, THEN ARM AGAIN';
+      cls = 'warn';
+    } else {
+      status = 'DISARMED · Enter to arm';
+    }
+    const speed = Math.hypot(s.v.x, s.v.y, s.v.z) * 3.6;
+    const t = d.flightTime;
+    const timer = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    const left = `${d.mode === 'acro' ? 'ACRO' : 'ANGLE'}${d.controller.airMode ? ' AIR' : ''}\nTHR ${Math.round(input.throttle * 100)}%\n${view.toUpperCase()}`;
+    const right = `${Math.round(speed)} KM/H\nALT ${s.p.y.toFixed(1)} M\n${timer}`;
+
+    const text = status + cls + left + right;
+    if (text === this.lastText) return;
+    this.lastText = text;
+    this.status.textContent = status;
+    this.status.className = `osd-status ${cls}`;
+    this.status.hidden = status === '';
+    this.left.textContent = left;
+    this.right.textContent = right;
+  }
+}
+
+function el(tag: string, cls: string, parent: HTMLElement): HTMLDivElement {
+  const e = document.createElement(tag) as HTMLDivElement;
+  e.className = cls;
+  parent.appendChild(e);
+  return e;
+}

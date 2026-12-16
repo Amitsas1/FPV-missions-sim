@@ -24,6 +24,9 @@ export class DebugOverlay {
   }
 
   /** Call once per rendered frame with the time since the previous frame. */
+  /** Extra lines shown under the numbers (e.g. physics cost). */
+  extra = '';
+
   frame(frameMs: number): void {
     this.frames++;
     this.sumMs += frameMs;
@@ -43,7 +46,8 @@ export class DebugOverlay {
       `frame ${avg.toFixed(1)} ms (worst ${this.worstMs.toFixed(1)})\n` +
       `draw calls ${info.drawCalls}\n` +
       `triangles ${info.triangles}\n` +
-      `${size.width}×${size.height} @ ${this.renderer.getPixelRatio().toFixed(2)}x`;
+      `${size.width}×${size.height} @ ${this.renderer.getPixelRatio().toFixed(2)}x` +
+      (this.extra ? `\n${this.extra}` : '');
 
     this.frames = 0;
     this.sumMs = 0;
