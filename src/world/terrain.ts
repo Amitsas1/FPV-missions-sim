@@ -1,0 +1,462 @@
+import type { Vec3 } from '../flight/math';
+import type { Contact } from './collision';
+import { Noise2D } from './noise';
+
+/**
+ * The land (step 9b): a hillside village under a big mountain.
+ *
+ *  - `shape` is the natural land: a slope rising to the north towards the
+ *    mountain, rolling hills, and the mountain itself kilometres away.
+ *  - Near the village the hillside is cut into farm terraces: flat steps
+ *    with a steep stone wall between them.
+ *  - Flat pads (the village, building plots) and roads are carved in.
+ *  - What you fly into is exactly what is drawn: triangles on a 1 m grid
+ *    (`surface`), the same ones the nearest terrain pieces are drawn with.
+ *
+ * Pure maths, no Three.js, so it is unit-tested.
+ */
+
+export const TERRAIN = {
+  /** The detailed land covers -half..half in x and z, metres. */
+  half: 1024,
+  /** Height of one farm terrace, metres. */
+  terraceStep: 2.4,
+  /** Part of each terrace (0..1 of the step) that is the steep wall. */
+  wallFrac: 0.09,
+  /** Terraces fade out between these distances from the village. */
+  terraceFade: [800, 1000] as const,
+  /** Steepest road, rise per metre. */
+  maxGrade: 0.12,
+};
+
+/** A flat area: the village, a building plot. */
+export interface Pad {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  y: number;
+  /** Distance over which the land around it blends back to the hillside, metres. */
+  blend: number;
+}
+
+/** A point along a road. */
+export interface RoadPoint {
+  x: number;
+  z: number;
+  y: number;
+}
+
+/** A road carved into the hillside: its centre line, every couple of metres. */
+export interface RoadPath {
+  points: RoadPoint[];
+  /** Half the width of the paved part, metres. */
+  halfWidth: number;
+  /** Flat gravel either side of the paving, metres. */
+  shoulder: number;
+  /** Distance over which the land around it blends back to the hillside, metres. */
+  blend: number;
+}
+
+type Mod = { kind: 'pad'; pad: Pad } | { kind: 'road'; road: RoadPath; seg: number[] };
+
+const smoothstep = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+const INDEX_CELL = 32;
+
+export class Terrain {
+  private readonly noise: Noise2D;
+  private readonly detail: Noise2D;
+  /** Pads and road segments near each 32 m cell. */
+  private readonly index = new Map<number, Mod[]>();
+
+  constructor(
+    readonly seed: number,
+    readonly pads: readonly Pad[] = [],
+    readonly roads: readonly RoadPath[] = [],
+  ) {
+    this.noise = new Noise2D(seed);
+    this.detail = new Noise2D(seed + 1);
+    for (const pad of pads) this.addToIndex(pad.x0 - pad.blend, pad.z0 - pad.blend, pad.x1 + pad.blend, pad.z1 + pad.blend, { kind: 'pad', pad });
+    for (const road of roads) {
+      const reach = road.halfWidth + road.shoulder + road.blend;
+      // each cell gets one entry per road, listing that road's segments near it
+      const perCell = new Map<number, number[]>();
+      for (let i = 0; i + 1 < road.points.length; i++) {
+        const a = road.points[i];
+        const b = road.points[i + 1];
+        const cx0 = Math.floor((Math.min(a.x, b.x) - reach) / INDEX_CELL);
+        const cx1 = Math.floor((Math.max(a.x, b.x) + reach) / INDEX_CELL);
+        const cz0 = Math.floor((Math.min(a.z, b.z) - reach) / INDEX_CELL);
+        const cz1 = Math.floor((Math.max(a.z, b.z) + reach) / INDEX_CELL);
+        for (let cx = cx0; cx <= cx1; cx++) {
+          for (let cz = cz0; cz <= cz1; cz++) {
+            const k = key(cx, cz);
+            let segs = perCell.get(k);
+            if (!segs) perCell.set(k, (segs = []));
+            segs.push(i);
+          }
+        }
+      }
+      for (const [k, seg] of perCell) {
+        let list = this.index.get(k);
+        if (!list) this.index.set(k, (list = []));
+        list.push({ kind: 'road', road, seg });
+      }
+    }
+  }
+
+  private addToIndex(x0: number, z0: number, x1: number, z1: number, m: Mod): void {
+    for (let cx = Math.floor(x0 / INDEX_CELL); cx <= Math.floor(x1 / INDEX_CELL); cx++) {
+      for (let cz = Math.floor(z0 / INDEX_CELL); cz <= Math.floor(z1 / INDEX_CELL); cz++) {
+        const k = key(cx, cz);
+        let list = this.index.get(k);
+        if (!list) this.index.set(k, (list = []));
+        list.push(m);
+      }
+    }
+  }
+
+  /**
+   * The natural land, before terraces, pads and roads: the hillside rising
+   * north, rolling hills, and the big mountain about 5 km north.
+   */
+  shape(x: number, z: number): number {
+    const r = Math.hypot(x, z);
+    // the valley side: rises about 11 m per 100 m northwards, levelling out far away
+    let h = 165 * Math.tanh(-z / 1500);
+    // rolling hills, bigger further from the village
+    const far = smoothstep(700, 4000, r);
+    h += (14 + 260 * far) * this.noise.fbm(x / 420, z / 420, 3);
+    h += 3 * this.noise.fbm(x / 95 + 40, z / 95, 2);
+    // the mountain: a long ridge to the north with a rocky crest
+    const ridgeZ = -5200 + 700 * this.noise.get(x / 3500, 7.3);
+    const across = (z - ridgeZ) / 1700;
+    const along = 0.72 + 0.28 * this.noise.fbm(x / 2600, 3.1, 2);
+    const mountain = 2300 * Math.exp(-across * across) * along * smoothstep(9000, 3000, Math.abs(x));
+    const crest = 1 - Math.abs(this.noise.fbm(x / 700, z / 700, 4));
+    h += mountain * (0.86 + 0.14 * crest * crest);
+    return h;
+  }
+
+  /**
+   * How much (0..1) the ground at (x, z) is bare, trodden earth: on and right
+   * next to the village's flat area and the roads, fading out over a few metres.
+   */
+  dust(x: number, z: number): number {
+    let best = 0;
+    const list = this.index.get(key(Math.floor(x / INDEX_CELL), Math.floor(z / INDEX_CELL)));
+    if (!list) return 0;
+    for (const m of list) {
+      let d: number;
+      if (m.kind === 'pad') {
+        const p = m.pad;
+        d = Math.hypot(Math.max(p.x0 - x, 0, x - p.x1), Math.max(p.z0 - z, 0, z - p.z1));
+      } else {
+        d = Math.max(0, nearestOnRoad(m.road, m.seg, x, z).d - m.road.halfWidth - m.road.shoulder);
+      }
+      best = Math.max(best, 1 - smoothstep(0, 5, d));
+    }
+    return best;
+  }
+
+  /** Cut into farm terraces: flat steps with a steep wall between them. */
+  private terrace(v: number, x: number, z: number): number {
+    const r = Math.hypot(x, z);
+    const fade = 1 - smoothstep(TERRAIN.terraceFade[0], TERRAIN.terraceFade[1], r);
+    if (fade <= 0) return v;
+    const H = TERRAIN.terraceStep;
+    const k = v / H;
+    const f = k - Math.floor(k);
+    const stepped = H * (Math.floor(k) + smoothstep(1 - TERRAIN.wallFrac, 1, f));
+    // terrace tops are not perfectly flat
+    const bumps = 0.18 * this.detail.get(x / 6, z / 6) + 0.12 * this.detail.get(x / 2.3, z / 2.3);
+    return v + (stepped + bumps - v) * fade;
+  }
+
+  /**
+   * The finished land at (x, z): terraced hillside with the pads and roads
+   * carved in. (Use `surface` for the drawn, flown-into ground.)
+   */
+  height(x: number, z: number): number {
+    let v = this.shape(x, z);
+    let core = 0;
+    let coreY = 0;
+    const list = this.index.get(key(Math.floor(x / INDEX_CELL), Math.floor(z / INDEX_CELL)));
+    if (list) {
+      for (const m of list) {
+        let d: number;
+        let y: number;
+        let blend: number;
+        if (m.kind === 'pad') {
+          const p = m.pad;
+          const dx = Math.max(p.x0 - x, 0, x - p.x1);
+          const dz = Math.max(p.z0 - z, 0, z - p.z1);
+          d = Math.hypot(dx, dz);
+          y = p.y;
+          blend = p.blend;
+        } else {
+          const near = nearestOnRoad(m.road, m.seg, x, z);
+          d = Math.max(0, near.d - m.road.halfWidth - m.road.shoulder);
+          y = near.y;
+          blend = m.road.blend;
+        }
+        // the hillside eases towards it...
+        v += (y - v) * (1 - smoothstep(0, blend, d));
+        // ...and right next to it the land is exactly flat
+        const c = 1 - smoothstep(0, 1.2, d);
+        if (c > core) {
+          core = c;
+          coreY = y;
+        }
+      }
+    }
+    const t = this.terrace(v, x, z);
+    return t + (coreY - t) * core;
+  }
+
+  /**
+   * Height of the drawn ground: triangles on the 1 m grid, corners from
+   * `height`. Each square is split along the diagonal from (x, z+1) to (x+1, z).
+   */
+  surface(x: number, z: number): number {
+    const i = Math.floor(x);
+    const j = Math.floor(z);
+    const fx = x - i;
+    const fz = z - j;
+    const h10 = this.height(i + 1, j);
+    const h01 = this.height(i, j + 1);
+    if (fx + fz <= 1) {
+      const h00 = this.height(i, j);
+      return h00 + (h10 - h00) * fx + (h01 - h00) * fz;
+    }
+    const h11 = this.height(i + 1, j + 1);
+    return h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
+  }
+
+  /**
+   * The drone's sphere against the drawn ground. Writes at most one contact
+   * (the closest point of the ground) and returns how many it wrote.
+   */
+  contact(p: Vec3, r: number, out: Contact): number {
+    const i0 = Math.floor(p.x - r);
+    const i1 = Math.floor(p.x + r);
+    const j0 = Math.floor(p.z - r);
+    const j1 = Math.floor(p.z + r);
+    // corner heights of the squares the sphere overlaps
+    const w = i1 - i0 + 2;
+    const hs: number[] = [];
+    let top = -Infinity;
+    for (let j = j0; j <= j1 + 1; j++) {
+      for (let i = i0; i <= i1 + 1; i++) {
+        const h = this.height(i, j);
+        hs.push(h);
+        if (h > top) top = h;
+      }
+    }
+    if (p.y - r > top) return 0;
+    const hAt = (i: number, j: number): number => hs[(j - j0) * w + (i - i0)];
+
+    // centre below the ground (pushed in hard): straight back out through the surface
+    const fx = p.x - Math.floor(p.x);
+    const fz = p.z - Math.floor(p.z);
+    const ci = Math.floor(p.x);
+    const cj = Math.floor(p.z);
+    const lower = fx + fz <= 1;
+    const a = lower ? [ci, hAt(ci, cj), cj] : [ci + 1, hAt(ci + 1, cj + 1), cj + 1];
+    const b = [ci + 1, hAt(ci + 1, cj), cj];
+    const c = [ci, hAt(ci, cj + 1), cj + 1];
+    const n = triNormal(a, b, c);
+    const under = a[1] + ((n[0] * (a[0] - p.x) + n[2] * (a[2] - p.z)) / n[1]);
+    if (p.y < under) {
+      out.nx = n[0];
+      out.ny = n[1];
+      out.nz = n[2];
+      out.depth = (under - p.y) * n[1] + r;
+      return 1;
+    }
+
+    // otherwise: the closest point on any nearby triangle
+    let best = r * r;
+    let found = false;
+    const q = [0, 0, 0];
+    const pp = [p.x, p.y, p.z];
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const v00 = [i, hAt(i, j), j];
+        const v10 = [i + 1, hAt(i + 1, j), j];
+        const v01 = [i, hAt(i, j + 1), j + 1];
+        const v11 = [i + 1, hAt(i + 1, j + 1), j + 1];
+        for (const tri of [
+          [v00, v10, v01],
+          [v11, v01, v10],
+        ]) {
+          closestOnTriangle(pp, tri[0], tri[1], tri[2], q);
+          const dx = p.x - q[0];
+          const dy = p.y - q[1];
+          const dz = p.z - q[2];
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < best) {
+            best = d2;
+            found = true;
+            const d = Math.sqrt(d2);
+            if (d > 1e-9) {
+              out.nx = dx / d;
+              out.ny = dy / d;
+              out.nz = dz / d;
+            } else {
+              const tn = triNormal(tri[0], tri[1], tri[2]);
+              [out.nx, out.ny, out.nz] = tn;
+            }
+            out.depth = r - d;
+          }
+        }
+      }
+    }
+    return found ? 1 : 0;
+  }
+}
+
+function key(cx: number, cz: number): number {
+  return ((cx + 32768) << 16) | ((cz + 32768) & 0xffff);
+}
+
+/** Nearest point of a road's centre line (among the listed segments): distance and road height there. */
+function nearestOnRoad(road: RoadPath, segs: number[], x: number, z: number): { d: number; y: number } {
+  let best = Infinity;
+  let y = 0;
+  for (const i of segs) {
+    const a = road.points[i];
+    const b = road.points[i + 1];
+    const ex = b.x - a.x;
+    const ez = b.z - a.z;
+    const len2 = ex * ex + ez * ez;
+    const t = len2 > 0 ? Math.min(1, Math.max(0, ((x - a.x) * ex + (z - a.z) * ez) / len2)) : 0;
+    const px = a.x + ex * t - x;
+    const pz = a.z + ez * t - z;
+    const d2 = px * px + pz * pz;
+    if (d2 < best) {
+      best = d2;
+      y = a.y + (b.y - a.y) * t;
+    }
+  }
+  return { d: Math.sqrt(best), y };
+}
+
+/** Upward-facing unit normal of a triangle. */
+function triNormal(a: number[], b: number[], c: number[]): [number, number, number] {
+  const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  let n: [number, number, number] = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+  if (n[1] < 0) n = [-n[0], -n[1], -n[2]];
+  const l = Math.hypot(n[0], n[1], n[2]);
+  return [n[0] / l, n[1] / l, n[2] / l];
+}
+
+/** Closest point on triangle abc to p (Ericson, Real-Time Collision Detection 5.1.5). */
+function closestOnTriangle(p: number[], a: number[], b: number[], c: number[], out: number[]): void {
+  const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const ap = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+  const dot = (u: number[], v: number[]): number => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  const set = (o: number[], s: number, u: number[], t: number, v: number[]): void => {
+    out[0] = o[0] + s * u[0] + t * v[0];
+    out[1] = o[1] + s * u[1] + t * v[1];
+    out[2] = o[2] + s * u[2] + t * v[2];
+  };
+  const d1 = dot(ab, ap);
+  const d2 = dot(ac, ap);
+  if (d1 <= 0 && d2 <= 0) return set(a, 0, ab, 0, ac);
+  const bp = [p[0] - b[0], p[1] - b[1], p[2] - b[2]];
+  const d3 = dot(ab, bp);
+  const d4 = dot(ac, bp);
+  if (d3 >= 0 && d4 <= d3) return set(b, 0, ab, 0, ac);
+  const vc = d1 * d4 - d3 * d2;
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) return set(a, d1 / (d1 - d3), ab, 0, ac);
+  const cp = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
+  const d5 = dot(ab, cp);
+  const d6 = dot(ac, cp);
+  if (d6 >= 0 && d5 <= d6) return set(c, 0, ab, 0, ac);
+  const vb = d5 * d2 - d1 * d6;
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) return set(a, 0, ab, d2 / (d2 - d6), ac);
+  const va = d3 * d6 - d5 * d4;
+  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+    const w = (d4 - d3) / (d4 - d3 + (d5 - d6));
+    const bc = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
+    return set(b, w, bc, 0, ac);
+  }
+  const denom = 1 / (va + vb + vc);
+  set(a, vb * denom, ab, vc * denom, ac);
+}
+
+/**
+ * A road's centre line from a few control points: a smooth curve through
+ * them, one point every `spacing` metres, with heights that follow the
+ * hillside but never climb steeper than TERRAIN.maxGrade.
+ * `startY` (and `endY`) pin the ends, e.g. to the village's level.
+ */
+export function roadThrough(
+  control: { x: number; z: number }[],
+  natural: (x: number, z: number) => number,
+  opts: { startY?: number; endY?: number; spacing?: number; smooth?: number } = {},
+): RoadPoint[] {
+  const spacing = opts.spacing ?? 2;
+  // Catmull-Rom curve through the control points, finely sampled
+  const fine: { x: number; z: number }[] = [];
+  for (let i = 0; i + 1 < control.length; i++) {
+    const p0 = control[Math.max(0, i - 1)];
+    const p1 = control[i];
+    const p2 = control[i + 1];
+    const p3 = control[Math.min(control.length - 1, i + 2)];
+    for (let k = 0; k < 40; k++) {
+      const t = k / 40;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const cr = (a: number, b: number, c: number, d: number): number =>
+        0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      fine.push({ x: cr(p0.x, p1.x, p2.x, p3.x), z: cr(p0.z, p1.z, p2.z, p3.z) });
+    }
+  }
+  fine.push(control[control.length - 1]);
+  // even spacing along the curve
+  const pts: { x: number; z: number }[] = [fine[0]];
+  let carry = 0;
+  for (let i = 1; i < fine.length; i++) {
+    const a = fine[i - 1];
+    const b = fine[i];
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    let s = spacing - carry;
+    while (s <= len) {
+      pts.push({ x: a.x + ((b.x - a.x) * s) / len, z: a.z + ((b.z - a.z) * s) / len });
+      s += spacing;
+    }
+    carry = len - (s - spacing);
+  }
+  const last = fine[fine.length - 1];
+  if (Math.hypot(last.x - pts[pts.length - 1].x, last.z - pts[pts.length - 1].z) > spacing * 0.3) pts.push(last);
+
+  // heights: the hillside, smoothed, then no steeper than the limit
+  const raw = pts.map((p) => natural(p.x, p.z));
+  const win = Math.round((opts.smooth ?? 30) / spacing);
+  let y = raw.map((_, i) => {
+    let s = 0;
+    let n = 0;
+    for (let k = Math.max(0, i - win); k <= Math.min(raw.length - 1, i + win); k++) {
+      s += raw[k];
+      n++;
+    }
+    return s / n;
+  });
+  if (opts.startY !== undefined) y[0] = opts.startY;
+  if (opts.endY !== undefined) y[y.length - 1] = opts.endY;
+  const g = TERRAIN.maxGrade * spacing * 0.98;
+  // limit the climb walking forwards from the start, and backwards from a pinned end
+  for (let i = 1; i < y.length; i++) y[i] = Math.min(y[i - 1] + g, Math.max(y[i - 1] - g, y[i]));
+  if (opts.endY !== undefined) {
+    for (let i = y.length - 2; i >= 0; i--) y[i] = Math.min(y[i + 1] + g, Math.max(y[i + 1] - g, y[i]));
+  }
+  return pts.map((p, i) => ({ x: p.x, z: p.z, y: y[i] }));
+}

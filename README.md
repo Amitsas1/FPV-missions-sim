@@ -5,10 +5,17 @@ RC radio (EdgeTX over USB), an Xbox or PlayStation controller, or on-screen touc
 
 Status: early prototype, built step by step. See the build order in the project plan.
 
-## The town
+## The village and its land
 
-A fictional Mediterranean town centre on a sunny afternoon. You start on the south side of the square,
-facing north. Around you:
+A Lebanese mountain village on a spring afternoon. The village sits on a flat shelf of a long green
+hillside that rises north in farm terraces (flat steps held up by dry-stone walls) towards a big snowy
+mountain range about 5 km away, fading into blue haze. Winding asphalt roads leave the village: a
+switchback road up the hill to the north-east, a road down the valley to the south-west, a terrace lane
+to the south and a farm track north. The land is about 2 × 2 km to fly over; you fly into the ground and
+the terrace walls just as into walls. (The village itself is still the old grey-box town for now: the
+real village, with stone and concrete houses, solar panels, water tanks and trees, comes next.)
+
+You start on the south side of the square, facing north. Around you:
 
 - **The square** (50 × 50 m) with a fountain, the **church** on the north side, an **arcade** to fly
   under on the west side, and the **bell tower** in the north-east corner: go in at the bottom door,
@@ -85,14 +92,20 @@ are saved in the browser.
 - `src/flight/` — the flight model and flight controller. No Three.js, fully unit-tested.
   All feel settings live in `src/flight/config.ts`.
 - `src/game/drone.ts` — one drone: flight model + arming + crashes (player and, later, bots).
-- `src/world/` — collision boxes. `src/world/town/`: `layout.ts` (the town as data),
+- `src/world/terrain.ts` — the land as a height function (hillside, terraces, the mountain, the village
+  shelf and the roads carved in), and the drone's sphere against its 1 m triangles. `src/world/noise.ts`:
+  the noise it is made from. `src/world/town/roads.ts`: the roads and the village shelf.
+- `src/world/` — collision boxes (which can be turned to any angle). `src/world/town/`: `layout.ts` (the town as data),
   `buildingGen.ts` (buildings → walls with door and window holes, floors, roofs),
   `interiors.ts` (rooms, stairs and furniture), `garage.ts` (the parking garage),
   `frame.ts` (a building's own front/back coordinates), `built.ts` (boxes, walls and ramps),
   `meshData.ts` (walls and ramps → triangles with texture coordinates), `townScene.ts` (draws it all as
   one mesh, one draw call per surface). `src/world/zones.ts`: indoor spaces and the camera's auto-exposure.
 - `src/render/surfaces.ts` — what every town colour is made of (plaster, stone, roof tiles…) and the texture
-  size in metres. `src/render/townLook.ts` — materials, textures, sky, sun and shadows.
+  size in metres. `src/render/townLook.ts` — materials, textures, sky, sun, shadows and haze; the picture
+  is drawn in two passes (the far mountains, then everything near). `src/render/terrainView.ts`: the land
+  near you in pieces, finer close by, built in a background worker (`terrainWorker.ts`, `terrainChunk.ts`).
+  `src/render/landscape.ts`: the far mountains and the road surfaces.
 - `public/textures/` — the baked textures and their credits; `tools/bake-textures.sh` made them.
 - `src/render/`, `src/ui/`, `src/input/` — drawing, on-screen display, controls.
 

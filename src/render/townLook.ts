@@ -1,7 +1,16 @@
 import * as THREE from 'three/webgpu';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
+import { abs, attribute, color, mix, normalWorld, positionWorld, select, texture, vec2, vertexColor } from 'three/tsl';
+
 import type { QualityMode } from '../core/quality';
-import { GROUND_COLOUR, SURFACES } from './surfaces';
+import { LAND_TEXTURES, SURFACES } from './surfaces';
+
+/**
+ * A shader node. The three/tsl typings are too strict for chains of maths on
+ * texture samples, so the land shaders use this loose type.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type ShaderNode = any;
 
 /** Where the sun is: high in the south-east-ish sky, early afternoon. */
 const SUN_DIRECTION = new THREE.Vector3(70, 100, 40).normalize();
@@ -12,23 +21,44 @@ const SKY_BRIGHTNESS = 0.45;
 /** Half the width of the area around the drone that gets sun shadows, metres. */
 const SHADOW_HALF = 60;
 
+/** Mountain haze: how quickly distant land fades into the sky's colour. */
+const HAZE = { colour: 0xb9cadb, density: 0.00016 };
+
+/** The near scene is drawn out to here; the distant land in its own pass behind it. */
+export const NEAR_FAR = 1500;
+
 /** Shadow map size and texture size for each quality. */
 const QUALITY = {
   low: { shadow: 1024, suffix: '-512', normals: false },
   high: { shadow: 2048, suffix: '', normals: true },
 } as const;
 
+/** Colour of the stone in the terrace walls (light limestone). */
+const DRYSTONE_TINT = 0xc9bea6;
+
 /**
- * The town's materials and light (step 9): photo textures per surface,
- * a sky with the sun in it, and sun shadows around the drone.
+ * The town's materials and light: photo textures per surface, a sky with the
+ * sun in it, sun shadows around the drone, the land's materials and the
+ * mountain haze. The picture is drawn in two passes (see `render`).
  */
 export class TownLook {
   /** One material per surface, in SURFACES order. */
   readonly materials: THREE.MeshStandardNodeMaterial[];
-  readonly ground: THREE.MeshStandardNodeMaterial;
+  /** The terraced land near the village. */
+  readonly land: THREE.MeshStandardNodeMaterial;
+  /** The roads out of the village (drawn a hair in front of the land). */
+  readonly road: THREE.MeshStandardNodeMaterial;
+  /** The mountain and the far hills. */
+  readonly farLand: THREE.MeshStandardNodeMaterial;
   readonly sun: THREE.DirectionalLight;
+  /** The distant land and the sky, drawn first. */
+  readonly farScene = new THREE.Scene();
+  readonly farCamera = new THREE.PerspectiveCamera(90, 1, 40, 40000);
   private readonly loader = new THREE.TextureLoader();
   private readonly cache = new Map<string, Promise<THREE.Texture | null>>();
+  /** Texture nodes of the land materials, by texture name (their texture is swapped when loaded). */
+  private readonly landNodes = new Map<string, THREE.TextureNode[]>();
+  private readonly blank: THREE.DataTexture;
   private mode: QualityMode | null = null;
   private pending: Promise<void> = Promise.resolve();
 
@@ -40,10 +70,20 @@ export class TownLook {
     this.materials = SURFACES.map(
       (s) => new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: s.roughness, metalness: 0 }),
     );
-    this.ground = new THREE.MeshStandardNodeMaterial({ color: GROUND_COLOUR, roughness: 1, metalness: 0 });
+    this.road = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+    this.road.polygonOffset = true;
+    this.road.polygonOffsetFactor = -2;
+    this.road.polygonOffsetUnits = -4;
+
+    // until a texture has loaded, land materials use a plain mid-grey (no detail)
+    this.blank = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+    this.blank.needsUpdate = true;
+    this.land = this.makeLandMaterial();
+    this.farLand = this.makeFarMaterial();
 
     // light: blue sky from above, warm bounce from the pale stone below, and the sun
-    scene.add(new THREE.HemisphereLight(0xcfe4ff, 0xc4c1ba, 1.2));
+    const hemi = new THREE.HemisphereLight(0xcfe4ff, 0xc4c1ba, 1.2);
+    scene.add(hemi);
     this.sun = new THREE.DirectionalLight(0xfff0d8, 2.8);
     this.sun.castShadow = true;
     const cam = this.sun.shadow.camera;
@@ -59,13 +99,60 @@ export class TownLook {
     scene.add(this.sun, this.sun.target);
     renderer.shadowMap.enabled = true;
 
+    // the far pass has the same light, without shadows
+    const farSun = new THREE.DirectionalLight(0xfff0d8, 2.8);
+    farSun.position.copy(SUN_DIRECTION);
+    this.farScene.add(hemi.clone(), farSun);
+
+    // the same haze in both passes, so they meet without a seam
+    const haze = new THREE.FogExp2(HAZE.colour, HAZE.density);
+    scene.fog = haze;
+    this.farScene.fog = haze;
     this.makeSky();
+  }
+
+  /** A texture node for a land texture (swapped for the real texture once it has loaded). */
+  private landTexture(name: string, uv: ShaderNode): THREE.TextureNode {
+    const node = texture(this.blank, uv);
+    let list = this.landNodes.get(name);
+    if (!list) this.landNodes.set(name, (list = []));
+    list.push(node);
+    return node;
+  }
+
+  /**
+   * The terraced land: grass (and bare earth by the roads and houses) on the
+   * flat parts, light dry-stone walls on the steep terrace edges. Textures
+   * are laid on from above (grass) or from the side (walls), so there are no
+   * texture coordinates to store.
+   */
+  private makeLandMaterial(): THREE.MeshStandardNodeMaterial {
+    const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
+    const p = positionWorld;
+    const n = normalWorld;
+    // detail maps average one half: (2d - 1) * strength + 1 averages one
+    const detail = (d: ShaderNode, strength: number): ShaderNode => d.mul(2).sub(1).mul(strength).add(1);
+    const grass: ShaderNode = detail(this.landTexture('grass', p.xz.div(3)).r, 0.6).mul(detail(this.landTexture('grass', p.xz.div(41)).r, 0.35));
+    const earth: ShaderNode = detail(this.landTexture('ground', p.xz.div(4)).r, 0.8);
+    const flat = vertexColor().rgb.mul(mix(grass, earth, attribute('earth', 'float')));
+    const side: ShaderNode = select(abs(n.x).greaterThan(abs(n.z)), vec2(p.z, p.y), vec2(p.x, p.y)).div(vec2(2.4, 1.2));
+    const stone = color(DRYSTONE_TINT).mul(detail(this.landTexture('drystone', side).r, 1));
+    m.colorNode = mix(flat, stone, attribute('wall', 'float'));
+    return m;
+  }
+
+  /** The distant land: its height colours with a large rock texture on top. */
+  private makeFarMaterial(): THREE.MeshStandardNodeMaterial {
+    const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
+    const p = positionWorld;
+    const rock = this.landTexture('rock', p.xz.div(160)).r.mul(2).sub(1).mul(0.5).add(1);
+    m.colorNode = vertexColor().rgb.mul(rock);
+    return m;
   }
 
   /**
    * A physically based sky (Preetham model, with clouds) drawn once into a
-   * cube texture at start-up, so it costs nothing per frame. The fog takes
-   * the colour of the sky at the horizon.
+   * cube texture at start-up, so it costs nothing per frame.
    */
   private makeSky(): void {
     const skyScene = new THREE.Scene();
@@ -81,9 +168,8 @@ export class TownLook {
     const target = new THREE.CubeRenderTarget(512, { type: THREE.HalfFloatType });
     const cubeCamera = new THREE.CubeCamera(1, 1000, target);
     cubeCamera.update(this.renderer, skyScene);
-    this.scene.background = target.texture;
-    this.scene.backgroundIntensity = SKY_BRIGHTNESS;
-    this.scene.fog = new THREE.Fog(new THREE.Color(0xb4cde3), 120, 420);
+    this.farScene.background = target.texture;
+    this.farScene.backgroundIntensity = SKY_BRIGHTNESS;
     sky.geometry.dispose();
     (sky.material as THREE.Material).dispose();
   }
@@ -106,7 +192,7 @@ export class TownLook {
 
   private async loadTextures(mode: QualityMode): Promise<void> {
     const q = QUALITY[mode];
-    const apply = async (material: THREE.MeshStandardNodeMaterial, name: string, tint: THREE.Color): Promise<void> => {
+    const apply = async (material: THREE.MeshStandardNodeMaterial, name: string): Promise<void> => {
       const [map, normal] = await Promise.all([
         this.load(`${name}${q.suffix}.webp`),
         q.normals ? this.load(`${name}-n.webp`) : Promise.resolve(null),
@@ -114,14 +200,19 @@ export class TownLook {
       if (this.mode !== mode) return; // quality changed again while loading
       material.map = map;
       // the detail map averages one half, so twice the colour keeps the same overall brightness
-      material.color.copy(tint).multiplyScalar(map ? 2 : 1);
+      material.color.setScalar(map ? 2 : 1);
       material.normalMap = normal;
       material.needsUpdate = true;
     };
-    const white = new THREE.Color(1, 1, 1);
+    const applyLand = async (name: string): Promise<void> => {
+      const tex = await this.load(`${name}${q.suffix}.webp`);
+      if (this.mode !== mode) return;
+      for (const node of this.landNodes.get(name) ?? []) node.value = tex ?? this.blank;
+    };
     await Promise.all([
-      ...SURFACES.map((s, i) => (s.texture ? apply(this.materials[i], s.texture, white) : Promise.resolve())),
-      apply(this.ground, 'ground', new THREE.Color(GROUND_COLOUR)),
+      ...SURFACES.map((s, i) => (s.texture ? apply(this.materials[i], s.texture) : Promise.resolve())),
+      apply(this.road, 'asphalt'),
+      ...LAND_TEXTURES.map(applyLand),
     ]);
   }
 
@@ -143,6 +234,32 @@ export class TownLook {
       this.cache.set(file, p);
     }
     return p;
+  }
+
+  /**
+   * Draws a frame in two passes: first the sky and the distant land
+   * (kilometres away, with its own depth range), then, over it, everything
+   * near (out to NEAR_FAR). Two depth ranges keep near walls from
+   * flickering while the mountain is still drawn 5 km away.
+   */
+  render(camera: THREE.PerspectiveCamera): void {
+    const far = this.farCamera;
+    far.position.copy(camera.position);
+    far.quaternion.copy(camera.quaternion);
+    if (far.fov !== camera.fov || far.aspect !== camera.aspect) {
+      far.fov = camera.fov;
+      far.aspect = camera.aspect;
+      far.updateProjectionMatrix();
+    }
+    const r = this.renderer;
+    const info = r.info;
+    info.autoReset = false;
+    info.reset();
+    r.autoClearColor = true;
+    r.render(this.farScene, far);
+    r.autoClearColor = false; // keep the far picture, start a fresh depth range
+    r.render(this.scene, camera);
+    r.autoClearColor = true;
   }
 
   /**

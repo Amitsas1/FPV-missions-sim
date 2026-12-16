@@ -8,4 +8,6 @@ export interface Level {
   spawn: { x: number; y: number; z: number; yaw: number };
   /** Indoor spaces (for the camera's auto-exposure). */
   zones: AABB[];
+  /** Call every frame with the camera position (e.g. to pick the land's detail). */
+  update(camera: THREE.Vector3): void;
 }

@@ -12,6 +12,8 @@
  *                      Old lane (5 m)
  */
 
+import { VILLAGE_HALF } from './roads';
+
 /** A building side, by compass direction. */
 export type Side = 'n' | 's' | 'e' | 'w';
 
@@ -297,11 +299,11 @@ export function createTownLayout(seed = 1): TownLayout {
 
   const paving: Paving[] = [
     { kind: 'square', x0: -SQUARE_HALF, z0: -SQUARE_HALF, x1: SQUARE_HALF, z1: SQUARE_HALF },
-    { kind: STREETS.n.kind, x0: -STREETS.n.half, x1: STREETS.n.half, z0: -TOWN_EDGE - 5, z1: -SQUARE_HALF },
-    { kind: STREETS.s.kind, x0: -STREETS.s.half, x1: STREETS.s.half, z0: SQUARE_HALF, z1: TOWN_EDGE + 5 },
-    { kind: STREETS.w.kind, x0: -TOWN_EDGE - 5, x1: -SQUARE_HALF, z0: -STREETS.w.half, z1: STREETS.w.half },
-    // the main road carries on out of town: room to go fast
-    { kind: STREETS.e.kind, x0: SQUARE_HALF, x1: 400, z0: -STREETS.e.half, z1: STREETS.e.half },
+    { kind: STREETS.n.kind, x0: -STREETS.n.half, x1: STREETS.n.half, z0: -VILLAGE_HALF, z1: -SQUARE_HALF },
+    { kind: STREETS.s.kind, x0: -STREETS.s.half, x1: STREETS.s.half, z0: SQUARE_HALF, z1: VILLAGE_HALF },
+    { kind: STREETS.w.kind, x0: -VILLAGE_HALF, x1: -SQUARE_HALF, z0: -STREETS.w.half, z1: STREETS.w.half },
+    // the main road (it carries on as the Mountain road, see roads.ts)
+    { kind: STREETS.e.kind, x0: SQUARE_HALF, x1: VILLAGE_HALF, z0: -STREETS.e.half, z1: STREETS.e.half },
     // driveway from the Main road to the parking garage
     { kind: 'alley', x0: 64, x1: 68, z0: STREETS.e.half, z1: 23 },
   ];

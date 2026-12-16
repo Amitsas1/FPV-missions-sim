@@ -4,7 +4,7 @@ import { buildTown } from '../world/town/buildingGen';
 import { createTownLayout } from '../world/town/layout';
 import { MeshData, worldUV } from '../world/town/meshData';
 import { AutoExposure, EXPOSURE, INDOOR_SHADE, faceShade, interiorZones, isInside } from '../world/zones';
-import { SURFACES, SURFACE_OF_COLOUR, surfaceIndex, surfaceOf } from './surfaces';
+import { LAND_TEXTURES, SURFACES, SURFACE_OF_COLOUR, surfaceIndex, surfaceOf } from './surfaces';
 
 const layout = createTownLayout();
 const town = buildTown(layout);
@@ -34,10 +34,10 @@ describe('surfaces', () => {
   it('has every texture file, in both sizes and with a bump map, and credits it', () => {
     const files = Object.keys(import.meta.glob('/public/textures/*.webp')).map((f) => f.replace('/public/textures/', ''));
     const credits = Object.values(import.meta.glob('/public/textures/CREDITS.md', { query: '?raw', import: 'default', eager: true }))[0] as string;
-    for (const s of SURFACES) {
-      if (!s.texture) continue;
-      for (const suffix of ['', '-512', '-n']) expect(files).toContain(`${s.texture}${suffix}.webp`);
-      expect(credits).toContain(`${s.texture}.webp`);
+    const names = [...SURFACES.flatMap((s) => (s.texture ? [s.texture] : [])), ...LAND_TEXTURES];
+    for (const name of names) {
+      for (const suffix of ['', '-512', '-n']) expect(files).toContain(`${name}${suffix}.webp`);
+      expect(credits).toContain(`${name}.webp`);
     }
   });
 });

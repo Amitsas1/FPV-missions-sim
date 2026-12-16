@@ -11,7 +11,7 @@ import { ROOF_PALE, ROOF_TERRACOTTA, SPECIAL_COLOURS, WALL_COLOURS } from '../wo
  * house keeps its own plaster colour but gets real plaster grain, cracks
  * and stains. Plain surfaces (fabric, beds, cars) stay a flat colour.
  */
-export type SurfaceName = 'plain' | 'plaster' | 'stone' | 'roof' | 'paving' | 'asphalt' | 'concrete' | 'wood' | 'ground';
+export type SurfaceName = 'plain' | 'plaster' | 'stone' | 'roof' | 'paving' | 'asphalt' | 'concrete' | 'wood';
 
 export interface Surface {
   name: SurfaceName;
@@ -31,14 +31,10 @@ export const SURFACES: readonly Surface[] = [
   { name: 'asphalt', texture: 'asphalt', tile: [4, 4], roughness: 0.95 },
   { name: 'concrete', texture: 'concrete', tile: [4, 2], roughness: 0.92 },
   { name: 'wood', texture: 'wood', tile: [2, 2], roughness: 0.7 },
-  { name: 'ground', texture: 'ground', tile: [5, 5], roughness: 1 },
 ];
 
 /** Index of a surface in SURFACES. */
 export const surfaceIndex = (name: SurfaceName): number => SURFACES.findIndex((s) => s.name === name);
-
-/** Colour of the land around the town. */
-export const GROUND_COLOUR = 0xa8a07a;
 
 /**
  * Every colour the town draws, and what it is made of. A colour missing from
@@ -93,3 +89,6 @@ export const SURFACE_OF_COLOUR: ReadonlyMap<number, SurfaceName> = new Map<numbe
 export function surfaceOf(colour: number): Surface {
   return SURFACES[surfaceIndex(SURFACE_OF_COLOUR.get(colour) ?? 'plain')];
 }
+
+/** Textures used only by the land (in public/textures, credited in CREDITS.md). */
+export const LAND_TEXTURES = ['grass', 'drystone', 'rock', 'ground'] as const;

@@ -1,5 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { SURFACES, surfaceIndex, surfaceOf } from '../../render/surfaces';
+import { farLandGeometry, roadGeometry } from '../../render/landscape';
+import { surfaceIndex, surfaceOf } from '../../render/surfaces';
+import { TerrainView } from '../../render/terrainView';
 import type { TownLook } from '../../render/townLook';
 import { CollisionWorld } from '../collision';
 import type { Level } from '../level';
@@ -7,31 +9,27 @@ import { faceShade, interiorZones } from '../zones';
 import { buildTown } from './buildingGen';
 import { MeshData } from './meshData';
 import { createTownLayout } from './layout';
-
-/** Size of the land around the town, metres. */
-const GROUND_SIZE = 1200;
+import { createLand } from './roads';
 
 /**
  * The town: one geometry, drawn with one material per surface (plaster,
  * stone, roof tiles, ...), so about ten draw calls. Collision boxes cover
  * exactly what is drawn. The materials and light come from `look`.
  */
-export function createTown(look: TownLook): Level {
+export function createTown(look: TownLook, opts: { landDetail: number } = { landDetail: 1 }): Level & { terrain: TerrainView } {
   const layout = createTownLayout();
   const { parts, walls, ramps } = buildTown(layout);
   const zones = interiorZones(layout);
   const scene = look.scene;
 
-  // dry grass all around the town
-  const groundGeometry = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE);
-  const tile = SURFACES[surfaceIndex('ground')].tile;
-  const uv = groundGeometry.getAttribute('uv') as THREE.BufferAttribute;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * GROUND_SIZE) / tile[0], (uv.getY(i) * GROUND_SIZE) / tile[1]);
-  const ground = new THREE.Mesh(groundGeometry, look.ground);
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.06;
-  ground.receiveShadow = true;
-  scene.add(ground);
+  // the hillside, its roads, and the mountain far behind
+  const land = createLand();
+  const terrain = new TerrainView(land, look.land, opts.landDetail);
+  scene.add(terrain.group);
+  const roads = new THREE.Mesh(roadGeometry(land.roads), look.road);
+  roads.receiveShadow = true;
+  scene.add(roads);
+  look.farScene.add(new THREE.Mesh(farLandGeometry(land), look.farLand));
 
   // the whole town as one geometry: plain boxes, plus walls drawn as surfaces with real holes
   const c = new THREE.Color();
@@ -63,5 +61,12 @@ export function createTown(look: TownLook): Level {
   scene.add(town);
 
   const solids = parts.filter((p) => p.solid).map((p) => p.b);
-  return { scene, world: new CollisionWorld(solids), spawn: layout.spawn, zones };
+  return {
+    scene,
+    world: new CollisionWorld(solids, 0, 8, land),
+    spawn: layout.spawn,
+    zones,
+    terrain,
+    update: (camera) => terrain.update(camera),
+  };
 }

@@ -1,9 +1,69 @@
 import type { Vec3 } from '../flight/math';
 
-/** An axis-aligned box: walls, floors, furniture, buildings. */
+/**
+ * A box: walls, floors, furniture, buildings. min/max are in the box's own
+ * frame; without `turn` that is the world (an axis-aligned box).
+ */
 export interface AABB {
   min: Vec3;
   max: Vec3;
+  /** Turned about the up axis: see `Turn`. */
+  turn?: Turn;
+}
+
+/**
+ * Where a turned box's own frame sits in the world: its origin is at (x, z),
+ * turned by `yaw` (positive turns left, like the drone's heading).
+ * world x = x + lx·cos + lz·sin,  world z = z − lx·sin + lz·cos.
+ */
+export interface Turn {
+  x: number;
+  z: number;
+  cos: number;
+  sin: number;
+}
+
+export function turn(x: number, z: number, yaw: number): Turn {
+  return { x, z, cos: Math.cos(yaw), sin: Math.sin(yaw) };
+}
+
+/** A world point in a turned frame. */
+export function toLocal(t: Turn, x: number, z: number): { x: number; z: number } {
+  const dx = x - t.x;
+  const dz = z - t.z;
+  return { x: dx * t.cos - dz * t.sin, z: dx * t.sin + dz * t.cos };
+}
+
+/** A turned frame's point in the world. */
+export function toWorld(t: Turn, lx: number, lz: number): { x: number; z: number } {
+  return { x: t.x + lx * t.cos + lz * t.sin, z: t.z - lx * t.sin + lz * t.cos };
+}
+
+/** The axis-aligned world box around a (possibly turned) box. */
+export function worldBounds(b: AABB): { x0: number; z0: number; x1: number; z1: number } {
+  if (!b.turn) return { x0: b.min.x, z0: b.min.z, x1: b.max.x, z1: b.max.z };
+  let x0 = Infinity;
+  let z0 = Infinity;
+  let x1 = -Infinity;
+  let z1 = -Infinity;
+  for (const lx of [b.min.x, b.max.x]) {
+    for (const lz of [b.min.z, b.max.z]) {
+      const w = toWorld(b.turn, lx, lz);
+      x0 = Math.min(x0, w.x);
+      z0 = Math.min(z0, w.z);
+      x1 = Math.max(x1, w.x);
+      z1 = Math.max(z1, w.z);
+    }
+  }
+  return { x0, z0, x1, z1 };
+}
+
+/** The ground under everything: flat, or the terrain. */
+export interface Ground {
+  /** Writes at most one contact for a sphere at p; returns how many. */
+  contact(p: Vec3, r: number, out: Contact): number;
+  /** Height of the ground at (x, z). */
+  surface(x: number, z: number): number;
 }
 
 /** A touch between the drone's sphere and the world. n points away from the surface. */
@@ -24,6 +84,19 @@ export function box(x0: number, y0: number, z0: number, x1: number, y1: number, 
 
 /** Sphere against one box. Returns false if they do not touch. */
 export function sphereVsBox(p: Vec3, r: number, b: AABB, out: Contact): boolean {
+  if (!b.turn) return sphereVsAlignedBox(p, r, b, out);
+  // a turned box: do the test in the box's own frame, then turn the answer back
+  const t = b.turn;
+  const l = toLocal(t, p.x, p.z);
+  if (!sphereVsAlignedBox({ x: l.x, y: p.y, z: l.z }, r, b, out)) return false;
+  const nx = out.nx * t.cos + out.nz * t.sin;
+  const nz = -out.nx * t.sin + out.nz * t.cos;
+  out.nx = nx;
+  out.nz = nz;
+  return true;
+}
+
+function sphereVsAlignedBox(p: Vec3, r: number, b: AABB, out: Contact): boolean {
   const cx = p.x < b.min.x ? b.min.x : p.x > b.max.x ? b.max.x : p.x;
   const cy = p.y < b.min.y ? b.min.y : p.y > b.max.y ? b.max.y : p.y;
   const cz = p.z < b.min.z ? b.min.z : p.z > b.max.z ? b.max.z : p.z;
@@ -70,12 +143,15 @@ export class CollisionWorld {
     readonly boxes: AABB[],
     readonly groundY = 0,
     private readonly cellSize = 8,
+    /** The terrain, if any; otherwise the ground is flat at groundY. */
+    readonly ground: Ground | null = null,
   ) {
     for (const b of boxes) {
-      const x0 = Math.floor(b.min.x / cellSize);
-      const x1 = Math.floor(b.max.x / cellSize);
-      const z0 = Math.floor(b.min.z / cellSize);
-      const z1 = Math.floor(b.max.z / cellSize);
+      const wb = worldBounds(b);
+      const x0 = Math.floor(wb.x0 / cellSize);
+      const x1 = Math.floor(wb.x1 / cellSize);
+      const z0 = Math.floor(wb.z0 / cellSize);
+      const z1 = Math.floor(wb.z1 / cellSize);
       for (let x = x0; x <= x1; x++) {
         for (let z = z0; z <= z1; z++) {
           const key = cellKey(x, z);
@@ -95,14 +171,20 @@ export class CollisionWorld {
   floorBelow(p: Vec3, r: number): number {
     const out: Contact[] = [];
     const step = 0.05;
-    const q = { x: p.x, y: p.y, z: p.z };
-    for (; q.y > this.groundY + r - step; q.y -= step) {
+    const groundY = this.groundAt(p.x, p.z);
+    const q = { x: p.x, y: Math.max(p.y, groundY + r), z: p.z };
+    for (; q.y > groundY + r - step; q.y -= step) {
       const n = this.sphereContacts(q, r, out);
       let lift = -1;
       for (let i = 0; i < n; i++) if (out[i].ny > 0.7) lift = Math.max(lift, out[i].depth);
       if (lift >= 0) return q.y + lift;
     }
-    return this.groundY + r;
+    return groundY + r;
+  }
+
+  /** Height of the ground (flat or terrain) at (x, z), ignoring boxes. */
+  groundAt(x: number, z: number): number {
+    return this.ground ? this.ground.surface(x, z) : this.groundY;
   }
 
   /**
@@ -115,7 +197,9 @@ export class CollisionWorld {
       if (!out[n]) out[n] = { nx: 0, ny: 0, nz: 0, depth: 0 };
       return out[n];
     };
-    if (p.y - r < this.groundY) {
+    if (this.ground) {
+      if (this.ground.contact(p, r, take()) > 0) n++;
+    } else if (p.y - r < this.groundY) {
       const c = take();
       c.nx = 0;
       c.ny = 1;
