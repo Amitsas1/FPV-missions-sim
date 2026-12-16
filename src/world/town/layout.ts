@@ -23,7 +23,12 @@ export type BuildingKind =
   /** Bell tower: hollow shaft, doors at the bottom, open belfry at the top. */
   | 'tower'
   /** Covered walkway on the ground floor (columns), solid above. */
-  | 'arcade';
+  | 'arcade'
+  /** Multi-storey car park: open decks, columns, ramps. */
+  | 'garage';
+
+/** What is inside a hollow building. */
+export type InteriorKind = 'house' | 'shop' | 'cafe' | 'church';
 
 export interface BuildingSpec {
   id: string;
@@ -42,6 +47,8 @@ export interface BuildingSpec {
   front: Side;
   /** Roof colour (terracotta or pale). */
   roof: number;
+  /** Rooms and furniture of a hollow building. */
+  interior?: InteriorKind;
 }
 
 export type PavingKind = 'square' | 'road' | 'street' | 'lane' | 'alley';
@@ -225,6 +232,7 @@ export function createTownLayout(seed = 1): TownLayout {
     floorHeight: 11,
     colour: 0xefe6d2,
     roof: ROOF_TERRACOTTA,
+    interior: 'church',
   });
 
   // arcades along the west side of the square
@@ -233,12 +241,34 @@ export function createTownLayout(seed = 1): TownLayout {
   }
 
   // café: south side of the square, next to the Old lane
-  Object.assign(at(STREETS.s.half + 1, SQUARE_HALF + 1), { kind: 'shell', floors: 2, name: 'Café' });
-  // shops and a house you can fly into
-  Object.assign(at(STREETS.n.half + 1, -SQUARE_HALF - 21), { kind: 'shell', floors: 2, name: 'Market shop' });
-  Object.assign(at(SQUARE_HALF + 20, STREETS.e.half + 1), { kind: 'shell', floors: 2, name: 'Main road shop' });
-  Object.assign(at(-STREETS.s.half - 1, SQUARE_HALF + 30), { kind: 'shell', floors: 3, name: 'Lane house' });
-  Object.assign(at(-SQUARE_HALF - 20, -STREETS.w.half - 1), { kind: 'shell', floors: 2, name: 'Harbour house' });
+  Object.assign(at(STREETS.s.half + 1, SQUARE_HALF + 1), { kind: 'shell', floors: 2, name: 'Café', interior: 'cafe' });
+  // shops and houses you can fly into
+  Object.assign(at(STREETS.n.half + 1, -SQUARE_HALF - 21), { kind: 'shell', floors: 2, name: 'Market shop', interior: 'shop' });
+  Object.assign(at(SQUARE_HALF + 20, STREETS.e.half + 1), { kind: 'shell', floors: 2, name: 'Main road shop', interior: 'shop' });
+  Object.assign(at(-STREETS.s.half - 1, SQUARE_HALF + 30), { kind: 'shell', floors: 2, name: 'Lane house', interior: 'house' });
+  Object.assign(at(-SQUARE_HALF - 20, -STREETS.w.half - 1), { kind: 'shell', floors: 2, name: 'Harbour house', interior: 'house' });
+
+  // parking garage behind the Main road houses (south side), replacing the back blocks there,
+  // with a driveway from the road where one house is left out
+  const garage = { x0: 54.5, x1: 85, z0: 23, z1: 53.5 };
+  const driveway = { x0: 64, x1: 68, z0: STREETS.e.half, z1: garage.z0 };
+  for (const area of [garage, driveway]) {
+    for (let i = buildings.length - 1; i >= 0; i--) {
+      const b = buildings[i];
+      if (b.name === '' && b.x0 < area.x1 && area.x0 < b.x1 && b.z0 < area.z1 && area.z0 < b.z1) buildings.splice(i, 1);
+    }
+  }
+  buildings.push({
+    id: 'garage',
+    name: 'Parking garage',
+    kind: 'garage',
+    ...garage,
+    floors: 3,
+    floorHeight: 3,
+    colour: 0xaaa69f,
+    roof: 0xaaa69f,
+    front: 'n',
+  });
 
   // bell tower: stands in the square's north-east corner
   const t = SQUARE_HALF;
@@ -264,6 +294,8 @@ export function createTownLayout(seed = 1): TownLayout {
     { kind: STREETS.w.kind, x0: -TOWN_EDGE - 5, x1: -SQUARE_HALF, z0: -STREETS.w.half, z1: STREETS.w.half },
     // the main road carries on out of town: room to go fast
     { kind: STREETS.e.kind, x0: SQUARE_HALF, x1: 400, z0: -STREETS.e.half, z1: STREETS.e.half },
+    // driveway from the Main road to the parking garage
+    { kind: 'alley', x0: 64, x1: 68, z0: STREETS.e.half, z1: 23 },
   ];
 
   const stone = 0xd2c6ae;

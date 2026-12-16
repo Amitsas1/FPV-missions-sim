@@ -1,0 +1,198 @@
+import { describe, expect, it } from 'vitest';
+import { CollisionWorld, type Contact } from '../collision';
+import { RAMP_STEP } from './built';
+import { buildBuilding, OPENINGS, shellPlan, TOWER_LANDINGS, townParts } from './buildingGen';
+import { GARAGE, garageRamp } from './garage';
+import { INSIDE_DOOR, STAIR, stairZone } from './interiors';
+import { createTownLayout, type BuildingSpec } from './layout';
+
+type P = [number, number, number];
+
+describe('enterable buildings', () => {
+  const layout = createTownLayout();
+  const world = new CollisionWorld(townParts(layout).filter((p) => p.solid).map((p) => p.b));
+  const out: Contact[] = [];
+  const named = (name: string): BuildingSpec => {
+    const b = layout.buildings.find((x) => x.name === name);
+    if (!b) throw new Error(`no ${name}`);
+    return b;
+  };
+
+  /** Where (if anywhere) a drone-sized sphere plus margin first hits something along a polyline. */
+  const blocked = (points: P[], r = 0.25): string | null => {
+    for (let k = 0; k + 1 < points.length; k++) {
+      const [a, b] = [points[k], points[k + 1]];
+      const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.05));
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const p = { x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, z: a[2] + (b[2] - a[2]) * t };
+        if (world.sphereContacts(p, r, out) > 0) return `leg ${k} blocked at (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)})`;
+      }
+    }
+    return null;
+  };
+
+  it('café: in the front door, between the tables, through the kitchen doorway and out the back', () => {
+    const { frame: f, plan } = shellPlan(named('Café'));
+    const a = plan.doorA;
+    expect(blocked([f.point(a, -2, 1.3), f.point(a, (plan.partitionB as number) + 1, 1.3), f.point(a, f.D + 2, 1.3)])).toBeNull();
+  });
+
+  it('inside doorways are realistic: a 0.9 m gap you cannot fly through off-centre', () => {
+    const { frame: f, plan } = shellPlan(named('Café'));
+    const pB = plan.partitionB as number;
+    // 0.6 m off the doorway's centre line you hit the frame
+    const a = plan.doorA + INSIDE_DOOR.w / 2 + 0.15;
+    expect(blocked([f.point(a, pB - 0.5, 1.3), f.point(a, pB + 0.6, 1.3)], 0.11)).not.toBeNull();
+    // over the doorway's top you hit the wall
+    expect(blocked([f.point(plan.doorA, pB - 0.5, INSIDE_DOOR.h + 0.2), f.point(plan.doorA, pB + 0.6, INSIDE_DOOR.h + 0.2)], 0.11)).not.toBeNull();
+  });
+
+  it('Lane house: front door, hall doorway, up beside the stairs, upstairs room, out a balcony door', () => {
+    const house = named('Lane house');
+    expect(house.floors).toBe(2);
+    const { frame: f, plan } = shellPlan(house);
+    const fh = house.floorHeight;
+    const pB = plan.partitionB as number;
+    const z = stairZone(f, plan, 0);
+    const stairsOnRight = z.a1 > f.W / 2;
+    // the gap beside the flight, under the hole in the floor above
+    const gapA = stairsOnRight ? z.a0 + (STAIR.zoneWidth - STAIR.width) / 2 : z.a1 - (STAIR.zoneWidth - STAIR.width) / 2;
+    const gapB = (z.b0 + z.b1) / 2;
+    const d = plan.doorA;
+    const lo = 1.3;
+    const hi = fh + 1.2;
+    const route: P[] = [
+      f.point(d, -2, lo),
+      f.point(d, pB + 0.5, lo),
+      f.point(gapA, pB + 0.5, lo),
+      f.point(gapA, gapB, lo),
+      f.point(gapA, gapB, hi),
+      f.point(gapA, pB + 0.5, hi),
+      f.point(d, pB + 0.5, hi),
+      f.point(d, -2, hi),
+    ];
+    expect(blocked(route)).toBeNull();
+    // straight up from the front room hits the floor above
+    expect(blocked([f.point(d, 2, lo), f.point(d, 2, hi)])).not.toBeNull();
+    // and the stairs are really there: climbing them at chest height runs into the steps
+    const stairA = stairsOnRight ? z.a1 - STAIR.width / 2 : z.a0 + STAIR.width / 2;
+    expect(blocked([f.point(stairA, z.b1 - 0.3, 1.3), f.point(stairA, z.b0 + 0.3, 1.3)], 0.11)).not.toBeNull();
+  });
+
+  it('church: front door, down the aisle, round the altar and out the back', () => {
+    const { frame: f, plan } = shellPlan(named('Church'));
+    const d = plan.doorA;
+    const backB = f.D - plan.wallT;
+    const y = 1.5;
+    const route: P[] = [
+      f.point(d, -2, y),
+      f.point(d, backB - 3.6, y),
+      f.point(d + 2.0, backB - 3.0, y),
+      f.point(d + 2.0, backB - 0.8, y),
+      f.point(d + 1.0, backB - 0.8, y),
+      f.point(d + 1.0, f.D + 2, y),
+    ];
+    expect(blocked(route)).toBeNull();
+    // the altar is in the way of the straight line
+    expect(blocked([f.point(d, -2, y), f.point(d, f.D + 2, y)])).not.toBeNull();
+  });
+
+  it('garage: in from the Main road, up every ramp and off the open roof', () => {
+    const g = named('Parking garage');
+    const L = GARAGE.level;
+    const r0 = garageRamp(g, 0);
+    const r1 = garageRamp(g, 1);
+    const r2 = garageRamp(g, 2);
+    const cx = (r: typeof r0): number => (r.x0 + r.x1) / 2;
+    const above = 1.2;
+    const route: P[] = [
+      [66, 1.5, 0],
+      [66, 1.5, g.z0 + 2],
+      [cx(r0), 1.5, r0.z0 - 2],
+      [cx(r0), above, r0.z0],
+      [cx(r0), L + above, r0.z1], // up ramp 0, climbing south
+      [cx(r0), L + above, r0.z1 + 2],
+      [cx(r1), L + above, r1.z1 + 2],
+      [cx(r1), L + above, r1.z1],
+      [cx(r1), 2 * L + above, r1.z0], // up ramp 1, climbing north
+      [cx(r1), 2 * L + above, r1.z0 - 2],
+      [cx(r2), 2 * L + above, r2.z0 - 2],
+      [cx(r2), 2 * L + above, r2.z0],
+      [cx(r2), 3 * L + above, r2.z1], // up ramp 2 onto the roof
+      [cx(r2), 3 * L + above, r2.z1 + 2],
+      [cx(r2), 3 * L + 4, r2.z1 + 2], // the roof is open to the sky
+    ];
+    expect(g.floors).toBe(3);
+    expect(blocked(route)).toBeNull();
+    // the decks are solid away from the ramp holes
+    expect(blocked([[70, 1.5, 35], [70, L + 1.5, 35]])).not.toBeNull();
+  });
+
+  it('garage ramps are solid close to the slope you see', () => {
+    const g = named('Parking garage');
+    const ramps = buildBuilding(g).ramps;
+    expect(ramps.length).toBe(g.floors);
+    const r = 0.11; // the drone's collision sphere
+    for (const ramp of ramps) {
+      const n = Math.ceil((ramp.z1 - ramp.z0) / RAMP_STEP);
+      const rise = Math.abs(ramp.yz1 - ramp.yz0) / n;
+      expect(rise).toBeLessThan(0.15);
+      const x = (ramp.x0 + ramp.x1) / 2;
+      for (let i = 1; i < 40; i++) {
+        const z = ramp.z0 + ((ramp.z1 - ramp.z0) * i) / 40;
+        const y = ramp.yz0 + ((ramp.yz1 - ramp.yz0) * (z - ramp.z0)) / (ramp.z1 - ramp.z0);
+        // a sphere just above the drawn surface touches nothing (well below the deck overhead)
+        expect(world.sphereContacts({ x, y: y + r + rise + 0.01, z }, r, out), `ramp z ${z.toFixed(2)}`).toBe(0);
+        // one sitting in the drawn surface hits it
+        expect(world.sphereContacts({ x, y, z }, r, out)).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('bell tower: in the door, up through both landing holes and out of the belfry', () => {
+    const t = layout.buildings.find((b) => b.kind === 'tower') as BuildingSpec;
+    const h = t.floors * t.floorHeight;
+    const cx = (t.x0 + t.x1) / 2;
+    const cz = (t.z0 + t.z1) / 2;
+    const [l1, l2] = TOWER_LANDINGS;
+    const route: P[] = [
+      [cx, 1.5, t.z1 + 3],
+      [cx, 1.5, cz],
+      [cx + l1.dx, 1.5, cz + l1.dz],
+      [cx + l1.dx, l1.y + 1.5, cz + l1.dz],
+      [cx + l2.dx, l1.y + 1.5, cz + l2.dz],
+      [cx + l2.dx, h - 3.6, cz + l2.dz],
+      [cx + l2.dx, h - 3.6, t.z0 - 3],
+    ];
+    expect(blocked(route)).toBeNull();
+    // the landings are real floors: straight up the middle hits the first one
+    expect(blocked([[cx, 1.5, cz], [cx, l1.y + 1.5, cz]])).not.toBeNull();
+    // and the walls are solid
+    expect(blocked([[cx, 12, t.z1 + 3], [cx, 12, cz]])).not.toBeNull();
+  });
+
+  it('keeps every room, step and piece of furniture inside its building', () => {
+    const e = 1e-6;
+    for (const b of layout.buildings.filter((x) => x.kind === 'shell' || x.kind === 'garage')) {
+      for (const p of buildBuilding(b).parts) {
+        const inside = p.b.min.x >= b.x0 - e && p.b.max.x <= b.x1 + e && p.b.min.z >= b.z0 - e && p.b.max.z <= b.z1 + e && (p.b.min.y >= -0.1 || !p.drawn);
+        expect(inside, `${b.name || b.id}: a box sticks out`).toBe(true);
+      }
+    }
+  });
+
+  it('furnishes the rooms (and keeps the hall and stairwell clear)', () => {
+    for (const name of ['Café', 'Market shop', 'Main road shop', 'Lane house', 'Harbour house', 'Church']) {
+      const b = named(name);
+      expect(b.interior, name).toBeDefined();
+      const { frame: f, plan } = shellPlan(b);
+      const t = OPENINGS.wall;
+      // more than the empty shell: walls + slabs + roof would be well under 60 boxes
+      const solid = buildBuilding(b).parts.filter((p) => p.solid && p.b.max.y < b.floorHeight && p.b.max.y - p.b.min.y < 2.2);
+      expect(solid.length, `${name}: furniture`).toBeGreaterThan(8);
+      // the line from the front door to the back door stays open on the ground floor
+      if (plan.partitionB !== null) expect(blocked([f.point(plan.doorA, t + 0.3, 1.0), f.point(plan.doorA, f.D - t - 0.3, 1.0)]), name).toBeNull();
+    }
+  });
+});
