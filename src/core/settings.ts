@@ -17,7 +17,7 @@ export interface Settings {
   radioRates: FlightProfile;
   flightMode: FlightMode;
   airMode: boolean;
-  /** How easily you crash: Easy never, Normal above ~22 km/h, Hard above ~13 km/h (straight into a wall). */
+  /** How easily you crash: Easy never, Normal above ~17 km/h, Hard above ~13 km/h (straight into a wall). */
   crashes: Toughness;
   /** FPV camera tilt, degrees (0–60). */
   uptilt: number;

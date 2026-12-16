@@ -18,7 +18,7 @@ const FIELDS: { title: string; fields: Field[] }[] = [
         kind: 'choice',
         options: [
           ['easy', 'Easy: bounce, never crash'],
-          ['normal', 'Normal: crash above 22 km/h'],
+          ['normal', 'Normal: crash above 17 km/h'],
           ['hard', 'Hard: crash above 13 km/h'],
         ],
       },

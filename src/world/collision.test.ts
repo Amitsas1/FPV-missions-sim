@@ -117,10 +117,10 @@ describe('drone crashes and arming', () => {
     for (let i = 0; i < seconds / 0.002 && !d.crashed; i++) d.step(0.002, idle, true, w);
   };
 
-  it('Normal: 5 m/s straight into a wall is fine, 7 m/s is a crash; Hard crashes at 5', () => {
+  it('Normal: 4 m/s straight into a wall is fine, 5.5 m/s is a crash; Hard crashes at 5', () => {
     for (const [speed, toughness, crashes] of [
-      [5, 'normal', false],
-      [7, 'normal', true],
+      [4, 'normal', false],
+      [5.5, 'normal', true],
       [5, 'hard', true],
       [3, 'hard', false],
     ] as [number, Toughness, boolean][]) {
