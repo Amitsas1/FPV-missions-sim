@@ -35,6 +35,12 @@ async function start(): Promise<void> {
   const level = createTown();
   const drone = new Drone(config);
   const respawn = (): void => drone.reset(level.spawn, level.spawn.yaw);
+  /** Back to just before where it crashed (or where it is now, if it didn't). */
+  const continueHere = (): void => {
+    input.resetSticks();
+    drone.continueHere(level.world, level.spawn, level.spawn.yaw);
+    physics.reset();
+  };
   respawn();
 
   const mesh = new DroneMesh();
@@ -54,6 +60,7 @@ async function start(): Promise<void> {
   const applySettings = (s: Settings): void => {
     drone.mode = s.flightMode;
     drone.controller.airMode = s.airMode;
+    drone.toughness = s.crashes;
     input.gamepad.stickMode = s.stickMode;
     input.gamepad.throttleStyle = s.throttleStyle;
     input.touch.stickMode = s.stickMode;
@@ -111,7 +118,9 @@ async function start(): Promise<void> {
       }
       if (action === 'settings') panel.toggle();
       if (panel.isOpen) continue; // only the settings button works while paused
-      if (action === 'reset') {
+      if (action === 'continue') {
+        continueHere();
+      } else if (action === 'reset') {
         input.resetSticks();
         respawn();
         physics.reset();
@@ -137,6 +146,11 @@ async function start(): Promise<void> {
     if (!panel.isOpen && !wizard.isOpen) {
       const t0 = performance.now();
       alpha = physics.advance(dt, (step) => drone.step(step, sticks, sticks.arm, level.world));
+      // disarming after a crash (radio switch, Enter, A, ARM) also continues from the crash spot
+      if (drone.wantsContinue) {
+        continueHere();
+        alpha = 1;
+      }
       physicsMs = physicsMs * 0.95 + (performance.now() - t0) * 0.05;
     }
 
@@ -156,7 +170,7 @@ async function start(): Promise<void> {
     rig.update(drawPos, drawRot, dt);
 
     ctx.renderer.render(level.scene, rig.camera);
-    osd.update(drone, sticks, rig.view, armHint(input));
+    osd.update(drone, sticks, rig.view, armHint(input), crashHint(input));
     // touch sticks step aside while a gamepad or radio is flying (buttons stay)
     input.touch.setSticksVisible(touchScreen && input.source !== 'gamepad' && input.source !== 'radio');
     awake.set(drone.armed);
@@ -186,6 +200,17 @@ function armHint(input: InputManager): string {
     return p?.arm ? 'flip arm switch' : 'throttle down + yaw right to arm';
   }
   return 'Enter to arm';
+}
+
+/** How to carry on after a crash with the device in use. */
+function crashHint(input: InputManager): string {
+  if (input.source === 'gamepad') return 'B continue · hold B start';
+  if (input.source === 'touch') return 'RESET continue · hold for start';
+  if (input.source === 'radio') {
+    const p = input.gamepad.profileFor(input.gamepad.name);
+    return p?.arm ? 'flip arm switch to continue' : 'throttle down + yaw left to continue';
+  }
+  return 'R continue · Shift+R start';
 }
 
 function controllerStatus(input: InputManager): { text: string; ok: boolean } {

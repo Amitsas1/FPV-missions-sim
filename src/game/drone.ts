@@ -1,4 +1,4 @@
-import type { FlightConfig } from '../flight/config';
+import type { FlightConfig, Toughness } from '../flight/config';
 import { FlightController, type FlightMode, type Sticks } from '../flight/controller';
 import { type Vec3, copyQuat, copyVec, quat, quatFromYaw, rotateVec, vec3 } from '../flight/math';
 import { type QuadState, createQuadState, stepQuad } from '../flight/quad';
@@ -10,6 +10,12 @@ export type ArmBlock = 'none' | 'throttle' | 'switch';
  * One drone in the game: flight model + flight controller + arming + crashes.
  * The player and (later) every bot use this same class.
  */
+interface SafePoint extends Vec3 {
+  yaw: number;
+  /** Simulation time it was recorded. */
+  t: number;
+}
+
 export class Drone {
   readonly state: QuadState = createQuadState();
   /** State before the last physics step, for smooth drawing between steps. */
@@ -23,6 +29,19 @@ export class Drone {
   armBlock: ArmBlock = 'none';
   /** Seconds since the drone was last armed (flight timer). */
   flightTime = 0;
+  /** How easily it crashes (the Crashes setting). */
+  toughness: Toughness = 'normal';
+  /** Easy only: it lay upside down too long and disarmed (not a crash, but it needs a continue). */
+  upsideDown = false;
+  /** Set when the pilot disarms after a crash: put the quad back where it crashed. */
+  wantsContinue = false;
+
+  /** Recent places it flew through with room around it, to continue from after a crash. */
+  private readonly trail: SafePoint[] = [];
+  private trailTimer = 0;
+  private time = 0;
+  private downTime = -Infinity;
+  private turtle = 0;
 
   private lastArmSwitch = false;
   private needsSwitchCycle = false;
@@ -31,6 +50,11 @@ export class Drone {
 
   constructor(private readonly cfg: FlightConfig) {
     this.controller = new FlightController(cfg);
+  }
+
+  /** Crashed, or (Easy) disarmed upside down: waiting for a continue or a reset. */
+  get down(): boolean {
+    return this.crashed || this.upsideDown;
   }
 
   get mode(): FlightMode {
@@ -53,20 +77,68 @@ export class Drone {
     copyQuat(this.prevQ, s.q);
     this.armed = false;
     this.crashed = false;
+    this.upsideDown = false;
+    this.wantsContinue = false;
     this.armBlock = 'none';
     this.flightTime = 0;
+    this.turtle = 0;
+    this.trail.length = 0;
+    this.trailTimer = 0;
     // a radio's arm switch may still be on after a reset: make the pilot flip it
     this.needsSwitchCycle = this.lastArmSwitch;
     this.controller.reset();
   }
 
+  /**
+   * Put the quad back on the floor just before where it crashed, upright,
+   * disarmed and facing the way it was flying. Uses the newest safe point
+   * from at least half a second before the crash (the newest one if it never
+   * crashed), dropped onto whatever is below it. With no safe point at all it
+   * goes to `start`.
+   */
+  continueHere(world: CollisionWorld, start: Vec3, startYaw: number): void {
+    const limit = this.down ? this.downTime - 0.5 : Infinity;
+    let pick: SafePoint | undefined;
+    for (let i = this.trail.length - 1; i >= 0 && !pick; i--) if (this.trail[i].t <= limit) pick = this.trail[i];
+    pick ??= this.trail[0];
+    if (!pick) {
+      this.reset(start, startYaw);
+      return;
+    }
+    const at = { x: pick.x, y: world.floorBelow(pick, this.cfg.quad.radius), z: pick.z };
+    this.reset(at, pick.yaw);
+    // crash again straight away and you come back here
+    this.trail.push({ ...at, yaw: pick.yaw, t: this.time });
+  }
+
+  /** Remember where it is every quarter second while flying with room around it. */
+  private updateTrail(dt: number, world: CollisionWorld): void {
+    if (!this.armed || this.down) return;
+    this.trailTimer += dt;
+    if (this.trailTimer < 0.25) return;
+    this.trailTimer = 0;
+    const s = this.state;
+    if (world.sphereContacts(s.p, 0.6, this.contacts) > 0) return;
+    let yaw: number;
+    if (Math.hypot(s.v.x, s.v.z) > 1) {
+      yaw = Math.atan2(-s.v.x, -s.v.z);
+    } else {
+      rotateVec(this.up, s.q, { x: 0, y: 0, z: -1 });
+      yaw = Math.atan2(-this.up.x, -this.up.z);
+    }
+    this.trail.push({ x: s.p.x, y: s.p.y, z: s.p.z, yaw, t: this.time });
+    if (this.trail.length > 8) this.trail.shift();
+  }
+
   /** Arm switch handling, like Betaflight: arm only with throttle low. */
   private updateArming(armSwitch: boolean, throttle: number): void {
     if (!armSwitch) {
+      // switching off after a crash means "put me back and let me fly on"
+      if (this.down && this.lastArmSwitch) this.wantsContinue = true;
       this.armed = false;
       this.needsSwitchCycle = false;
       this.armBlock = 'none';
-    } else if (!this.armed && !this.crashed) {
+    } else if (!this.armed && !this.down) {
       if (this.needsSwitchCycle) this.armBlock = 'switch';
       else if (throttle > 0.05) this.armBlock = 'throttle';
       else {
@@ -87,30 +159,38 @@ export class Drone {
     const cmd = this.controller.update(s, sticks, this.armed, dt);
     stepQuad(s, cmd, this.cfg.quad, this.cfg.gravity, dt);
     if (this.armed) this.flightTime += dt;
+    this.time += dt;
 
     this.collide(dt, world);
+    this.updateTrail(dt, world);
   }
 
   private collide(dt: number, world: CollisionWorld): void {
     const s = this.state;
     const n = world.sphereContacts(s.p, this.cfg.quad.radius, this.contacts);
-    if (n === 0) return;
+    if (n === 0) {
+      this.turtle = 0;
+      return;
+    }
     rotateVec(this.up, s.q, { x: 0, y: 1, z: 0 });
+    const crashSpeed = this.cfg.crashSpeeds[this.toughness];
+    let onBack = false;
     for (let i = 0; i < n; i++) {
       const c = this.contacts[i];
       const into = s.v.x * c.nx + s.v.y * c.ny + s.v.z * c.nz; // < 0 means moving into it
       const isFloor = c.ny > 0.7;
-      if (!this.crashed && (-into > this.cfg.crashSpeed || (isFloor && this.up.y < 0.2 && this.armed))) {
-        this.crash();
-      }
-      // push out and remove the velocity going into the surface
+      // only the speed straight into the surface counts: scrapes and skids never crash
+      if (!this.crashed && -into > crashSpeed) this.crash();
+      if (isFloor && this.up.y < 0) onBack = true;
+      // push out, and bounce off a real hit (resting contact just stops)
       s.p.x += c.nx * c.depth;
       s.p.y += c.ny * c.depth;
       s.p.z += c.nz * c.depth;
       if (into < 0) {
-        s.v.x -= c.nx * into;
-        s.v.y -= c.ny * into;
-        s.v.z -= c.nz * into;
+        const e = -into > 1 ? (isFloor ? this.cfg.bounce.floor : this.cfg.bounce.wall) : 0;
+        s.v.x -= c.nx * into * (1 + e);
+        s.v.y -= c.ny * into * (1 + e);
+        s.v.z -= c.nz * into * (1 + e);
       }
       // friction along the surface: only on the floor, or while pushing into a wall
       // (otherwise a crashed quad would stick to walls instead of dropping)
@@ -128,9 +208,25 @@ export class Drone {
         s.w.z *= k;
       }
     }
+
+    // lying on its back with the motors armed: after a moment that is the end of the flight
+    this.turtle = onBack && this.armed ? this.turtle + dt : 0;
+    if (this.turtle > this.cfg.turtleTime) {
+      this.turtle = 0;
+      if (this.toughness === 'easy') {
+        this.upsideDown = true;
+        this.downTime = this.time;
+        this.armed = false;
+        this.needsSwitchCycle = true;
+        this.controller.reset();
+      } else {
+        this.crash();
+      }
+    }
   }
 
   crash(): void {
+    this.downTime = this.time;
     this.crashed = true;
     this.armed = false;
     this.needsSwitchCycle = true;

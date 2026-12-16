@@ -12,6 +12,16 @@ const FIELDS: { title: string; fields: Field[] }[] = [
     fields: [
       { key: 'flightMode', label: 'Flight mode', kind: 'choice', options: [['angle', 'Angle (self-levelling)'], ['acro', 'Acro']] },
       { key: 'airMode', label: 'Air mode', kind: 'toggle' },
+      {
+        key: 'crashes',
+        label: 'Crashes',
+        kind: 'choice',
+        options: [
+          ['easy', 'Easy: bounce, never crash'],
+          ['normal', 'Normal: crash above 22 km/h'],
+          ['hard', 'Hard: crash above 13 km/h'],
+        ],
+      },
     ],
   },
   {

@@ -30,10 +30,11 @@ export class Osd {
       'A / D      yaw\n' +
       'arrows     pitch and roll\n' +
       'Enter      arm / disarm\n' +
-      'R reset · M Acro/Angle · C camera\n' +
+      'R continue from crash · Shift+R start\n' +
+      'M Acro/Angle · C camera\n' +
       'Esc settings · H hide help\n' +
       '<b>Xbox / PlayStation</b>\n' +
-      'A ✕ arm    B ○ reset\n' +
+      'A ✕ arm    B ○ continue (hold: start)\n' +
       'X □ mode   Y △ camera\n' +
       'Menu       settings';
   }
@@ -53,14 +54,18 @@ export class Osd {
 
   /**
    * @param armHint how to arm with the device in use, e.g. "Enter to arm"
+   * @param crashHint how to carry on after a crash, e.g. "R continue · Shift+R start"
    */
-  update(d: Drone, input: StickInput, view: string, armHint = 'Enter to arm'): void {
+  update(d: Drone, input: StickInput, view: string, armHint = 'Enter to arm', crashHint = 'R continue · Shift+R start'): void {
     const s = d.state;
     let status = '';
     let cls = '';
     if (d.crashed) {
-      status = 'CRASHED · press R';
+      status = `CRASHED · ${crashHint}`;
       cls = 'bad';
+    } else if (d.upsideDown) {
+      status = `UPSIDE DOWN · ${crashHint}`;
+      cls = 'warn';
     } else if (d.armed) {
       status = '';
     } else if (d.armBlock === 'throttle') {

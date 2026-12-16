@@ -1,4 +1,4 @@
-import type { InputAction, StickInput } from './types';
+import { HOLD_FOR_START, type InputAction, type StickInput } from './types';
 
 /** Where the two sticks sit and how big they are (CSS pixels). */
 export interface TouchLayout {
@@ -76,7 +76,7 @@ export class TouchInput {
     this.armBtn.classList.add('arm');
     this.button('MODE', () => this.actions.push('mode'));
     this.button('CAM', () => this.actions.push('camera'));
-    this.button('RESET', () => this.actions.push('reset'));
+    this.resetButton();
     this.button('⚙', () => this.actions.push('settings')).setAttribute('aria-label', 'Settings');
     const fs = this.button('⛶', () => this.onFullscreen());
     fs.setAttribute('aria-label', 'Fullscreen');
@@ -168,6 +168,33 @@ export class TouchInput {
    * device. The other buttons work alongside a radio or gamepad without
    * taking over (which would disarm it mid-flight).
    */
+  /** RESET: tap to continue from the crash spot, hold to go back to the start. */
+  private resetButton(): void {
+    const b = this.button('RESET', () => {
+      clearTimeout(timer);
+      held = false;
+      timer = setTimeout(() => {
+        held = true;
+        this.actions.push('reset');
+      }, HOLD_FOR_START * 1000);
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let held = false;
+    const hint = document.createElement('small');
+    hint.textContent = 'hold: start';
+    b.appendChild(hint);
+    b.classList.add('reset');
+    const release = (): void => {
+      if (timer === undefined) return;
+      clearTimeout(timer);
+      timer = undefined;
+      if (!held) this.actions.push('continue');
+    };
+    b.addEventListener('pointerup', release);
+    b.addEventListener('pointercancel', release);
+    b.addEventListener('pointerleave', release);
+  }
+
   private button(text: string, onPress: () => void, takesControl = false): HTMLButtonElement {
     const b = document.createElement('button');
     b.type = 'button';

@@ -91,6 +91,8 @@ html, body { touch-action: none; -webkit-user-select: none; user-select: none; -
   display: flex; gap: 6px; pointer-events: auto; z-index: 2; }
 .touch-buttons button { min-width: 48px; height: 40px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.3);
   background: rgba(10, 14, 20, 0.55); color: #fff; font: 600 13px system-ui, sans-serif; letter-spacing: 0.04em; touch-action: none; }
+.touch-buttons button.reset { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
+.touch-buttons button.reset small { font-size: 9px; font-weight: 500; opacity: 0.75; letter-spacing: 0; }
 .touch-buttons button.arm { min-width: 84px; background: rgba(84, 224, 138, 0.3); border-color: #54e08a; }
 .touch-buttons button.arm.on { background: rgba(255, 90, 100, 0.4); border-color: #ff5a64; }
 .panel-backdrop { z-index: 10; }

@@ -25,7 +25,11 @@ south side of the square, facing north. Around you:
 - **The parking garage** behind the Main road (turn in at the driveway): three open decks on a grid of
   columns, parked cars, and a ramp up to each level. Climb all the ramps and fly off the open roof.
 
-Hitting anything faster than 3.5 m/s is a crash: press R (B on the gamepad, RESET on the phone).
+**Crashes.** Scraping along a wall or skidding on the floor is fine: the quad bounces off. It only
+crashes when it hits something hard, straight on (Settings → Crashes: Easy never crashes, Normal above
+about 22 km/h, Hard above about 13 km/h), or lies upside down for a moment. To carry on from just
+before the crash: press R, B on the gamepad, tap RESET on the phone, or flip the radio's arm switch off
+and on. To go back to the start: Shift+R, hold B, or hold RESET.
 
 ## Fly it
 
@@ -35,14 +39,15 @@ Hitting anything faster than 3.5 m/s is a crash: press R (B on the gamepad, RESE
 | A / D | yaw left / right |
 | Arrow keys | pitch and roll |
 | Enter or Space | arm / disarm (only arms with throttle at zero) |
-| R | reset to the start |
+| R | continue from just before the crash |
+| Shift+R | back to the start |
 | M | switch Acro / Angle mode (starts in Angle) |
 | C | FPV / chase camera |
 | Esc or P | settings (pauses the game) |
 | H | hide the help |
 
 **Xbox / PlayStation controller** (Mode 2 by default): left stick throttle + yaw, right stick pitch + roll.
-A/✕ arm, B/○ reset, X/□ Acro/Angle, Y/△ camera, Menu/Options settings.
+A/✕ arm, B/○ continue from the crash (hold: back to the start), X/□ Acro/Angle, Y/△ camera, Menu/Options settings.
 The browser only shows a controller after you move a stick or press a button.
 
 **RC radio (EdgeTX / OpenTX over USB):** set the radio to USB Joystick mode, plug it in, move a stick,
