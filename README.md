@@ -5,6 +5,23 @@ RC radio (EdgeTX over USB), an Xbox or PlayStation controller, or on-screen touc
 
 Status: early prototype, built step by step. See the build order in the project plan.
 
+## The town (grey-box)
+
+A fictional Mediterranean town centre, still in plain colours (textures come later). You start on the
+south side of the square, facing north. Around you:
+
+- **The square** (50 × 50 m) with a fountain, the **church** on the north side, an **arcade** to fly
+  under on the west side, and the **bell tower** in the north-east corner: go in at the bottom door,
+  up the hollow shaft past the bell, and out through the belfry.
+- **Four streets:** Market street (north), the wide Main road (east, carries on out of town for speed),
+  the narrow Old lane (south, with a bridge to fly under) and Harbour street (west).
+- **Side alleys and back blocks** behind the street fronts.
+- **Buildings you can fly into:** the church, the café on the square, the market shop, the Main road
+  shop, the lane house and the harbour house. Each has a door at the front and back, windows on every
+  floor, and a stairwell hole to fly between floors.
+
+Hitting anything faster than 3.5 m/s is a crash: press R (B on the gamepad, RESET on the phone).
+
 ## Fly it
 
 | Key | Action |
@@ -49,7 +66,9 @@ are saved in the browser.
 - `src/flight/` — the flight model and flight controller. No Three.js, fully unit-tested.
   All feel settings live in `src/flight/config.ts`.
 - `src/game/drone.ts` — one drone: flight model + arming + crashes (player and, later, bots).
-- `src/world/` — collision boxes and the temporary test area.
+- `src/world/` — collision boxes. `src/world/town/`: `layout.ts` (the town as data),
+  `buildingGen.ts` (buildings → walls with door and window holes, floors, roofs),
+  `meshData.ts` (walls → triangles), `townScene.ts` (draws it all as one mesh).
 - `src/render/`, `src/ui/`, `src/input/` — drawing, on-screen display, controls.
 
 ## Run it
