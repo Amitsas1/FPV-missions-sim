@@ -11,7 +11,10 @@ export interface Settings {
    *  'hold'  = push up/down to change it; let go and it stays
    */
   throttleStyle: 'stick' | 'hold';
+  /** Rates for keyboard and gamepad. */
   ratePreset: RatePresetName;
+  /** Rates for a calibrated radio. */
+  radioRatePreset: RatePresetName;
   flightMode: FlightMode;
   airMode: boolean;
   /** FPV camera tilt, degrees (0–60). */
@@ -26,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   stickMode: 2,
   throttleStyle: 'stick',
   ratePreset: 'soft',
+  radioRatePreset: 'radio',
   flightMode: 'angle',
   airMode: true,
   uptilt: 25,
@@ -62,6 +66,7 @@ export function sanitize(s: Settings): Settings {
     stickMode: s.stickMode === 1 ? 1 : 2,
     throttleStyle: s.throttleStyle === 'hold' ? 'hold' : 'stick',
     ratePreset: s.ratePreset === 'radio' ? 'radio' : 'soft',
+    radioRatePreset: s.radioRatePreset === 'soft' ? 'soft' : 'radio',
     flightMode: s.flightMode === 'acro' ? 'acro' : 'angle',
     airMode: s.airMode !== false,
     uptilt: num(s.uptilt, 0, 60, DEFAULT_SETTINGS.uptilt),

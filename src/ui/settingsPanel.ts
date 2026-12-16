@@ -10,7 +10,7 @@ const FIELDS: { title: string; fields: Field[] }[] = [
     title: 'Flying',
     fields: [
       { key: 'flightMode', label: 'Flight mode', kind: 'choice', options: [['angle', 'Angle (self-levelling)'], ['acro', 'Acro']] },
-      { key: 'ratePreset', label: 'Rates', kind: 'choice', options: [['soft', 'Soft (keyboard, gamepad)'], ['radio', 'Betaflight default (radio)']] },
+      { key: 'ratePreset', label: 'Keyboard/pad rates', kind: 'choice', options: [['soft', 'Soft'], ['radio', 'Betaflight default (fast)']] },
       { key: 'airMode', label: 'Air mode', kind: 'toggle' },
     ],
   },
@@ -19,6 +19,12 @@ const FIELDS: { title: string; fields: Field[] }[] = [
     fields: [
       { key: 'stickMode', label: 'Stick mode', kind: 'choice', options: [['2', 'Mode 2: throttle on left'], ['1', 'Mode 1: throttle on right']] },
       { key: 'throttleStyle', label: 'Gamepad throttle', kind: 'choice', options: [['stick', 'Stick position (centre = 50%)'], ['hold', 'Holds when released']] },
+    ],
+  },
+  {
+    title: 'Radio',
+    fields: [
+      { key: 'radioRatePreset', label: 'Radio rates', kind: 'choice', options: [['radio', 'Betaflight default'], ['soft', 'Soft']] },
     ],
   },
   {
@@ -44,6 +50,7 @@ export class SettingsPanel {
     parent: HTMLElement,
     private readonly settings: Settings,
     private readonly onChange: (s: Settings) => void,
+    onCalibrate: () => void,
   ) {
     this.root = document.createElement('div');
     this.root.className = 'panel-backdrop';
@@ -67,6 +74,14 @@ export class SettingsPanel {
       lg.textContent = group.title;
       fs.appendChild(lg);
       for (const f of group.fields) fs.appendChild(this.row(f));
+      if (group.title === 'Radio') {
+        const row = document.createElement('div');
+        row.className = 'panel-row';
+        const note = document.createElement('span');
+        note.textContent = 'EdgeTX / OpenTX';
+        row.append(note, button('Calibrate radio…', onCalibrate));
+        fs.appendChild(row);
+      }
       panel.appendChild(fs);
     }
 
