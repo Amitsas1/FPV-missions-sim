@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { RATE_PRESETS } from '../flight/config';
 import { DEFAULT_SETTINGS, defaultSettings, sanitize, type Settings } from '../core/settings';
-import { deadband, mapPadSticks, readPadSticks } from './standardMap';
-import type { StickInput } from './types';
+import { BTN, deadband, mapPadSticks, readPadSticks } from './standardMap';
+import { GamepadInput } from './gamepad';
+import { KeyboardInput } from './keyboard';
+import { HOLD_FOR_START, type StickInput } from './types';
 
 const sticks = (): StickInput => ({ throttle: 0, roll: 0, pitch: 0, yaw: 0, arm: false });
 
@@ -76,5 +78,54 @@ describe('settings', () => {
     const t = sanitize({ ...s, padRates: { ...s.padRates, rates: { ...s.padRates.rates, roll: { center: 400, max: 100, expo: 3 } } } });
     expect(t.padRates.rates.roll).toEqual({ center: 400, max: 400, expo: 1 });
     expect(t.radioRates.rates.yaw.max).toBe(70); // 5 → at least the centre speed (70)
+  });
+});
+
+describe('continue or start again after a crash', () => {
+  it('keyboard: R continues from the crash spot, Shift+R goes back to the start', () => {
+    const handlers: Record<string, (e: unknown) => void> = {};
+    const target = { addEventListener: (type: string, fn: (e: unknown) => void) => (handlers[type] = fn) };
+    const kb = new KeyboardInput(target as unknown as Window);
+    const key = (shiftKey: boolean): void => {
+      handlers.keydown({ code: 'KeyR', shiftKey, repeat: false, target: null, preventDefault: () => {} });
+      handlers.keyup({ code: 'KeyR', shiftKey, repeat: false, target: null, preventDefault: () => {} });
+    };
+    key(false);
+    key(true);
+    expect(kb.takeActions()).toEqual(['continue', 'reset']);
+  });
+
+  it('gamepad: tapping B continues, holding it goes back to the start (once)', () => {
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false }));
+    const pad = { id: 'Xbox Wireless Controller', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons };
+    const nav = navigator as Navigator & { getGamepads?: () => unknown[] };
+    const had = Object.getOwnPropertyDescriptor(nav, 'getGamepads');
+    Object.defineProperty(nav, 'getGamepads', { value: () => [pad], configurable: true });
+    try {
+      const g = new GamepadInput();
+      const frames = (pressed: boolean, seconds: number): void => {
+        buttons[BTN.B].pressed = pressed;
+        for (let t = 0; t < seconds; t += 1 / 60) g.update(1 / 60);
+      };
+      frames(true, 0.2);
+      frames(false, 0.1);
+      expect(g.takeActions()).toEqual(['continue']);
+      frames(true, HOLD_FOR_START + 0.5);
+      expect(g.takeActions()).toEqual(['reset']); // while still held, and only once
+      frames(false, 0.1);
+      expect(g.takeActions()).toEqual([]); // letting go after a hold is not a continue too
+    } finally {
+      if (had) Object.defineProperty(nav, 'getGamepads', had);
+      else delete (nav as { getGamepads?: unknown }).getGamepads;
+    }
+  });
+
+  it('keeps the Crashes setting sensible (Normal by default and for old saves)', () => {
+    expect(DEFAULT_SETTINGS.crashes).toBe('normal');
+    expect(sanitize({ ...DEFAULT_SETTINGS, crashes: 'silly' } as unknown as Settings).crashes).toBe('normal');
+    expect(sanitize({ ...DEFAULT_SETTINGS, crashes: 'easy' }).crashes).toBe('easy');
+    const old = { ...DEFAULT_SETTINGS } as Partial<Settings>;
+    delete old.crashes;
+    expect(sanitize(old as Settings).crashes).toBe('normal');
   });
 });

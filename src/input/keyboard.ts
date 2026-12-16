@@ -6,7 +6,7 @@ import type { InputAction, StickInput } from './types';
  *   A / D        yaw left / right
  *   arrow keys   pitch and roll (spring back to centre)
  *   Enter/Space  arm / disarm
- *   R reset · M Acro/Angle · C camera · H help · Esc/P settings
+ *   R continue from the crash spot · Shift+R back to the start · M Acro/Angle · C camera · H help · Esc/P settings
  */
 export class KeyboardInput {
   readonly sticks: StickInput = { throttle: 0, roll: 0, pitch: 0, yaw: 0, arm: false };
@@ -36,7 +36,7 @@ export class KeyboardInput {
       if (e.repeat) return;
       this.down.add(k);
       if (k === 'Enter' || k === 'Space') this.sticks.arm = !this.sticks.arm;
-      if (k === 'KeyR') this.actions.push('reset');
+      if (k === 'KeyR') this.actions.push(e.shiftKey ? 'reset' : 'continue');
       if (k === 'KeyM') this.actions.push('mode');
       if (k === 'KeyC') this.actions.push('camera');
       if (k === 'KeyH') this.actions.push('help');

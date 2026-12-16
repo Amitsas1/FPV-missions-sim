@@ -1,6 +1,6 @@
 import { type RadioProfile, armValue, loadProfiles, mapRadio } from './radioProfile';
 import { BTN, mapPadSticks, readPadSticks } from './standardMap';
-import type { InputAction, StickInput } from './types';
+import { HOLD_FOR_START, type InputAction, type StickInput } from './types';
 
 export type PadStatus =
   /** No controller seen yet (browsers hide it until a stick moves or a button is pressed). */
@@ -26,7 +26,7 @@ export interface RawPad {
  *
  * Xbox / PlayStation (standard mapping), Mode 2:
  *   left stick throttle + yaw, right stick pitch + roll
- *   A / ✕ arm · B / ○ reset · X / □ Acro/Angle · Y / △ camera · Menu settings
+ *   A / ✕ arm · B / ○ continue from the crash spot (hold: back to the start) · X / □ Acro/Angle · Y / △ camera · Menu settings
  *
  * Radios (EdgeTX/OpenTX USB joystick) use the profile saved by the
  * calibration wizard. With no arm switch chosen, arm like Betaflight:
@@ -48,6 +48,9 @@ export class GamepadInput {
   private prevButtons: boolean[] = [];
   private prevRadio = { throttle: 0, roll: 0, pitch: 0, yaw: 0, arm: false };
   private stickArmTime = 0;
+  /** How long B has been held, and whether the hold already went back to the start. */
+  private bHeld = 0;
+  private bFired = false;
   private readonly actions: InputAction[] = [];
 
   takeActions(): InputAction[] {
@@ -93,7 +96,18 @@ export class GamepadInput {
     const pressed = pad.buttons;
     const edge = (i: number): boolean => pressed[i] === true && this.prevButtons[i] !== true;
     if (edge(BTN.A)) this.sticks.arm = !this.sticks.arm;
-    if (edge(BTN.B)) this.actions.push('reset');
+    // B: tap to continue from the crash spot, hold to go back to the start
+    if (pressed[BTN.B] === true) {
+      this.bHeld += dt;
+      if (!this.bFired && this.bHeld >= HOLD_FOR_START) {
+        this.bFired = true;
+        this.actions.push('reset');
+      }
+    } else {
+      if (this.prevButtons[BTN.B] === true && !this.bFired) this.actions.push('continue');
+      this.bHeld = 0;
+      this.bFired = false;
+    }
     if (edge(BTN.X)) this.actions.push('mode');
     if (edge(BTN.Y)) this.actions.push('camera');
     if (edge(BTN.MENU) || edge(BTN.VIEW)) this.actions.push('settings');

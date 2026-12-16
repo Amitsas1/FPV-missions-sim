@@ -88,6 +88,24 @@ export class CollisionWorld {
   }
 
   /**
+   * Drop a sphere straight down from p until it rests on something facing up
+   * (a floor, deck, ramp, roof or the ground). Returns the sphere centre's
+   * height there. Walls it slides past on the way down are ignored.
+   */
+  floorBelow(p: Vec3, r: number): number {
+    const out: Contact[] = [];
+    const step = 0.05;
+    const q = { x: p.x, y: p.y, z: p.z };
+    for (; q.y > this.groundY + r - step; q.y -= step) {
+      const n = this.sphereContacts(q, r, out);
+      let lift = -1;
+      for (let i = 0; i < n; i++) if (out[i].ny > 0.7) lift = Math.max(lift, out[i].depth);
+      if (lift >= 0) return q.y + lift;
+    }
+    return this.groundY + r;
+  }
+
+  /**
    * All surfaces a sphere at p touches. Fills `out` from the start and
    * returns how many contacts were written.
    */

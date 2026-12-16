@@ -1,4 +1,4 @@
-import { type FlightProfile, type RateCurve, RATE_PRESETS } from '../flight/config';
+import { type FlightProfile, type RateCurve, type Toughness, RATE_PRESETS } from '../flight/config';
 import type { FlightMode } from '../flight/controller';
 
 /** Everything the player can change, saved in this browser (localStorage). */
@@ -17,6 +17,8 @@ export interface Settings {
   radioRates: FlightProfile;
   flightMode: FlightMode;
   airMode: boolean;
+  /** How easily you crash: Easy never, Normal above ~22 km/h, Hard above ~13 km/h (straight into a wall). */
+  crashes: Toughness;
   /** FPV camera tilt, degrees (0–60). */
   uptilt: number;
   /** Horizontal field of view, degrees. */
@@ -39,6 +41,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   radioRates: RATE_PRESETS.radio,
   flightMode: 'angle',
   airMode: true,
+  crashes: 'normal',
   uptilt: 25,
   fov: 110,
   camera: 'fpv',
@@ -128,6 +131,7 @@ export function sanitize(s: Settings): Settings {
     radioRates: sanitizeProfile(old.radioRatePreset ? radioStart : s.radioRates, radioStart),
     flightMode: s.flightMode === 'acro' ? 'acro' : 'angle',
     airMode: s.airMode !== false,
+    crashes: s.crashes === 'easy' || s.crashes === 'hard' ? s.crashes : 'normal',
     uptilt: num(s.uptilt, 0, 60, DEFAULT_SETTINGS.uptilt),
     fov: num(s.fov, 70, 150, DEFAULT_SETTINGS.fov),
     camera: s.camera === 'chase' ? 'chase' : 'fpv',

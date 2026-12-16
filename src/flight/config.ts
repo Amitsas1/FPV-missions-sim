@@ -86,10 +86,17 @@ export interface FlightConfig {
   profile: FlightProfile;
   /** Physics steps per second. */
   physicsHz: number;
-  /** Hitting something faster than this (m/s, straight into it) is a crash. */
-  crashSpeed: number;
+  /** Hitting something faster than this (m/s, straight into it) is a crash, per toughness. */
+  crashSpeeds: Record<Toughness, number>;
+  /** Share of the speed into a surface that bounces back (walls and ceilings, floors). */
+  bounce: { wall: number; floor: number };
+  /** Seconds lying upside down on the floor (armed) before it counts as a crash. */
+  turtleTime: number;
   gravity: number;
 }
+
+/** How easily the quad crashes: Easy never does, Normal ~22 km/h, Hard ~13 km/h (straight into a wall). */
+export type Toughness = 'easy' | 'normal' | 'hard';
 
 export type RatePresetName = 'soft' | 'radio';
 
@@ -140,7 +147,9 @@ export const DEFAULT_CONFIG: FlightConfig = {
   },
   profile: RATE_PRESETS.radio,
   physicsHz: 500,
-  crashSpeed: 3.5,
+  crashSpeeds: { easy: Infinity, normal: 6, hard: 3.5 },
+  bounce: { wall: 0.3, floor: 0.15 },
+  turtleTime: 1.5,
   gravity: 9.81,
 };
 
