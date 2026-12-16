@@ -95,7 +95,7 @@ export interface FlightConfig {
   gravity: number;
 }
 
-/** How easily the quad crashes: Easy never does, Normal ~22 km/h, Hard ~13 km/h (straight into a wall). */
+/** How easily the quad crashes: Easy never does, Normal ~17 km/h, Hard ~13 km/h (straight into a wall). */
 export type Toughness = 'easy' | 'normal' | 'hard';
 
 export type RatePresetName = 'soft' | 'radio';
@@ -147,7 +147,7 @@ export const DEFAULT_CONFIG: FlightConfig = {
   },
   profile: RATE_PRESETS.radio,
   physicsHz: 500,
-  crashSpeeds: { easy: Infinity, normal: 6, hard: 3.5 },
+  crashSpeeds: { easy: Infinity, normal: 4.8, hard: 3.5 },
   bounce: { wall: 0.3, floor: 0.15 },
   turtleTime: 1.5,
   gravity: 9.81,

@@ -27,7 +27,7 @@ south side of the square, facing north. Around you:
 
 **Crashes.** Scraping along a wall or skidding on the floor is fine: the quad bounces off. It only
 crashes when it hits something hard, straight on (Settings → Crashes: Easy never crashes, Normal above
-about 22 km/h, Hard above about 13 km/h), or lies upside down for a moment. To carry on from just
+about 17 km/h, Hard above about 13 km/h), or lies upside down for a moment. To carry on from just
 before the crash: press R, B on the gamepad, tap RESET on the phone, or flip the radio's arm switch off
 and on. To go back to the start: Shift+R, hold B, or hold RESET.
 
