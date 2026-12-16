@@ -68,3 +68,37 @@ html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: 
 .bar-row.active .bar-fill { background: #ffcc4d; }
 .reverse { display: flex; align-items: center; gap: 4px; font-size: 12px; color: #8b95a7; }
 .arm-state { grid-column: 2 / 4; color: #e7ebf1; }
+
+/* ---- touch controls ---- */
+html, body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.touch-layer { position: absolute; inset: 0; pointer-events: auto; touch-action: none; z-index: 1; }
+.touch-base { position: absolute; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35);
+  background: rgba(10, 14, 20, 0.18); pointer-events: none; }
+.touch-base.held { border-color: rgba(63, 216, 232, 0.8); }
+.touch-knob { position: absolute; left: 50%; top: 50%; border-radius: 50%; background: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.4); }
+.touch-base.held .touch-knob { background: rgba(63, 216, 232, 0.85); }
+.touch-buttons { position: absolute; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  display: flex; gap: 6px; pointer-events: auto; z-index: 2; }
+.touch-buttons button { min-width: 48px; height: 40px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(10, 14, 20, 0.55); color: #fff; font: 600 13px system-ui, sans-serif; letter-spacing: 0.04em; touch-action: none; }
+.touch-buttons button.arm { min-width: 84px; background: rgba(84, 224, 138, 0.3); border-color: #54e08a; }
+.touch-buttons button.arm.on { background: rgba(255, 90, 100, 0.4); border-color: #ff5a64; }
+.panel-backdrop { z-index: 10; }
+.panel-note { margin: 6px 0 0; color: #8b95a7; font-size: 13px; line-height: 1.4; }
+
+/* phones: debug readout to the top-left so it doesn't cover the left stick */
+@media (pointer: coarse) {
+  .debug { bottom: auto; top: max(8px, env(safe-area-inset-top)); font-size: 10px; padding: 5px 7px; }
+  .osd { font-size: 13px; }
+}
+
+/* ---- "turn your phone" ---- */
+#rotate { display: none; }
+@media (orientation: portrait) and (pointer: coarse) {
+  #rotate { position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; gap: 12px; padding: 24px;
+    text-align: center; background: #0b0e13; color: #e7ebf1; font-size: 18px; line-height: 1.4; }
+  #rotate .phone { margin: 0 auto; width: 46px; height: 80px; border: 3px solid #3fd8e8; border-radius: 9px;
+    animation: turn 2s ease-in-out infinite; }
+}
+@keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }

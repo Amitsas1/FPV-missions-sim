@@ -23,6 +23,12 @@ export interface Settings {
   fov: number;
   camera: 'fpv' | 'chase';
   showHelp: boolean;
+  /** Graphics: 'auto' = Low on phones and tablets, High on computers. */
+  quality: 'auto' | 'low' | 'high';
+  /** Touch sticks: radius, and distance from the side and bottom edges (CSS px). */
+  stickSize: number;
+  stickInsetX: number;
+  stickInsetY: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -36,6 +42,10 @@ export const DEFAULT_SETTINGS: Settings = {
   fov: 110,
   camera: 'fpv',
   showHelp: true,
+  quality: 'auto',
+  stickSize: 70,
+  stickInsetX: 40,
+  stickInsetY: 30,
 };
 
 const KEY = 'fpvmissions.settings.v1';
@@ -47,7 +57,9 @@ export function loadSettings(): Settings {
   } catch {
     // private browsing or corrupt data: fall back to defaults
   }
-  return { ...DEFAULT_SETTINGS };
+  // first visit: the keyboard help box is no use on a phone
+  const touch = navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches;
+  return { ...DEFAULT_SETTINGS, showHelp: !touch };
 }
 
 export function saveSettings(s: Settings): void {
@@ -73,5 +85,9 @@ export function sanitize(s: Settings): Settings {
     fov: num(s.fov, 70, 150, DEFAULT_SETTINGS.fov),
     camera: s.camera === 'chase' ? 'chase' : 'fpv',
     showHelp: s.showHelp !== false,
+    quality: s.quality === 'low' || s.quality === 'high' ? s.quality : 'auto',
+    stickSize: num(s.stickSize, 45, 120, DEFAULT_SETTINGS.stickSize),
+    stickInsetX: num(s.stickInsetX, 0, 250, DEFAULT_SETTINGS.stickInsetX),
+    stickInsetY: num(s.stickInsetY, 0, 200, DEFAULT_SETTINGS.stickInsetY),
   };
 }

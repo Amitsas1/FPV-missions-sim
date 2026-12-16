@@ -29,7 +29,15 @@ then Esc → **Calibrate radio**. The wizard asks you to move each stick in turn
 Radios use Betaflight's default rates; keyboard and gamepad use softer ones (both changeable in settings).
 iPhone and iPad cannot use radios over USB.
 
-Settings (rates presets, stick mode, gamepad throttle style, camera uptilt and FOV) are saved in the browser.
+**Phone (landscape):** left thumb throttle + yaw (the throttle stays where you leave it), right thumb pitch + roll.
+Tap ARM to arm. ⛶ goes fullscreen and locks landscape (Android); ⚙ opens settings, where you can change
+the stick size and position. A radio or controller plugged in over USB-C takes over and hides the sticks.
+For an app icon: Chrome menu → *Add to Home screen* (Safari: Share → *Add to Home Screen*).
+The screen stays on while armed. Graphics are set to Low on phones; the resolution drops a little
+when the frame rate falls and comes back when it recovers.
+
+Settings (rates presets, stick mode, gamepad throttle style, camera uptilt and FOV, graphics, touch sticks)
+are saved in the browser.
 
 ## Code map
 

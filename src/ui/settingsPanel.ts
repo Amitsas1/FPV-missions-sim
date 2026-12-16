@@ -33,6 +33,15 @@ const FIELDS: { title: string; fields: Field[] }[] = [
       { key: 'uptilt', label: 'Camera uptilt', kind: 'range', min: 0, max: 60, step: 1, unit: '°' },
       { key: 'fov', label: 'Field of view', kind: 'range', min: 70, max: 150, step: 1, unit: '°' },
       { key: 'camera', label: 'View', kind: 'choice', options: [['fpv', 'FPV'], ['chase', 'Chase']] },
+      { key: 'quality', label: 'Graphics', kind: 'choice', options: [['auto', 'Auto (Low on phones)'], ['low', 'Low (faster)'], ['high', 'High (sharper)']] },
+    ],
+  },
+  {
+    title: 'Phone and touch',
+    fields: [
+      { key: 'stickSize', label: 'Touch stick size', kind: 'range', min: 45, max: 120, step: 1, unit: 'px' },
+      { key: 'stickInsetX', label: 'From the sides', kind: 'range', min: 0, max: 250, step: 1, unit: 'px' },
+      { key: 'stickInsetY', label: 'From the bottom', kind: 'range', min: 0, max: 200, step: 1, unit: 'px' },
     ],
   },
 ];
@@ -44,6 +53,7 @@ const FIELDS: { title: string; fields: Field[] }[] = [
 export class SettingsPanel {
   private readonly root: HTMLDivElement;
   private readonly status: HTMLParagraphElement;
+  private readonly phoneTip: HTMLParagraphElement;
   private readonly inputs = new Map<keyof Settings, HTMLInputElement | HTMLSelectElement>();
 
   constructor(
@@ -52,8 +62,10 @@ export class SettingsPanel {
     private readonly onChange: (s: Settings) => void,
     onCalibrate: () => void,
   ) {
+    this.phoneTip = document.createElement('p');
+    this.phoneTip.className = 'panel-note';
     this.root = document.createElement('div');
-    this.root.className = 'panel-backdrop';
+    this.root.className = 'panel-backdrop settings-backdrop';
     this.root.hidden = true;
     const panel = document.createElement('div');
     panel.className = 'panel';
@@ -82,6 +94,7 @@ export class SettingsPanel {
         row.append(note, button('Calibrate radio…', onCalibrate));
         fs.appendChild(row);
       }
+      if (group.title === 'Phone and touch') fs.appendChild(this.phoneTip);
       panel.appendChild(fs);
     }
 
@@ -122,6 +135,12 @@ export class SettingsPanel {
   toggle(): void {
     if (this.isOpen) this.close();
     else this.open();
+  }
+
+  /** Hint in the phone section (fullscreen / Add to Home Screen); empty hides it. */
+  setPhoneTip(text: string): void {
+    this.phoneTip.textContent = text;
+    this.phoneTip.hidden = text === '';
   }
 
   /** Line under the title, e.g. which controller is connected. */
