@@ -113,3 +113,5 @@ html, body { touch-action: none; -webkit-user-select: none; user-select: none; -
     animation: turn 2s ease-in-out infinite; }
 }
 @keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+.loading { position: absolute; inset: 0; display: grid; place-items: center; color: #e8eef5; font: 600 18px/1.4 system-ui, sans-serif;
+  background: #0b0e13; letter-spacing: 0.04em; }

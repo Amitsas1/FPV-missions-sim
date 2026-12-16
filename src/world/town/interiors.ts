@@ -11,7 +11,8 @@ const BACK_ROOM = 5.2;
 /** Stairs: a straight flight along a side wall, rising towards the front. */
 export const STAIR = { length: 4.6, width: 1.1, zoneWidth: 2.6, steps: 16 };
 
-const C = {
+/** Colours used inside buildings (furniture, partitions, stairs). */
+export const INTERIOR_COLOURS = {
   plaster: 0xe9e4d8,
   wood: 0x8b6a4a,
   darkWood: 0x5e4632,
@@ -26,6 +27,7 @@ const C = {
   red: 0xa0473c,
   stair: 0xb9ad98,
 };
+const C = INTERIOR_COLOURS;
 
 /** A rectangle in a building's own a/b coordinates. */
 export interface LRect {

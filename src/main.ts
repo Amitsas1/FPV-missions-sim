@@ -10,11 +10,13 @@ import { isIOS } from './input/gamepad';
 import { InputManager } from './input/inputManager';
 import { CameraRig } from './render/cameraRig';
 import { DroneMesh } from './render/droneMesh';
+import { TownLook } from './render/townLook';
 import { createRenderer, isTouchDevice } from './render/renderer';
 import { CalibrationWizard } from './ui/calibrationWizard';
 import { Osd } from './ui/osd';
 import { SettingsPanel } from './ui/settingsPanel';
 import { createTown } from './world/town/townScene';
+import { AutoExposure, isInside } from './world/zones';
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('view') as HTMLCanvasElement;
@@ -31,27 +33,35 @@ async function start(): Promise<void> {
   // ?webgl=1 forces the WebGL 2 backend so both paths can be tested.
   const ctx = await createRenderer(canvas, { forceWebGL: params.get('webgl') === '1' });
 
+  const touchScreen = isTouchDevice();
   const config = cloneConfig();
-  const level = createTown();
+  const look = new TownLook(new THREE.Scene(), ctx.renderer, touchScreen ? 4 : 8);
+  const level = createTown(look);
+  const exposure = new AutoExposure();
   const drone = new Drone(config);
-  const respawn = (): void => drone.reset(level.spawn, level.spawn.yaw);
+  const respawn = (): void => {
+    drone.reset(level.spawn, level.spawn.yaw);
+    exposure.snap(isInside(level.zones, drone.state.p));
+  };
   /** Back to just before where it crashed (or where it is now, if it didn't). */
   const continueHere = (): void => {
     input.resetSticks();
     drone.continueHere(level.world, level.spawn, level.spawn.yaw);
     physics.reset();
+    exposure.snap(isInside(level.zones, drone.state.p));
   };
   respawn();
 
   const mesh = new DroneMesh();
   level.scene.add(mesh.group);
+  // a shadow under the quad in chase view helps judge height (hidden in FPV view, so no shadow there)
+  mesh.group.traverse((o) => (o.castShadow = true));
   const rig = new CameraRig();
   const input = new InputManager(ui, () => void toggleFullscreen());
   const osd = new Osd(ui);
   const physics = new FixedStep(config.physicsHz);
   const quality = new Quality(ctx.maxPixelRatio, ctx.setPixelRatio);
   const awake = new ScreenAwake();
-  const touchScreen = isTouchDevice();
   input.touch.setVisible(touchScreen);
   input.touch.setFullscreenAvailable(canFullscreen());
 
@@ -67,6 +77,7 @@ async function start(): Promise<void> {
     input.touch.setLayout({ size: s.stickSize, insetX: s.stickInsetX, insetY: s.stickInsetY });
     const q = s.quality === 'auto' ? (touchScreen ? 'low' : 'high') : s.quality;
     if (q !== quality.mode) quality.setMode(q);
+    void look.setQuality(q);
     rig.uptilt = s.uptilt;
     rig.hFov = s.fov;
     rig.view = s.camera;
@@ -85,11 +96,18 @@ async function start(): Promise<void> {
   });
   applySettings(settings);
   quality.apply();
+  // wait for the textures (a few seconds at most on a phone)
+  const loading = document.createElement('div');
+  loading.className = 'loading';
+  loading.textContent = 'Loading town…';
+  ui.appendChild(loading);
+  await look.setQuality(quality.mode);
+  loading.remove();
   panel.setPhoneTip(phoneTip(touchScreen));
 
   // The overlay is on by default while the project is young; ?debug=0 hides it.
   const overlay = params.get('debug') === '0' ? null : new DebugOverlay(ui, ctx.backend, ctx.renderer);
-  if (params.has('debug')) Object.assign(window, { fpv: { config, drone, rig, input, settings } });
+  if (params.has('debug')) Object.assign(window, { fpv: { config, drone, rig, input, settings, look, renderer: ctx.renderer } });
 
   const onResize = (): void => {
     ctx.resize();
@@ -168,6 +186,10 @@ async function start(): Promise<void> {
     mesh.group.visible = rig.view !== 'fpv';
     mesh.setMotorSpeeds(s.motor);
     rig.update(drawPos, drawRot, dt);
+    look.follow(drawPos);
+    // the camera brightens indoors and darkens outdoors, like a real FPV camera
+    const indoors = isInside(level.zones, drawPos);
+    ctx.renderer.toneMappingExposure = exposure.update(indoors, dt);
 
     ctx.renderer.render(level.scene, rig.camera);
     osd.update(drone, sticks, rig.view, armHint(input), crashHint(input));
@@ -179,7 +201,7 @@ async function start(): Promise<void> {
     osd.setControllerStatus(pad.text, pad.ok);
     panel.setStatus(pad.text);
     if (overlay) {
-      overlay.extra = `physics ${physicsMs.toFixed(2)} ms (${physics.lastSteps} steps)\ninput ${input.source} · quality ${quality.mode} ${Math.round(quality.scale * 100)}%`;
+      overlay.extra = `physics ${physicsMs.toFixed(2)} ms (${physics.lastSteps} steps)\ninput ${input.source} · quality ${quality.mode} ${Math.round(quality.scale * 100)}%\n${indoors ? 'indoors' : 'outdoors'} · exposure ${exposure.value.toFixed(2)}`;
       overlay.frame(frameMs);
     }
   });

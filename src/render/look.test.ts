@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest';
+import { box } from '../world/collision';
+import { buildTown } from '../world/town/buildingGen';
+import { createTownLayout } from '../world/town/layout';
+import { MeshData, worldUV } from '../world/town/meshData';
+import { AutoExposure, EXPOSURE, INDOOR_SHADE, faceShade, interiorZones, isInside } from '../world/zones';
+import { SURFACES, SURFACE_OF_COLOUR, surfaceIndex, surfaceOf } from './surfaces';
+
+const layout = createTownLayout();
+const town = buildTown(layout);
+
+describe('surfaces', () => {
+  it('has an entry for every colour the town draws', () => {
+    const used = new Set<number>();
+    for (const p of town.parts) if (p.drawn) used.add(p.colour);
+    for (const w of town.walls) {
+      used.add(w.colour);
+      if (w.colour2 !== undefined) used.add(w.colour2);
+    }
+    for (const r of town.ramps) used.add(r.colour);
+    const missing = [...used].filter((c) => !SURFACE_OF_COLOUR.has(c)).map((c) => c.toString(16));
+    expect(missing).toEqual([]);
+  });
+
+  it('gives house walls plaster, roofs tiles, the square paving and the main road asphalt', () => {
+    const named = (name: string) => layout.buildings.find((b) => b.name === name)!;
+    expect(surfaceOf(layout.buildings.find((b) => b.kind === 'block')!.colour).name).toBe('plaster');
+    expect(surfaceOf(named('Church').roof).name).toBe('roof');
+    expect(surfaceOf(named('Bell tower').colour).name).toBe('stone');
+    expect(surfaceOf(named('Parking garage').colour).name).toBe('concrete');
+    expect(surfaceOf(0x123456).name).toBe('plain');
+  });
+
+  it('has every texture file, in both sizes and with a bump map, and credits it', () => {
+    const files = Object.keys(import.meta.glob('/public/textures/*.webp')).map((f) => f.replace('/public/textures/', ''));
+    const credits = Object.values(import.meta.glob('/public/textures/CREDITS.md', { query: '?raw', import: 'default', eager: true }))[0] as string;
+    for (const s of SURFACES) {
+      if (!s.texture) continue;
+      for (const suffix of ['', '-512', '-n']) expect(files).toContain(`${s.texture}${suffix}.webp`);
+      expect(credits).toContain(`${s.texture}.webp`);
+    }
+  });
+});
+
+describe('texture coordinates', () => {
+  const look = (hex: number) => ({ surface: hex, tile: [2, 1] as const });
+
+  it('uses x and z on flat faces, and along-the-wall and height on upright faces', () => {
+    expect(worldUV([3, 5, 7], [0, 1, 0])).toEqual([3, 7]);
+    expect(worldUV([3, 5, 7], [0, -1, 0])).toEqual([3, 7]);
+    expect(worldUV([3, 5, 7], [1, 0, 0])).toEqual([7, 5]);
+    expect(worldUV([3, 5, 7], [0, 0, -1])).toEqual([3, 5]);
+  });
+
+  it('writes one coordinate pair per corner, in metres divided by the tile size', () => {
+    const data = new MeshData(() => [1, 1, 1], look);
+    data.box(box(0, 0, 0, 4, 3, 2), 0);
+    expect(data.uvs.length / 2).toBe(data.positions.length / 3);
+    for (let i = 0; i < data.positions.length / 3; i++) {
+      const p = data.positions.slice(i * 3, i * 3 + 3);
+      const n = data.normals.slice(i * 3, i * 3 + 3);
+      const [u, v] = worldUV(p, n);
+      expect(data.uvs[i * 2]).toBeCloseTo(u / 2, 9);
+      expect(data.uvs[i * 2 + 1]).toBeCloseTo(v / 1, 9);
+      // upright faces: v is the height
+      if (n[1] === 0) expect(data.uvs[i * 2 + 1]).toBeCloseTo(p[1], 9);
+    }
+  });
+
+  it('groups the triangles by surface, covering each exactly once', () => {
+    const data = new MeshData(() => [1, 1, 1], look);
+    data.box(box(0, 0, 0, 1, 1, 1), 2);
+    data.box(box(2, 0, 0, 3, 1, 1), 0);
+    data.box(box(4, 0, 0, 5, 1, 1), 2);
+    data.box(box(6, 0, 0, 7, 1, 1), 1);
+    const g = data.grouped();
+    expect(g.groups.map((x) => x.surface)).toEqual([0, 1, 2]);
+    let next = 0;
+    for (const x of g.groups) {
+      expect(x.start).toBe(next);
+      next += x.count;
+    }
+    expect(next).toBe(data.triangles * 3);
+    expect(g.groups.map((x) => x.count)).toEqual([36, 36, 72]);
+    expect(g.positions.length).toBe(data.positions.length);
+    expect(g.uvs.length).toBe(data.uvs.length);
+  });
+
+  it('builds the whole town in one group per surface used', () => {
+    const data = new MeshData(
+      () => [1, 1, 1],
+      (hex) => ({ surface: surfaceIndex(surfaceOf(hex).name), tile: surfaceOf(hex).tile }),
+    );
+    for (const p of town.parts) if (p.drawn) data.box(p.b, p.colour);
+    for (const w of town.walls) data.wall(w);
+    for (const r of town.ramps) data.ramp(r);
+    const g = data.grouped();
+    expect(g.groups.length).toBeLessThanOrEqual(SURFACES.length);
+    expect(new Set(g.groups.map((x) => x.surface)).size).toBe(g.groups.length);
+    expect(data.triangles).toBeLessThan(20000);
+  });
+});
+
+describe('indoor zones', () => {
+  const zones = interiorZones(layout);
+  const centre = (name: string, y = 1.5) => {
+    const b = layout.buildings.find((x) => x.name === name)!;
+    return { x: (b.x0 + b.x1) / 2, y, z: (b.z0 + b.z1) / 2 };
+  };
+
+  it('counts the café, church, shops, houses, garage and tower shaft as indoors', () => {
+    for (const name of ['Café', 'Church', 'Market shop', 'Main road shop', 'Lane house', 'Harbour house', 'Parking garage', 'Bell tower']) {
+      expect(isInside(zones, centre(name)), name).toBe(true);
+    }
+    expect(isInside(zones, centre('Bell tower', 20))).toBe(true);
+  });
+
+  it('counts the square, the streets, rooftops and the open garage roof as outdoors', () => {
+    expect(isInside(zones, { x: 0, y: 1.5, z: 0 })).toBe(false); // square
+    expect(isInside(zones, { x: 0, y: 1.5, z: 14 })).toBe(false); // the start
+    expect(isInside(zones, { x: 60, y: 2, z: 0 })).toBe(false); // main road
+    expect(isInside(zones, { x: 0, y: 2, z: -60 })).toBe(false); // market street
+    expect(isInside(zones, centre('Café', 12))).toBe(false); // above the roof
+    expect(isInside(zones, centre('Parking garage', 10))).toBe(false); // on the top deck
+  });
+
+  it('darkens the inside of a wall but not its outside', () => {
+    const cafe = layout.buildings.find((b) => b.name === 'Café')!;
+    const mid = { y: 1.5, z: (cafe.z0 + cafe.z1) / 2 };
+    // west wall: outside face at x0 facing -x, inside face at x0 + 0.3 facing +x
+    expect(faceShade(zones, [cafe.x0, mid.y, mid.z], [-1, 0, 0])).toBe(1);
+    expect(faceShade(zones, [cafe.x0 + 0.3, mid.y, mid.z], [1, 0, 0])).toBe(INDOOR_SHADE);
+  });
+});
+
+describe('auto-exposure', () => {
+  it('brightens smoothly indoors and darkens again outdoors, within its limits', () => {
+    const e = new AutoExposure();
+    let last = e.value;
+    for (let t = 0; t < 2; t += 1 / 60) {
+      const v = e.update(true, 1 / 60);
+      expect(v).toBeGreaterThanOrEqual(last);
+      expect(v).toBeLessThanOrEqual(EXPOSURE.inside);
+      last = v;
+    }
+    expect(last).toBeCloseTo(EXPOSURE.inside, 2);
+    for (let t = 0; t < 2; t += 1 / 60) {
+      const v = e.update(false, 1 / 60);
+      expect(v).toBeLessThanOrEqual(last);
+      expect(v).toBeGreaterThanOrEqual(EXPOSURE.outside);
+      last = v;
+    }
+    expect(last).toBeCloseTo(EXPOSURE.outside, 2);
+  });
+
+  it('takes about 0.6 s whatever the frame rate', () => {
+    const at = (fps: number) => {
+      const e = new AutoExposure();
+      for (let i = 0; i < Math.round(0.6 * fps); i++) e.update(true, 1 / fps);
+      return (e.value - EXPOSURE.outside) / (EXPOSURE.inside - EXPOSURE.outside);
+    };
+    expect(at(60)).toBeGreaterThan(0.9);
+    expect(at(60)).toBeLessThan(0.99);
+    expect(Math.abs(at(30) - at(144))).toBeLessThan(0.01);
+  });
+});
