@@ -7,6 +7,8 @@ export interface RenderContext {
   backend: BackendName;
   /** Largest device pixel ratio we will render at (phones are capped lower). */
   maxPixelRatio: number;
+  /** Render resolution as a multiple of CSS pixels (set by the quality manager). */
+  setPixelRatio(pr: number): void;
   resize(): void;
 }
 
@@ -61,12 +63,19 @@ export async function createRenderer(
   renderer.toneMappingExposure = 1;
 
   const maxPixelRatio = isTouchDevice() ? 1.5 : 2;
+  let pixelRatio = Math.min(window.devicePixelRatio || 1, maxPixelRatio);
 
   const resize = (): void => {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
+    renderer.setPixelRatio(pixelRatio);
     renderer.setSize(window.innerWidth, window.innerHeight, false);
+  };
+  const setPixelRatio = (pr: number): void => {
+    const next = Math.round(Math.min(pr, maxPixelRatio) * 100) / 100;
+    if (next === pixelRatio) return;
+    pixelRatio = next;
+    resize();
   };
   resize();
 
-  return { renderer, backend, maxPixelRatio, resize };
+  return { renderer, backend, maxPixelRatio, setPixelRatio, resize };
 }

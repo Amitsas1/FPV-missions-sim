@@ -6,11 +6,19 @@
     <meta name="theme-color" content="#0b0e13" />
     <meta name="description" content="FPV Missions: fly an FPV quad around a small town in your browser, with a real radio or a gamepad." />
     <title>FPV Missions</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icon-180.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="FPV Missions" />
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
     <canvas id="view"></canvas>
     <div id="ui"></div>
+    <div id="rotate" role="alert"><div class="phone"></div>Turn your phone sideways to fly.</div>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

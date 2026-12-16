@@ -1,13 +1,16 @@
 import * as THREE from 'three/webgpu';
 import { DebugOverlay } from './core/debugOverlay';
 import { FixedStep } from './core/fixedStep';
+import { ScreenAwake, canFullscreen, isStandalone, toggleFullscreen } from './core/mobile';
+import { Quality } from './core/quality';
 import { type Settings, loadSettings, saveSettings } from './core/settings';
 import { RATE_PRESETS, cloneConfig } from './flight/config';
 import { Drone } from './game/drone';
+import { isIOS } from './input/gamepad';
 import { InputManager } from './input/inputManager';
 import { CameraRig } from './render/cameraRig';
 import { DroneMesh } from './render/droneMesh';
-import { createRenderer } from './render/renderer';
+import { createRenderer, isTouchDevice } from './render/renderer';
 import { CalibrationWizard } from './ui/calibrationWizard';
 import { Osd } from './ui/osd';
 import { SettingsPanel } from './ui/settingsPanel';
@@ -37,9 +40,14 @@ async function start(): Promise<void> {
   const mesh = new DroneMesh();
   level.scene.add(mesh.group);
   const rig = new CameraRig();
-  const input = new InputManager();
+  const input = new InputManager(ui, () => void toggleFullscreen());
   const osd = new Osd(ui);
   const physics = new FixedStep(config.physicsHz);
+  const quality = new Quality(ctx.maxPixelRatio, ctx.setPixelRatio);
+  const awake = new ScreenAwake();
+  const touchScreen = isTouchDevice();
+  input.touch.setVisible(touchScreen);
+  input.touch.setFullscreenAvailable(canFullscreen());
 
   // ---- settings: load, apply, and re-apply on every change ----
   const settings = loadSettings();
@@ -48,6 +56,10 @@ async function start(): Promise<void> {
     drone.controller.airMode = s.airMode;
     input.gamepad.stickMode = s.stickMode;
     input.gamepad.throttleStyle = s.throttleStyle;
+    input.touch.stickMode = s.stickMode;
+    input.touch.setLayout({ size: s.stickSize, insetX: s.stickInsetX, insetY: s.stickInsetY });
+    const q = s.quality === 'auto' ? (touchScreen ? 'low' : 'high') : s.quality;
+    if (q !== quality.mode) quality.setMode(q);
     rig.uptilt = s.uptilt;
     rig.hFov = s.fov;
     rig.view = s.camera;
@@ -65,6 +77,8 @@ async function start(): Promise<void> {
     wizard.open();
   });
   applySettings(settings);
+  quality.apply();
+  panel.setPhoneTip(phoneTip(touchScreen));
 
   // The overlay is on by default while the project is young; ?debug=0 hides it.
   const overlay = params.get('debug') === '0' ? null : new DebugOverlay(ui, ctx.backend, ctx.renderer);
@@ -141,18 +155,30 @@ async function start(): Promise<void> {
 
     ctx.renderer.render(level.scene, rig.camera);
     osd.update(drone, sticks, rig.view, armHint(input));
+    // touch sticks step aside while a gamepad or radio is flying (buttons stay)
+    input.touch.setSticksVisible(touchScreen && input.source !== 'gamepad' && input.source !== 'radio');
+    awake.set(drone.armed);
+    if (!panel.isOpen && !wizard.isOpen) quality.frame(frameMs);
     const pad = controllerStatus(input);
     osd.setControllerStatus(pad.text, pad.ok);
     panel.setStatus(pad.text);
     if (overlay) {
-      overlay.extra = `physics ${physicsMs.toFixed(2)} ms (${physics.lastSteps} steps)\ninput ${input.source}`;
+      overlay.extra = `physics ${physicsMs.toFixed(2)} ms (${physics.lastSteps} steps)\ninput ${input.source} · quality ${quality.mode} ${Math.round(quality.scale * 100)}%`;
       overlay.frame(frameMs);
     }
   });
 }
 
+function phoneTip(touchScreen: boolean): string {
+  if (isStandalone()) return '';
+  if (isIOS()) return 'For fullscreen on iPhone or iPad: tap Share, then "Add to Home Screen", and open the game from its icon.';
+  if (touchScreen && canFullscreen()) return 'Tap ⛶ (top right) for fullscreen in landscape. Or Chrome menu → "Add to Home screen" for an app icon.';
+  return '';
+}
+
 function armHint(input: InputManager): string {
   if (input.source === 'gamepad') return 'A to arm';
+  if (input.source === 'touch') return 'tap ARM';
   if (input.source === 'radio') {
     const p = input.gamepad.profileFor(input.gamepad.name);
     return p?.arm ? 'flip arm switch' : 'throttle down + yaw right to arm';
@@ -172,7 +198,9 @@ function controllerStatus(input: InputManager): { text: string; ok: boolean } {
     case 'blocked':
       return { text: 'This page is not allowed to use controllers', ok: false };
     default:
-      return { text: 'Controller or radio: move a stick or press a button to connect', ok: false };
+      return isIOS()
+        ? { text: 'Xbox / PlayStation controller: press a button to connect', ok: false }
+        : { text: 'Controller or radio: move a stick or press a button to connect', ok: false };
   }
 }
 
