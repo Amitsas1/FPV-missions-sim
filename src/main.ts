@@ -4,7 +4,7 @@ import { FixedStep } from './core/fixedStep';
 import { ScreenAwake, canFullscreen, isStandalone, toggleFullscreen } from './core/mobile';
 import { Quality } from './core/quality';
 import { type Settings, loadSettings, saveSettings } from './core/settings';
-import { RATE_PRESETS, cloneConfig } from './flight/config';
+import { cloneConfig } from './flight/config';
 import { Drone } from './game/drone';
 import { isIOS } from './input/gamepad';
 import { InputManager } from './input/inputManager';
@@ -103,6 +103,7 @@ async function start(): Promise<void> {
     const dt = Math.min(frameMs / 1000, 0.1);
 
     const sticks = input.update(dt);
+    panel.rates.setActive(input.source === 'radio' ? 'radio' : 'pad');
     for (const action of input.takeActions()) {
       if (wizard.isOpen) {
         if (action === 'settings') wizard.close();
@@ -127,7 +128,8 @@ async function start(): Promise<void> {
     }
 
     // radio and keyboard/gamepad each have their own rates
-    drone.controller.profile = RATE_PRESETS[input.source === 'radio' ? settings.radioRatePreset : settings.ratePreset];
+    drone.controller.profile = input.source === 'radio' ? settings.radioRates : settings.padRates;
+    if (panel.isOpen) panel.rates.update(sticks);
     wizard.update(dt, (id) => input.gamepad.profileFor(id) !== undefined);
 
     // paused while a dialog is open

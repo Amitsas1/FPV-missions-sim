@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, sanitize, type Settings } from '../core/settings';
+import { RATE_PRESETS } from '../flight/config';
+import { DEFAULT_SETTINGS, defaultSettings, sanitize, type Settings } from '../core/settings';
 import { deadband, mapPadSticks, readPadSticks } from './standardMap';
 import type { StickInput } from './types';
 
@@ -57,6 +58,23 @@ describe('settings', () => {
     expect(s.uptilt).toBe(60);
     expect(s.fov).toBe(DEFAULT_SETTINGS.fov);
     expect(s.stickMode).toBe(2);
-    expect(s.ratePreset).toBe('soft');
+    expect(s.padRates.rates.roll.max).toBe(300); // soft
+  });
+
+  it('turns the old preset names into editable rates', () => {
+    const old = { ...DEFAULT_SETTINGS, ratePreset: 'radio', radioRatePreset: 'soft' } as unknown as Settings;
+    const s = sanitize(old);
+    expect(s.padRates.rates.roll.max).toBe(670);
+    expect(s.radioRates.rates.roll.max).toBe(300);
+    expect('ratePreset' in s).toBe(false);
+  });
+
+  it('keeps rates sensible and never shares the preset objects', () => {
+    const s = defaultSettings();
+    s.radioRates.rates.yaw.max = 5;
+    expect(RATE_PRESETS.radio.rates.yaw.max).toBe(670);
+    const t = sanitize({ ...s, padRates: { ...s.padRates, rates: { ...s.padRates.rates, roll: { center: 400, max: 100, expo: 3 } } } });
+    expect(t.padRates.rates.roll).toEqual({ center: 400, max: 400, expo: 1 });
+    expect(t.radioRates.rates.yaw.max).toBe(70); // 5 → at least the centre speed (70)
   });
 });

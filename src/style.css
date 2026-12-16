@@ -49,6 +49,15 @@ html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: 
 .osd-help .pad-warn { color: #ffcc4d; }
 .panel-row > button { grid-column: 2 / 4; }
 
+/* ---- rates editor ---- */
+.rate-presets { grid-column: 2 / 4; display: flex; gap: 8px; flex-wrap: wrap; }
+.rate-graph { display: block; width: 100%; height: 150px; margin: 8px 0 4px; background: #0c1118; border-radius: 6px; }
+.rate-axis { margin: 10px 0 0; font-weight: 600; color: var(--axis, #e7ebf1); }
+.rate-axis::before { content: ''; display: inline-block; width: 10px; height: 3px; margin: 0 8px 3px 0;
+  background: var(--axis, transparent); vertical-align: middle; }
+.rate-axis.plain::before { display: none; }
+.panel-row output { min-width: 4.5em; }
+
 /* ---- radio calibration wizard ---- */
 .wizard { width: min(560px, 100%); }
 .wizard-text { min-height: 3em; margin: 4px 0 10px; font-size: 15px; line-height: 1.45; }
