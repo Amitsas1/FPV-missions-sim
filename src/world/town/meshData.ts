@@ -1,5 +1,6 @@
 import type { AABB } from '../collision';
 import type { RampSpec } from './built';
+import { type Place, placeDir, placePoint } from './place';
 import { type Rect, clipHoles, cutHoles } from './rects';
 
 export type Axis = 0 | 1 | 2;
@@ -62,6 +63,12 @@ export class MeshData {
   readonly uvs: number[] = [];
   /** Surface of each triangle. */
   readonly surfaces: number[] = [];
+  /**
+   * Where the shapes being added stand (a turned, raised building), or null
+   * for world coordinates. Texture coordinates follow the building's own
+   * coordinates, so they line up along its walls whichever way it faces.
+   */
+  place: Place | null = null;
 
   constructor(
     private readonly rgb: (hex: number) => [number, number, number],
@@ -75,17 +82,21 @@ export class MeshData {
 
   /** Two triangles (six corners) sharing one normal and colour. */
   private emit(corners: number[][], n: number[], colour: number): void {
-    const centre = [0, 1, 2].map((k) => corners.reduce((sum, p) => sum + p[k], 0) / corners.length);
-    const f = this.shade(centre, n);
+    const pl = this.place;
+    const world = pl ? corners.map((p) => placePoint(pl, p[0], p[1], p[2])) : corners;
+    const wn = pl ? placeDir(pl, n[0], n[1], n[2]) : n;
+    const centre = [0, 1, 2].map((k) => world.reduce((sum, p) => sum + p[k], 0) / world.length);
+    const f = this.shade(centre, wn);
     const [r, g, b] = this.rgb(colour);
     const { surface, tile } = this.look(colour);
-    for (const p of corners) {
-      this.positions.push(p[0], p[1], p[2]);
-      this.normals.push(n[0], n[1], n[2]);
+    corners.forEach((p, i) => {
+      const w = world[i];
+      this.positions.push(w[0], w[1], w[2]);
+      this.normals.push(wn[0], wn[1], wn[2]);
       this.colours.push(r * f, g * f, b * f);
       const [u, v] = worldUV(p, n);
       this.uvs.push(u / tile[0], v / tile[1]);
-    }
+    });
     for (let i = 0; i < corners.length / 3; i++) this.surfaces.push(surface);
   }
 

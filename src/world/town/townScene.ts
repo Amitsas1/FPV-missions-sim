@@ -6,10 +6,9 @@ import type { TownLook } from '../../render/townLook';
 import { CollisionWorld } from '../collision';
 import type { Level } from '../level';
 import { faceShade, interiorZones } from '../zones';
-import { buildTown } from './buildingGen';
+import { townParts, townPieces } from './buildingGen';
 import { MeshData } from './meshData';
-import { createTownLayout } from './layout';
-import { createLand } from './roads';
+import { createVillage } from './layout';
 
 /**
  * The town: one geometry, drawn with one material per surface (plaster,
@@ -17,13 +16,11 @@ import { createLand } from './roads';
  * exactly what is drawn. The materials and light come from `look`.
  */
 export function createTown(look: TownLook, opts: { landDetail: number } = { landDetail: 1 }): Level & { terrain: TerrainView } {
-  const layout = createTownLayout();
-  const { parts, walls, ramps } = buildTown(layout);
+  const { layout, land } = createVillage();
   const zones = interiorZones(layout);
   const scene = look.scene;
 
   // the hillside, its roads, and the mountain far behind
-  const land = createLand();
   const terrain = new TerrainView(land, look.land, opts.landDetail);
   scene.add(terrain.group);
   const roads = new THREE.Mesh(roadGeometry(land.roads), look.road);
@@ -44,9 +41,14 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
     },
     (centre, normal) => faceShade(zones, centre, normal),
   );
-  for (const p of parts) if (p.drawn) data.box(p.b, p.colour);
-  for (const w of walls) data.wall(w);
-  for (const r of ramps) data.ramp(r);
+  // each building in its own coordinates, turned and raised onto its plot as it is added
+  for (const { built, place } of townPieces(layout)) {
+    data.place = place;
+    for (const p of built.parts) if (p.drawn) data.box(p.b, p.colour);
+    for (const w of built.walls) data.wall(w);
+    for (const r of built.ramps) data.ramp(r);
+  }
+  data.place = null;
   const g = data.grouped();
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(g.positions, 3));
@@ -60,7 +62,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   town.receiveShadow = true;
   scene.add(town);
 
-  const solids = parts.filter((p) => p.solid).map((p) => p.b);
+  const solids = townParts(layout).filter((p) => p.solid).map((p) => p.b);
   return {
     scene,
     world: new CollisionWorld(solids, 0, 8, land),

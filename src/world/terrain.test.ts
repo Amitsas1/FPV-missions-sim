@@ -3,7 +3,8 @@ import { cloneConfig } from '../flight/config';
 import { Drone } from '../game/drone';
 import { CollisionWorld, box, sphereVsBox, toLocal, toWorld, turn, worldBounds, type AABB, type Contact } from './collision';
 import { TERRAIN, Terrain, roadThrough } from './terrain';
-import { ROADS, VILLAGE_HALF, VILLAGE_PAD, createLand } from './town/roads';
+import { createLand } from './town/layout';
+import { ROADS, SQUARE_HALF, SQUARE_PAD } from './town/roads';
 
 const contact = (): Contact => ({ nx: 0, ny: 0, nz: 0, depth: 0 });
 const land = createLand();
@@ -17,9 +18,9 @@ describe('terrain', () => {
     }
   });
 
-  it('is flat across the village', () => {
-    for (let x = -VILLAGE_HALF; x <= VILLAGE_HALF; x += 11) {
-      for (let z = -VILLAGE_HALF; z <= VILLAGE_HALF; z += 11) expect(land.height(x, z)).toBeCloseTo(VILLAGE_PAD.y, 6);
+  it('is flat across the church square', () => {
+    for (let x = -SQUARE_HALF; x <= SQUARE_HALF; x += 4) {
+      for (let z = -SQUARE_HALF; z <= SQUARE_HALF; z += 4) expect(land.height(x, z)).toBeCloseTo(SQUARE_PAD.y, 6);
     }
   });
 
@@ -52,29 +53,35 @@ describe('terrain', () => {
     expect(peak).toBeGreaterThan(1500); // well above the snow line (about 1150-1350 m)
   });
 
-  it('keeps roads within the grade limit and the ground level across them', () => {
+  it('keeps roads within their grade limit and the ground level across them', () => {
     for (const road of land.roads) {
       const pts = road.points;
       for (let i = 1; i < pts.length; i++) {
         const run = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
-        expect(Math.abs(pts[i].y - pts[i - 1].y) / run).toBeLessThanOrEqual(TERRAIN.maxGrade + 1e-6);
+        expect(Math.abs(pts[i].y - pts[i - 1].y) / run).toBeLessThanOrEqual((road.maxGrade ?? TERRAIN.maxGrade) + 1e-6);
       }
-      // the land along the middle of the road matches the road (outside the village)
-      for (let i = 0; i < pts.length; i += 25) {
+      // the land along the middle of the road matches the road (away from junctions)
+      for (let i = 10; i < pts.length - 10; i += 7) {
         const p = pts[i];
-        if (Math.abs(p.x) < VILLAGE_HALF + 80 && Math.abs(p.z) < VILLAGE_HALF + 80) continue;
         if (Math.abs(p.x) > TERRAIN.half - 2 || Math.abs(p.z) > TERRAIN.half - 2) continue;
-        expect(Math.abs(land.surface(p.x, p.z) - p.y)).toBeLessThan(0.35);
+        const others = land.roads.filter((r) => r !== road).some((r) => r.points.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 14));
+        if (others) continue;
+        expect(Math.abs(land.surface(p.x, p.z) - p.y), `${(road as { name?: string }).name} at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`).toBeLessThan(0.35);
       }
     }
     expect(land.roads.length).toBe(ROADS.length);
   });
 
-  it('starts every road at the village', () => {
-    for (const road of land.roads) {
+  it('starts the four roads level with the square, and every lane level with the road it leaves', () => {
+    for (const road of land.roads.slice(0, 4)) {
       const p = road.points[0];
-      expect(p.y).toBeCloseTo(VILLAGE_PAD.y, 6);
-      expect(Math.max(Math.abs(p.x), Math.abs(p.z))).toBeLessThanOrEqual(VILLAGE_HALF + 1);
+      expect(p.y).toBeCloseTo(SQUARE_PAD.y, 6);
+      expect(Math.max(Math.abs(p.x), Math.abs(p.z))).toBeCloseTo(SQUARE_HALF, 3);
+    }
+    for (const road of land.roads.slice(4)) {
+      const p = road.points[0];
+      const joins = land.roads.slice(0, land.roads.indexOf(road)).some((r) => r.points.some((q) => q.x === p.x && q.z === p.z && q.y === p.y));
+      expect(joins).toBe(true);
     }
   });
 

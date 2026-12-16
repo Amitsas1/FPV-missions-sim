@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { CollisionWorld, type Contact } from '../collision';
-import { buildingParts, cutHoles, townParts, type Rect } from './buildingGen';
-import { createTownLayout, SQUARE_HALF, type BuildingSpec } from './layout';
+import { TERRAIN } from '../terrain';
+import { PLINTH_DEPTH, buildingParts, cutHoles, townParts, type Rect } from './buildingGen';
+import { Frame } from './frame';
+import { SQUARE_HALF, type BuildingSpec, buildVillage, createVillage, footprintOf, footprintSamples, tooClose } from './layout';
 import { MeshData } from './meshData';
 
 const area = (rs: Rect[]): number => rs.reduce((a, r) => a + (r.s1 - r.s0) * (r.t1 - r.t0), 0);
@@ -68,10 +70,10 @@ describe('wall meshes', () => {
   });
 });
 
-describe('town layout', () => {
-  const layout = createTownLayout();
+describe('village layout', () => {
+  const { layout, land } = createVillage();
   const parts = townParts(layout);
-  const world = new CollisionWorld(parts.filter((p) => p.solid).map((p) => p.b));
+  const world = new CollisionWorld(parts.filter((p) => p.solid).map((p) => p.b), 0, 8, land);
   const out: Contact[] = [];
   /** Can a drone-sized sphere (plus a margin) move in a straight line between two points? */
   const clear = (a: [number, number, number], b: [number, number, number], r = 0.3): boolean => {
@@ -85,35 +87,64 @@ describe('town layout', () => {
   };
 
   it('is the same every time', () => {
-    expect(JSON.stringify(createTownLayout())).toBe(JSON.stringify(layout));
+    expect(JSON.stringify(buildVillage().layout)).toBe(JSON.stringify(layout));
   });
 
-  it('has a full town: many houses and the named places', () => {
-    expect(layout.buildings.length).toBeGreaterThan(60);
+  it('is a real village: lots of houses and the named places', () => {
+    expect(layout.buildings.length).toBeGreaterThan(150);
     const names = layout.buildings.map((b) => b.name);
-    for (const n of ['Church', 'Bell tower', 'Café', 'Market shop', 'Main road shop', 'Lane house', 'Harbour house']) {
+    for (const n of ['Church', 'Bell tower', 'Café', 'Market shop', 'Main road shop', 'Lane house', 'Village house', 'Parking garage']) {
       expect(names).toContain(n);
     }
   });
 
-  it('keeps streets and the square free of buildings (except the bell tower in its corner)', () => {
+  it('is not a grid: buildings face every way, at many different heights', () => {
+    const yaws = new Set(layout.buildings.map((b) => Math.round((((b.place?.yaw ?? 0) % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2) * 20)));
+    expect(yaws.size).toBeGreaterThan(20); // angles spread over every 1/20th of a right angle and more
+    const heights = layout.buildings.map((b) => b.place?.y ?? 0);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(20);
+  });
+
+  it('thins out from a dense centre to a few houses far out', () => {
+    const at = (r0: number, r1: number) =>
+      layout.buildings.filter((b) => {
+        const r = Math.hypot(b.place?.x ?? 0, b.place?.z ?? 0);
+        return r >= r0 && r < r1;
+      }).length / (Math.PI * (r1 * r1 - r0 * r0));
+    expect(at(0, 120)).toBeGreaterThan(3 * at(250, 450));
+    expect(at(250, 450)).toBeGreaterThan(0);
+  });
+
+  it('keeps roads and the square free of buildings (except the bell tower in its corner)', () => {
     for (const b of layout.buildings) {
-      if (b.kind === 'tower') continue;
-      for (const p of layout.paving) {
-        const hit = b.x0 < p.x1 && p.x0 < b.x1 && b.z0 < p.z1 && p.z0 < b.z1;
-        expect(hit, `${b.id} ${b.name} is on the ${p.kind}`).toBe(false);
+      for (const p of footprintSamples(footprintOf(b))) {
+        expect(land.roadGap(p.x, p.z), `${b.id} ${b.name} is on a road`).toBeGreaterThan(1);
+        if (b.kind !== 'tower') expect(Math.abs(p.x) < SQUARE_HALF && Math.abs(p.z) < SQUARE_HALF, `${b.id} ${b.name} is on the square`).toBe(false);
       }
     }
   });
 
-  it('never puts two buildings in the same place', () => {
-    const bs = layout.buildings;
-    for (let i = 0; i < bs.length; i++) {
-      for (let j = i + 1; j < bs.length; j++) {
-        const a = bs[i];
-        const b = bs[j];
-        const hit = a.x0 < b.x1 - 1e-6 && b.x0 < a.x1 - 1e-6 && a.z0 < b.z1 - 1e-6 && b.z0 < a.z1 - 1e-6;
-        expect(hit, `${a.id} overlaps ${b.id}`).toBe(false);
+  it('never puts two buildings in the same place, and leaves a gap to fly between them', () => {
+    const fs = layout.buildings.map((b) => footprintOf(b));
+    for (let i = 0; i < fs.length; i++) {
+      for (let j = i + 1; j < fs.length; j++) {
+        expect(tooClose(fs[i], fs[j], 1.5), `${layout.buildings[i].id} is too close to ${layout.buildings[j].id}`).toBe(false);
+      }
+    }
+  });
+
+  it('stands every building on level ground at its own height (its stone base shows where the ground drops)', () => {
+    for (const b of layout.buildings) {
+      const y = b.place?.y ?? 0;
+      const f = footprintOf(b);
+      // exactly level under the building, away from the walls (the ground is drawn in 1 m triangles)…
+      const inner = { ...f, hw: f.hw - 1.5, hd: f.hd - 1.5 };
+      if (inner.hw > 0 && inner.hd > 0) for (const p of footprintSamples(inner)) expect(Math.abs(land.surface(p.x, p.z) - y), `${b.id} ${b.name}`).toBeLessThan(1e-6);
+      // …and at the walls never far above the floor, nor below the stone base
+      for (const p of footprintSamples(f)) {
+        const d = land.surface(p.x, p.z) - y;
+        expect(d, `${b.id} ${b.name}`).toBeLessThan(0.8);
+        expect(d, `${b.id} ${b.name}`).toBeGreaterThan(-PLINTH_DEPTH + 0.5);
       }
     }
   });
@@ -124,29 +155,11 @@ describe('town layout', () => {
     expect(clear([s.x, 1.5, s.z], [s.x, 1.5, s.z - 8])).toBe(true); // room to take off forward
   });
 
-  /** A point just outside the middle of a building side, and its outward direction. */
-  const outside = (b: BuildingSpec, side: string, d: number, y: number): [number, number, number] => {
-    const cx = (b.x0 + b.x1) / 2;
-    const cz = (b.z0 + b.z1) / 2;
-    if (side === 'n') return [cx, y, b.z0 - d];
-    if (side === 's') return [cx, y, b.z1 + d];
-    if (side === 'w') return [b.x0 - d, y, cz];
-    return [b.x1 + d, y, cz];
-  };
-  const back = { n: 's', s: 'n', e: 'w', w: 'e' } as const;
-
   it('lets you fly in the front door of every enterable building and out the back', () => {
     for (const b of layout.buildings.filter((x) => x.kind === 'shell')) {
+      const f = new Frame(b);
       // doors sit on the centre-most window position, which can be off-centre: scan along the front
-      const doorY = 1.3;
-      const width = b.front === 'n' || b.front === 's' ? b.x1 - b.x0 : b.z1 - b.z0;
-      const offsets = Array.from({ length: Math.floor(width / 0.2) }, (_, i) => -width / 2 + i * 0.2);
-      const ok = offsets.some((off) => {
-        const along = b.front === 'n' || b.front === 's' ? [off, 0, 0] : [0, 0, off];
-        const a = outside(b, b.front, 2, doorY);
-        const z = outside(b, back[b.front], 2, doorY);
-        return clear([a[0] + along[0], a[1], a[2] + along[2]], [z[0] + along[0], z[1], z[2] + along[2]], 0.25);
-      });
+      const ok = Array.from({ length: Math.floor(f.W / 0.2) }, (_, i) => i * 0.2).some((a) => clear(f.point(a, -1.5, 1.3), f.point(a, f.D + 1.5, 1.3), 0.25));
       expect(ok, `${b.name || b.id}: no straight path through the doors`).toBe(true);
     }
   });
@@ -154,20 +167,18 @@ describe('town layout', () => {
   it('has real floors upstairs that you reach through the stairwell', () => {
     const house = layout.buildings.find((b) => b.name === 'Lane house') as BuildingSpec;
     const parts = buildingParts(house);
-    const cx = (house.x0 + house.x1) / 2;
-    const cz = (house.z0 + house.z1) / 2;
+    const f = new Frame(house);
     const fh = house.floorHeight;
     // straight up from the middle of the room hits the first floor's slab
-    expect(clear([cx, 1.5, cz], [cx, fh + 1.5, cz])).toBe(false);
+    expect(clear(f.point(f.W / 2, f.D / 2, 1.5), f.point(f.W / 2, f.D / 2, fh + 1.5))).toBe(false);
     // somewhere there is a hole to fly up through
     const slabs = parts.filter((p) => Math.abs(p.b.max.y - fh) < 1e-6);
     expect(slabs.length).toBeGreaterThan(1);
   });
 
-  it('keeps the town inside sensible bounds', () => {
+  it('keeps the village inside the detailed land', () => {
     for (const b of layout.buildings) {
-      expect(Math.abs(b.x0) < 120 && Math.abs(b.x1) < 120 && Math.abs(b.z0) < 120 && Math.abs(b.z1) < 120).toBe(true);
+      for (const p of footprintSamples(footprintOf(b))) expect(Math.max(Math.abs(p.x), Math.abs(p.z))).toBeLessThan(TERRAIN.half - 30);
     }
-    expect(SQUARE_HALF).toBe(25);
   });
 });

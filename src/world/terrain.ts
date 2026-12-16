@@ -29,7 +29,7 @@ export const TERRAIN = {
   maxGrade: 0.12,
 };
 
-/** A flat area: the village, a building plot. */
+/** A flat area: the village square, a building plot. */
 export interface Pad {
   x0: number;
   z0: number;
@@ -38,6 +38,13 @@ export interface Pad {
   y: number;
   /** Distance over which the land around it blends back to the hillside, metres. */
   blend: number;
+  /**
+   * A plot turned with its building: x0..z1 are then in the plot's own
+   * coordinates, origin at (x, z) turned by cos/sin (as a collision box's Turn).
+   */
+  turn?: { x: number; z: number; cos: number; sin: number };
+  /** How far past its edge the land stays exactly level with it, metres (default 1.2). */
+  core?: number;
 }
 
 /** A point along a road. */
@@ -56,6 +63,10 @@ export interface RoadPath {
   shoulder: number;
   /** Distance over which the land around it blends back to the hillside, metres. */
   blend: number;
+  /** Steepest climb allowed (village lanes are steeper than roads); default TERRAIN.maxGrade. */
+  maxGrade?: number;
+  /** How far past the shoulder the land stays exactly level with the road, metres (default 1.2). */
+  core?: number;
 }
 
 type Mod = { kind: 'pad'; pad: Pad } | { kind: 'road'; road: RoadPath; seg: number[] };
@@ -80,7 +91,10 @@ export class Terrain {
   ) {
     this.noise = new Noise2D(seed);
     this.detail = new Noise2D(seed + 1);
-    for (const pad of pads) this.addToIndex(pad.x0 - pad.blend, pad.z0 - pad.blend, pad.x1 + pad.blend, pad.z1 + pad.blend, { kind: 'pad', pad });
+    for (const pad of pads) {
+      const b = padBounds(pad);
+      this.addToIndex(b.x0 - pad.blend, b.z0 - pad.blend, b.x1 + pad.blend, b.z1 + pad.blend, { kind: 'pad', pad });
+    }
     for (const road of roads) {
       const reach = road.halfWidth + road.shoulder + road.blend;
       // each cell gets one entry per road, listing that road's segments near it
@@ -153,8 +167,7 @@ export class Terrain {
     for (const m of list) {
       let d: number;
       if (m.kind === 'pad') {
-        const p = m.pad;
-        d = Math.hypot(Math.max(p.x0 - x, 0, x - p.x1), Math.max(p.z0 - z, 0, z - p.z1));
+        d = padDistance(m.pad, x, z);
       } else {
         d = Math.max(0, nearestOnRoad(m.road, m.seg, x, z).d - m.road.halfWidth - m.road.shoulder);
       }
@@ -191,23 +204,23 @@ export class Terrain {
         let d: number;
         let y: number;
         let blend: number;
+        let flat: number;
         if (m.kind === 'pad') {
-          const p = m.pad;
-          const dx = Math.max(p.x0 - x, 0, x - p.x1);
-          const dz = Math.max(p.z0 - z, 0, z - p.z1);
-          d = Math.hypot(dx, dz);
-          y = p.y;
-          blend = p.blend;
+          d = padDistance(m.pad, x, z);
+          y = m.pad.y;
+          blend = m.pad.blend;
+          flat = m.pad.core ?? 1.2;
         } else {
           const near = nearestOnRoad(m.road, m.seg, x, z);
           d = Math.max(0, near.d - m.road.halfWidth - m.road.shoulder);
           y = near.y;
           blend = m.road.blend;
+          flat = m.road.core ?? 1.2;
         }
         // the hillside eases towards it...
         v += (y - v) * (1 - smoothstep(0, blend, d));
         // ...and right next to it the land is exactly flat
-        const c = 1 - smoothstep(0, 1.2, d);
+        const c = 1 - smoothstep(0, flat, d);
         if (c > core) {
           core = c;
           coreY = y;
@@ -216,6 +229,22 @@ export class Terrain {
     }
     const t = this.terrace(v, x, z);
     return t + (coreY - t) * core;
+  }
+
+  /**
+   * How far (x, z) is from the edge of the nearest road's gravel shoulder,
+   * metres (negative on the road). Only roads within about 15 m are seen:
+   * further away this is Infinity.
+   */
+  roadGap(x: number, z: number): number {
+    let best = Infinity;
+    const list = this.index.get(key(Math.floor(x / INDEX_CELL), Math.floor(z / INDEX_CELL)));
+    if (!list) return best;
+    for (const m of list) {
+      if (m.kind !== 'road') continue;
+      best = Math.min(best, nearestOnRoad(m.road, m.seg, x, z).d - m.road.halfWidth - m.road.shoulder);
+    }
+    return best;
   }
 
   /**
@@ -324,6 +353,41 @@ function key(cx: number, cz: number): number {
   return ((cx + 32768) << 16) | ((cz + 32768) & 0xffff);
 }
 
+/** A plot's world bounds (turned plots: the box round its corners). */
+function padBounds(p: Pad): { x0: number; z0: number; x1: number; z1: number } {
+  const t = p.turn;
+  if (!t) return p;
+  let x0 = Infinity;
+  let z0 = Infinity;
+  let x1 = -Infinity;
+  let z1 = -Infinity;
+  for (const lx of [p.x0, p.x1]) {
+    for (const lz of [p.z0, p.z1]) {
+      const wx = t.x + lx * t.cos + lz * t.sin;
+      const wz = t.z - lx * t.sin + lz * t.cos;
+      x0 = Math.min(x0, wx);
+      x1 = Math.max(x1, wx);
+      z0 = Math.min(z0, wz);
+      z1 = Math.max(z1, wz);
+    }
+  }
+  return { x0, z0, x1, z1 };
+}
+
+/** Distance from (x, z) to a plot (0 on it). */
+function padDistance(p: Pad, x: number, z: number): number {
+  let lx = x;
+  let lz = z;
+  const t = p.turn;
+  if (t) {
+    const dx = x - t.x;
+    const dz = z - t.z;
+    lx = dx * t.cos - dz * t.sin;
+    lz = dx * t.sin + dz * t.cos;
+  }
+  return Math.hypot(Math.max(p.x0 - lx, 0, lx - p.x1), Math.max(p.z0 - lz, 0, lz - p.z1));
+}
+
 /** Nearest point of a road's centre line (among the listed segments): distance and road height there. */
 function nearestOnRoad(road: RoadPath, segs: number[], x: number, z: number): { d: number; y: number } {
   let best = Infinity;
@@ -401,7 +465,7 @@ function closestOnTriangle(p: number[], a: number[], b: number[], c: number[], o
 export function roadThrough(
   control: { x: number; z: number }[],
   natural: (x: number, z: number) => number,
-  opts: { startY?: number; endY?: number; spacing?: number; smooth?: number } = {},
+  opts: { startY?: number; endY?: number; spacing?: number; smooth?: number; maxGrade?: number } = {},
 ): RoadPoint[] {
   const spacing = opts.spacing ?? 2;
   // Catmull-Rom curve through the control points, finely sampled
@@ -452,11 +516,13 @@ export function roadThrough(
   });
   if (opts.startY !== undefined) y[0] = opts.startY;
   if (opts.endY !== undefined) y[y.length - 1] = opts.endY;
-  const g = TERRAIN.maxGrade * spacing * 0.98;
+  const grade = (opts.maxGrade ?? TERRAIN.maxGrade) * 0.98;
+  // most climb allowed from point i - 1 to point i
+  const g = pts.map((p, i) => (i === 0 ? 0 : grade * Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z)));
   // limit the climb walking forwards from the start, and backwards from a pinned end
-  for (let i = 1; i < y.length; i++) y[i] = Math.min(y[i - 1] + g, Math.max(y[i - 1] - g, y[i]));
+  for (let i = 1; i < y.length; i++) y[i] = Math.min(y[i - 1] + g[i], Math.max(y[i - 1] - g[i], y[i]));
   if (opts.endY !== undefined) {
-    for (let i = y.length - 2; i >= 0; i--) y[i] = Math.min(y[i + 1] + g, Math.max(y[i + 1] - g, y[i]));
+    for (let i = y.length - 2; i >= 0; i--) y[i] = Math.min(y[i + 1] + g[i + 1], Math.max(y[i + 1] - g[i + 1], y[i]));
   }
   return pts.map((p, i) => ({ x: p.x, z: p.z, y: y[i] }));
 }

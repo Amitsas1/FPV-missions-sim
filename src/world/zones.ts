@@ -1,7 +1,8 @@
-import { type AABB, box } from './collision';
+import { type AABB, box, toLocal } from './collision';
 import { OPENINGS } from './town/buildingGen';
 import { GARAGE } from './town/garage';
 import type { TownLayout } from './town/layout';
+import { placeBox } from './town/place';
 
 /**
  * Indoor spaces: the inside of every building you can fly into (rooms,
@@ -13,16 +14,18 @@ export function interiorZones(layout: TownLayout): AABB[] {
   const zones: AABB[] = [];
   for (const b of layout.buildings) {
     const h = b.floors * b.floorHeight;
+    let z: AABB | null = null;
     if (b.kind === 'shell') {
       const t = OPENINGS.wall;
-      zones.push(box(b.x0 + t, 0, b.z0 + t, b.x1 - t, h - 0.3, b.z1 - t));
+      z = box(b.x0 + t, 0, b.z0 + t, b.x1 - t, h - 0.3, b.z1 - t);
     } else if (b.kind === 'tower') {
       const t = 0.5;
-      zones.push(box(b.x0 + t, 0, b.z0 + t, b.x1 - t, h - 0.4, b.z1 - t));
+      z = box(b.x0 + t, 0, b.z0 + t, b.x1 - t, h - 0.4, b.z1 - t);
     } else if (b.kind === 'garage') {
       // everything under the top deck (the top deck is open to the sky)
-      zones.push(box(b.x0, 0, b.z0, b.x1, b.floors * GARAGE.level - GARAGE.slab, b.z1));
+      z = box(b.x0, 0, b.z0, b.x1, b.floors * GARAGE.level - GARAGE.slab, b.z1);
     }
+    if (z) zones.push(placeBox(z, b.place));
   }
   return zones;
 }
@@ -30,7 +33,10 @@ export function interiorZones(layout: TownLayout): AABB[] {
 /** Is point p inside any of the zones? */
 export function isInside(zones: readonly AABB[], p: { x: number; y: number; z: number }): boolean {
   for (const z of zones) {
-    if (p.x > z.min.x && p.x < z.max.x && p.y > z.min.y && p.y < z.max.y && p.z > z.min.z && p.z < z.max.z) return true;
+    let x = p.x;
+    let zz = p.z;
+    if (z.turn) ({ x, z: zz } = toLocal(z.turn, p.x, p.z));
+    if (x > z.min.x && x < z.max.x && p.y > z.min.y && p.y < z.max.y && zz > z.min.z && zz < z.max.z) return true;
   }
   return false;
 }

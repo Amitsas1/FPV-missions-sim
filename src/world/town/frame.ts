@@ -1,10 +1,11 @@
 import { type AABB, box } from '../collision';
 import type { BuildingSpec } from './layout';
 import type { Axis } from './meshData';
+import { placePoint } from './place';
 
 /**
- * A building's own coordinates, so a room layout is written once whichever
- * way the building faces:
+ * Coordinates across and into a building, so a room layout is written once
+ * whichever way the building faces:
  *   a = metres across the front (0 at one end, W at the other),
  *   b = metres in from the front face (0 at the front, D at the back).
  */
@@ -57,7 +58,7 @@ export class Frame {
     return [Math.min(p, q), Math.max(p, q)];
   }
 
-  /** World box from a local box. */
+  /** A box in the building's own coordinates from a box in a and b. */
   box(a0: number, a1: number, b0: number, b1: number, y0: number, y1: number): AABB {
     const [w0, w1] = this.rangeB(b0, b1);
     return this.ns
@@ -65,8 +66,14 @@ export class Frame {
       : box(w0, y0, this.worldA(a0), w1, y1, this.worldA(a1));
   }
 
-  /** World point [x, y, z] from local (a, b, y). */
-  point(a: number, b: number, y: number): [number, number, number] {
+  /** A point in the building's own coordinates from (a, b, y). */
+  local(a: number, b: number, y: number): [number, number, number] {
     return this.ns ? [this.worldA(a), y, this.worldB(b)] : [this.worldB(b), y, this.worldA(a)];
+  }
+
+  /** The world point at (a, b, y) of the placed building (y above its floor). */
+  point(a: number, b: number, y: number): [number, number, number] {
+    const [x, yy, z] = this.local(a, b, y);
+    return placePoint(this.spec.place, x, yy, z);
   }
 }
