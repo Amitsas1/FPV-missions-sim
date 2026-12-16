@@ -5,25 +5,36 @@ RC radio (EdgeTX over USB), an Xbox or PlayStation controller, or on-screen touc
 
 Status: early prototype, built step by step. See the build order in the project plan.
 
-## The town
+## The village and its land
 
-A fictional Mediterranean town centre on a sunny afternoon. You start on the south side of the square,
-facing north. Around you:
+A Lebanese mountain village on a spring afternoon, laid out like a real one: about 320 houses clustered
+round a church square on a long green hillside, strung along winding roads and lanes, each turned at its
+own angle and standing at its own height on the slope, with stone retaining walls where the ground steps.
+Further out the houses thin to a few scattered over the farm terraces (flat steps held up by dry-stone
+walls). Behind, to the north, a big snowy mountain range about 5 km away fades into blue haze. The land
+is about 2 × 2 km to fly over; you fly into the ground and the terrace walls just as into walls. (The
+houses are still plain boxes for now: stone and concrete houses, solar panels, water tanks and trees
+come next.)
 
-- **The square** (50 × 50 m) with a fountain, the **church** on the north side, an **arcade** to fly
-  under on the west side, and the **bell tower** in the north-east corner: go in at the bottom door,
-  zig-zag up the shaft through the holes in two wooden landings, past the bell, and out through the belfry.
-- **Four streets:** Market street (north), the wide Main road (east, carries on out of town for speed),
-  the narrow Old lane (south, with a bridge to fly under) and Harbour street (west).
-- **Side alleys and back blocks** behind the street fronts.
-- **Buildings you can fly into:** the church, the café on the square, the market shop, the Main road
-  shop, the two-floor lane house and the harbour house. Each has a door at the front and back and
-  windows on every floor. Inside are real-size rooms: a 0.9 × 2.1 m doorway between the front and back
-  room, stairs with a gap beside them to fly up to the next floor, and furniture (café tables and
-  chairs, shop shelves and crates, sofas, kitchens, beds). Upstairs, fly out through a balcony door.
-  The church has pews, two rows of columns to slalom and an altar at the back.
-- **The parking garage** behind the Main road (turn in at the driveway): three open decks on a grid of
-  columns, parked cars, and a ramp up to each level. Climb all the ramps and fly off the open roof.
+You start on the south side of the square, facing north. Around you:
+
+- **The church square** (44 × 44 m) with a fountain, the **church** on the north side, two **arcades**
+  to fly under on the west side, and the **bell tower** in the north-east corner: go in at the bottom
+  door, zig-zag up the shaft through the holes in two wooden landings, past the bell, and out through the
+  belfry.
+- **Four roads leave the square:** Market street climbs north and becomes a farm track; the wide Main
+  road runs east and zig-zags up towards the mountain; the Old lane winds south down the terraces; the
+  Valley road heads west and down the valley. **Lanes** branch off them through the village, between
+  houses at different levels.
+- **Buildings you can fly into:** the church, the café on the square, the Market shop, the Main road
+  shop, the Lane house and the Village house. Each has a door at the front and back and windows on every
+  floor. Inside are real-size rooms: a 0.9 × 2.1 m doorway between the front and back room, stairs with
+  a gap beside them to fly up to the next floor, and furniture (café tables and chairs, shop shelves and
+  crates, sofas, kitchens, beds). Upstairs, fly out through a balcony door. The church has pews, two rows
+  of columns to slalom and an altar at the back.
+- **The parking garage** on the Main road at the east edge of the village, its entrance on the road:
+  three open decks on a grid of columns, parked cars, and a ramp up to each level. Climb all the ramps
+  and fly off the open roof.
 
 **The look.** Photo textures (free CC0 ones from ambientCG, see `public/textures/CREDITS.md`) on every
 surface: plaster on the houses, stone on the church and tower, clay roof tiles, cobbles on the square and
@@ -85,14 +96,22 @@ are saved in the browser.
 - `src/flight/` — the flight model and flight controller. No Three.js, fully unit-tested.
   All feel settings live in `src/flight/config.ts`.
 - `src/game/drone.ts` — one drone: flight model + arming + crashes (player and, later, bots).
-- `src/world/` — collision boxes. `src/world/town/`: `layout.ts` (the town as data),
+- `src/world/terrain.ts` — the land as a height function (hillside, terraces, the mountain, the village
+  shelf and the roads carved in), and the drone's sphere against its 1 m triangles. `src/world/noise.ts`:
+  the noise it is made from. `src/world/town/roads.ts`: the roads, the lanes and the church square.
+- `src/world/` — collision boxes (which can be turned to any angle). `src/world/town/`: `layout.ts` (the
+  village as data: where every building stands, its angle, height and level plot), `place.ts` (turning
+  and raising a building onto its plot),
   `buildingGen.ts` (buildings → walls with door and window holes, floors, roofs),
   `interiors.ts` (rooms, stairs and furniture), `garage.ts` (the parking garage),
   `frame.ts` (a building's own front/back coordinates), `built.ts` (boxes, walls and ramps),
   `meshData.ts` (walls and ramps → triangles with texture coordinates), `townScene.ts` (draws it all as
   one mesh, one draw call per surface). `src/world/zones.ts`: indoor spaces and the camera's auto-exposure.
 - `src/render/surfaces.ts` — what every town colour is made of (plaster, stone, roof tiles…) and the texture
-  size in metres. `src/render/townLook.ts` — materials, textures, sky, sun and shadows.
+  size in metres. `src/render/townLook.ts` — materials, textures, sky, sun, shadows and haze; the picture
+  is drawn in two passes (the far mountains, then everything near). `src/render/terrainView.ts`: the land
+  near you in pieces, finer close by, built in a background worker (`terrainWorker.ts`, `terrainChunk.ts`).
+  `src/render/landscape.ts`: the far mountains and the road surfaces.
 - `public/textures/` — the baked textures and their credits; `tools/bake-textures.sh` made them.
 - `src/render/`, `src/ui/`, `src/input/` — drawing, on-screen display, controls.
 

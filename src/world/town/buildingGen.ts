@@ -1,9 +1,10 @@
-import { type AABB, box } from '../collision';
+import { type AABB, box, toLocal } from '../collision';
 import { type Built, type Part, addWall, emptyBuilt } from './built';
 import { Frame } from './frame';
 import { garageParts } from './garage';
 import { buildInterior, planInterior, stairZone } from './interiors';
 import type { BuildingSpec, Side, TownLayout } from './layout';
+import { type Place, placeBox, placeTurn } from './place';
 import type { Rect } from './rects';
 
 export { cutHoles, type Rect } from './rects';
@@ -215,7 +216,9 @@ function towerParts(spec: BuildingSpec, out: Built): void {
   const h = height(spec);
   const belfry = { y0: h - 8, y1: h - 2.5, w: 4 };
   const parts = out.parts;
-  const sideTowardCentre: Side = spec.x0 + spec.x1 > 0 ? 'w' : 'e';
+  // the second door faces the middle of the square (world origin)
+  const centre = spec.place ? toLocal(placeTurn(spec.place), 0, 0) : { x: 0, z: 0 };
+  const sideTowardCentre: Side = centre.x < (spec.x0 + spec.x1) / 2 ? 'w' : 'e';
   for (const side of ['n', 's', 'e', 'w'] as Side[]) {
     const [s0, s1] = wallSpan(spec, side, t);
     const mid = (s0 + s1) / 2;
@@ -284,25 +287,39 @@ function arcadeParts(spec: BuildingSpec): Part[] {
 
 export const PAVING_COLOURS = { square: 0xd3c7b0, road: 0x7d7a76, street: 0xb3a892, lane: 0xc2b59c, alley: 0xb9ae99 };
 
-/** The whole town: buildings, props and (not solid) paving. */
-export function buildTown(layout: TownLayout): Built {
-  const town = emptyBuilt();
-  const { parts, walls, ramps } = town;
-  for (const p of layout.paving) {
-    // paving sits just on the ground (drawn only; the ground plane is what you hit)
-    parts.push({ b: box(p.x0, -0.05, p.z0, p.x1, p.kind === 'square' ? 0.03 : 0.02, p.z1), colour: PAVING_COLOURS[p.kind], solid: false, drawn: true });
-  }
-  for (const b of layout.buildings) {
-    const built = buildBuilding(b);
-    parts.push(...built.parts);
-    walls.push(...built.walls);
-    ramps.push(...built.ramps);
-  }
-  for (const p of layout.props) parts.push({ b: box(p.x0, p.y0, p.z0, p.x1, p.y1, p.z1), colour: p.colour, solid: true, drawn: true });
-  return town;
+/** How far a building's stone base reaches down into the ground (it shows where the ground falls away). */
+export const PLINTH_DEPTH = 3;
+
+/**
+ * One piece of the town in its own coordinates, and where it stands:
+ * a building (turned and raised onto its plot), or the square's paving and
+ * props (place null: already in the world).
+ */
+export interface TownPiece {
+  built: Built;
+  place: Place | null;
 }
 
-/** Every box in the town (collision and drawn). */
+/** The whole town as pieces: buildings, props and (not solid) paving. */
+export function townPieces(layout: TownLayout): TownPiece[] {
+  const pieces: TownPiece[] = [];
+  const square = emptyBuilt();
+  for (const p of layout.paving) {
+    // paving sits just on the ground (drawn only: the ground is what you hit)
+    square.parts.push({ b: box(p.x0, -0.05, p.z0, p.x1, p.kind === 'square' ? 0.03 : 0.02, p.z1), colour: PAVING_COLOURS[p.kind], solid: false, drawn: true });
+  }
+  for (const p of layout.props) square.parts.push({ b: box(p.x0, p.y0, p.z0, p.x1, p.y1, p.z1), colour: p.colour, solid: true, drawn: true });
+  pieces.push({ built: square, place: null });
+  for (const b of layout.buildings) {
+    const built = buildBuilding(b);
+    // a stone base under it, hidden in the ground except where the hillside falls away
+    built.parts.push({ b: box(b.x0, -PLINTH_DEPTH, b.z0, b.x1, -0.01, b.z1), colour: STONE, solid: true, drawn: true });
+    pieces.push({ built, place: b.place ?? null });
+  }
+  return pieces;
+}
+
+/** Every box in the town, placed in the world (collision and drawn). */
 export function townParts(layout: TownLayout): Part[] {
-  return buildTown(layout).parts;
+  return townPieces(layout).flatMap((piece) => piece.built.parts.map((p) => ({ ...p, b: placeBox(p.b, piece.place) })));
 }

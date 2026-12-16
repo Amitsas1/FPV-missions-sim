@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { box } from '../world/collision';
-import { buildTown } from '../world/town/buildingGen';
-import { createTownLayout } from '../world/town/layout';
+import { type Built, townPieces } from '../world/town/buildingGen';
+import { createTownLayout, footprintOf } from '../world/town/layout';
+import { placeDir, placePoint } from '../world/town/place';
 import { MeshData, worldUV } from '../world/town/meshData';
 import { AutoExposure, EXPOSURE, INDOOR_SHADE, faceShade, interiorZones, isInside } from '../world/zones';
-import { SURFACES, SURFACE_OF_COLOUR, surfaceIndex, surfaceOf } from './surfaces';
+import { LAND_TEXTURES, SURFACES, SURFACE_OF_COLOUR, surfaceIndex, surfaceOf } from './surfaces';
 
 const layout = createTownLayout();
-const town = buildTown(layout);
+const pieces = townPieces(layout);
+const town: Built = { parts: pieces.flatMap((p) => p.built.parts), walls: pieces.flatMap((p) => p.built.walls), ramps: pieces.flatMap((p) => p.built.ramps) };
 
 describe('surfaces', () => {
   it('has an entry for every colour the town draws', () => {
@@ -34,10 +36,10 @@ describe('surfaces', () => {
   it('has every texture file, in both sizes and with a bump map, and credits it', () => {
     const files = Object.keys(import.meta.glob('/public/textures/*.webp')).map((f) => f.replace('/public/textures/', ''));
     const credits = Object.values(import.meta.glob('/public/textures/CREDITS.md', { query: '?raw', import: 'default', eager: true }))[0] as string;
-    for (const s of SURFACES) {
-      if (!s.texture) continue;
-      for (const suffix of ['', '-512', '-n']) expect(files).toContain(`${s.texture}${suffix}.webp`);
-      expect(credits).toContain(`${s.texture}.webp`);
+    const names = [...SURFACES.flatMap((s) => (s.texture ? [s.texture] : [])), ...LAND_TEXTURES];
+    for (const name of names) {
+      for (const suffix of ['', '-512', '-n']) expect(files).toContain(`${name}${suffix}.webp`);
+      expect(credits).toContain(`${name}.webp`);
     }
   });
 });
@@ -91,13 +93,16 @@ describe('texture coordinates', () => {
       () => [1, 1, 1],
       (hex) => ({ surface: surfaceIndex(surfaceOf(hex).name), tile: surfaceOf(hex).tile }),
     );
-    for (const p of town.parts) if (p.drawn) data.box(p.b, p.colour);
-    for (const w of town.walls) data.wall(w);
-    for (const r of town.ramps) data.ramp(r);
+    for (const { built, place } of pieces) {
+      data.place = place;
+      for (const p of built.parts) if (p.drawn) data.box(p.b, p.colour);
+      for (const w of built.walls) data.wall(w);
+      for (const r of built.ramps) data.ramp(r);
+    }
     const g = data.grouped();
     expect(g.groups.length).toBeLessThanOrEqual(SURFACES.length);
     expect(new Set(g.groups.map((x) => x.surface)).size).toBe(g.groups.length);
-    expect(data.triangles).toBeLessThan(20000);
+    expect(data.triangles).toBeLessThan(40000);
   });
 });
 
@@ -105,11 +110,12 @@ describe('indoor zones', () => {
   const zones = interiorZones(layout);
   const centre = (name: string, y = 1.5) => {
     const b = layout.buildings.find((x) => x.name === name)!;
-    return { x: (b.x0 + b.x1) / 2, y, z: (b.z0 + b.z1) / 2 };
+    const f = footprintOf(b);
+    return { x: f.x, y: (b.place?.y ?? 0) + y, z: f.z };
   };
 
   it('counts the café, church, shops, houses, garage and tower shaft as indoors', () => {
-    for (const name of ['Café', 'Church', 'Market shop', 'Main road shop', 'Lane house', 'Harbour house', 'Parking garage', 'Bell tower']) {
+    for (const name of ['Café', 'Church', 'Market shop', 'Main road shop', 'Lane house', 'Village house', 'Parking garage', 'Bell tower']) {
       expect(isInside(zones, centre(name)), name).toBe(true);
     }
     expect(isInside(zones, centre('Bell tower', 20))).toBe(true);
@@ -118,18 +124,20 @@ describe('indoor zones', () => {
   it('counts the square, the streets, rooftops and the open garage roof as outdoors', () => {
     expect(isInside(zones, { x: 0, y: 1.5, z: 0 })).toBe(false); // square
     expect(isInside(zones, { x: 0, y: 1.5, z: 14 })).toBe(false); // the start
-    expect(isInside(zones, { x: 60, y: 2, z: 0 })).toBe(false); // main road
-    expect(isInside(zones, { x: 0, y: 2, z: -60 })).toBe(false); // market street
+    for (const road of layout.roads.slice(0, 4)) {
+      const p = road.points[20];
+      expect(isInside(zones, { x: p.x, y: p.y + 1.5, z: p.z }), road.name).toBe(false); // out along each road
+    }
     expect(isInside(zones, centre('Café', 12))).toBe(false); // above the roof
     expect(isInside(zones, centre('Parking garage', 10))).toBe(false); // on the top deck
   });
 
   it('darkens the inside of a wall but not its outside', () => {
     const cafe = layout.buildings.find((b) => b.name === 'Café')!;
-    const mid = { y: 1.5, z: (cafe.z0 + cafe.z1) / 2 };
-    // west wall: outside face at x0 facing -x, inside face at x0 + 0.3 facing +x
-    expect(faceShade(zones, [cafe.x0, mid.y, mid.z], [-1, 0, 0])).toBe(1);
-    expect(faceShade(zones, [cafe.x0 + 0.3, mid.y, mid.z], [1, 0, 0])).toBe(INDOOR_SHADE);
+    const mid = (cafe.z0 + cafe.z1) / 2;
+    // its own west wall: outside face at x0 facing -x, inside face at x0 + 0.3 facing +x
+    expect(faceShade(zones, placePoint(cafe.place, cafe.x0, 1.5, mid), placeDir(cafe.place, -1, 0, 0))).toBe(1);
+    expect(faceShade(zones, placePoint(cafe.place, cafe.x0 + 0.3, 1.5, mid), placeDir(cafe.place, 1, 0, 0))).toBe(INDOOR_SHADE);
   });
 });
 

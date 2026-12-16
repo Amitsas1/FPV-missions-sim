@@ -8,7 +8,7 @@ export type CameraView = 'fpv' | 'chase';
  *  - chase: follows from behind and above, smoothed (for debugging and for learning).
  */
 export class CameraRig {
-  readonly camera = new THREE.PerspectiveCamera(90, 1, 0.03, 800);
+  readonly camera = new THREE.PerspectiveCamera(90, 1, 0.03, 1500);
   view: CameraView = 'fpv';
   /** Camera tilt above the quad's top plane, degrees. */
   uptilt = 25;

@@ -4,13 +4,14 @@ import { RAMP_STEP } from './built';
 import { buildBuilding, OPENINGS, shellPlan, TOWER_LANDINGS, townParts } from './buildingGen';
 import { GARAGE, garageRamp } from './garage';
 import { INSIDE_DOOR, STAIR, stairZone } from './interiors';
-import { createTownLayout, type BuildingSpec } from './layout';
+import { createVillage, type BuildingSpec } from './layout';
+import { placePoint } from './place';
 
 type P = [number, number, number];
 
 describe('enterable buildings', () => {
-  const layout = createTownLayout();
-  const world = new CollisionWorld(townParts(layout).filter((p) => p.solid).map((p) => p.b));
+  const { layout, land } = createVillage();
+  const world = new CollisionWorld(townParts(layout).filter((p) => p.solid).map((p) => p.b), 0, 8, land);
   const out: Contact[] = [];
   const named = (name: string): BuildingSpec => {
     const b = layout.buildings.find((x) => x.name === name);
@@ -106,9 +107,11 @@ describe('enterable buildings', () => {
     const r2 = garageRamp(g, 2);
     const cx = (r: typeof r0): number => (r.x0 + r.x1) / 2;
     const above = 1.2;
-    const route: P[] = [
-      [66, 1.5, 0],
-      [66, 1.5, g.z0 + 2],
+    // in the garage's own coordinates: the entrance (and the road) is on its -z side
+    const gate = g.x0 + 11.5;
+    const local: P[] = [
+      [gate, 1.5, g.z0 - 1.5],
+      [gate, 1.5, g.z0 + 2],
       [cx(r0), 1.5, r0.z0 - 2],
       [cx(r0), above, r0.z0],
       [cx(r0), L + above, r0.z1], // up ramp 0, climbing south
@@ -123,10 +126,11 @@ describe('enterable buildings', () => {
       [cx(r2), 3 * L + above, r2.z1 + 2],
       [cx(r2), 3 * L + 4, r2.z1 + 2], // the roof is open to the sky
     ];
+    const W = (p: P): P => placePoint(g.place, p[0], p[1], p[2]);
     expect(g.floors).toBe(3);
-    expect(blocked(route)).toBeNull();
+    expect(blocked(local.map(W))).toBeNull();
     // the decks are solid away from the ramp holes
-    expect(blocked([[70, 1.5, 35], [70, L + 1.5, 35]])).not.toBeNull();
+    expect(blocked([W([g.x0 + 15.5, 1.5, g.z0 + 12]), W([g.x0 + 15.5, L + 1.5, g.z0 + 12])])).not.toBeNull();
   });
 
   it('garage ramps are solid close to the slope you see', () => {
@@ -139,13 +143,17 @@ describe('enterable buildings', () => {
       const rise = Math.abs(ramp.yz1 - ramp.yz0) / n;
       expect(rise).toBeLessThan(0.15);
       const x = (ramp.x0 + ramp.x1) / 2;
+      const at = (lx: number, ly: number, lz: number) => {
+        const [wx, wy, wz] = placePoint(g.place, lx, ly, lz);
+        return { x: wx, y: wy, z: wz };
+      };
       for (let i = 1; i < 40; i++) {
         const z = ramp.z0 + ((ramp.z1 - ramp.z0) * i) / 40;
         const y = ramp.yz0 + ((ramp.yz1 - ramp.yz0) * (z - ramp.z0)) / (ramp.z1 - ramp.z0);
         // a sphere just above the drawn surface touches nothing (well below the deck overhead)
-        expect(world.sphereContacts({ x, y: y + r + rise + 0.01, z }, r, out), `ramp z ${z.toFixed(2)}`).toBe(0);
+        expect(world.sphereContacts(at(x, y + r + rise + 0.01, z), r, out), `ramp z ${z.toFixed(2)}`).toBe(0);
         // one sitting in the drawn surface hits it
-        expect(world.sphereContacts({ x, y, z }, r, out)).toBeGreaterThan(0);
+        expect(world.sphereContacts(at(x, y, z), r, out)).toBeGreaterThan(0);
       }
     }
   });
@@ -156,6 +164,7 @@ describe('enterable buildings', () => {
     const cx = (t.x0 + t.x1) / 2;
     const cz = (t.z0 + t.z1) / 2;
     const [l1, l2] = TOWER_LANDINGS;
+    const W = (p: P): P => placePoint(t.place, p[0], p[1], p[2]);
     const route: P[] = [
       [cx, 1.5, t.z1 + 3],
       [cx, 1.5, cz],
@@ -165,11 +174,11 @@ describe('enterable buildings', () => {
       [cx + l2.dx, h - 3.6, cz + l2.dz],
       [cx + l2.dx, h - 3.6, t.z0 - 3],
     ];
-    expect(blocked(route)).toBeNull();
+    expect(blocked(route.map(W))).toBeNull();
     // the landings are real floors: straight up the middle hits the first one
-    expect(blocked([[cx, 1.5, cz], [cx, l1.y + 1.5, cz]])).not.toBeNull();
+    expect(blocked([W([cx, 1.5, cz]), W([cx, l1.y + 1.5, cz])])).not.toBeNull();
     // and the walls are solid
-    expect(blocked([[cx, 12, t.z1 + 3], [cx, 12, cz]])).not.toBeNull();
+    expect(blocked([W([cx, 12, t.z1 + 3]), W([cx, 12, cz])])).not.toBeNull();
   });
 
   it('keeps every room, step and piece of furniture inside its building', () => {
@@ -183,7 +192,7 @@ describe('enterable buildings', () => {
   });
 
   it('furnishes the rooms (and keeps the hall and stairwell clear)', () => {
-    for (const name of ['Café', 'Market shop', 'Main road shop', 'Lane house', 'Harbour house', 'Church']) {
+    for (const name of ['Café', 'Market shop', 'Main road shop', 'Lane house', 'Village house', 'Church']) {
       const b = named(name);
       expect(b.interior, name).toBeDefined();
       const { frame: f, plan } = shellPlan(b);

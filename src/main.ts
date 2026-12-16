@@ -35,8 +35,11 @@ async function start(): Promise<void> {
 
   const touchScreen = isTouchDevice();
   const config = cloneConfig();
+  const settings = loadSettings();
   const look = new TownLook(new THREE.Scene(), ctx.renderer, touchScreen ? 4 : 8);
-  const level = createTown(look);
+  // phones (and Low quality) draw the land with bigger triangles a little sooner
+  const lowQuality = settings.quality === 'low' || (settings.quality === 'auto' && touchScreen);
+  const level = createTown(look, { landDetail: lowQuality ? 0.8 : 1 });
   const exposure = new AutoExposure();
   const drone = new Drone(config);
   const respawn = (): void => {
@@ -65,8 +68,7 @@ async function start(): Promise<void> {
   input.touch.setVisible(touchScreen);
   input.touch.setFullscreenAvailable(canFullscreen());
 
-  // ---- settings: load, apply, and re-apply on every change ----
-  const settings = loadSettings();
+  // ---- settings: apply, and re-apply on every change ----
   const applySettings = (s: Settings): void => {
     drone.mode = s.flightMode;
     drone.controller.airMode = s.airMode;
@@ -101,7 +103,7 @@ async function start(): Promise<void> {
   loading.className = 'loading';
   loading.textContent = 'Loading town…';
   ui.appendChild(loading);
-  await look.setQuality(quality.mode);
+  await Promise.all([look.setQuality(quality.mode), level.terrain.ready(drone.state.p)]);
   loading.remove();
   panel.setPhoneTip(phoneTip(touchScreen));
 
@@ -191,7 +193,8 @@ async function start(): Promise<void> {
     const indoors = isInside(level.zones, drawPos);
     ctx.renderer.toneMappingExposure = exposure.update(indoors, dt);
 
-    ctx.renderer.render(level.scene, rig.camera);
+    level.update(rig.camera.position);
+    look.render(rig.camera);
     osd.update(drone, sticks, rig.view, armHint(input), crashHint(input));
     // touch sticks step aside while a gamepad or radio is flying (buttons stay)
     input.touch.setSticksVisible(touchScreen && input.source !== 'gamepad' && input.source !== 'radio');

@@ -13,7 +13,10 @@ All textures are from [ambientCG](https://ambientcg.com) and are free to use und
 | asphalt.webp | the Main road | [Asphalt031](https://ambientcg.com/view?id=Asphalt031) |
 | concrete.webp | parking garage, flat roofs | [Concrete034](https://ambientcg.com/view?id=Concrete034) |
 | wood.webp | floors, furniture, landings | [WoodFloor051](https://ambientcg.com/view?id=WoodFloor051) |
-| ground.webp | the land around the town | [Ground109](https://ambientcg.com/view?id=Ground109) |
+| ground.webp | bare earth by the roads and houses | [Ground109](https://ambientcg.com/view?id=Ground109) |
+| grass.webp | the grass on the terraces | [Grass004](https://ambientcg.com/view?id=Grass004) |
+| drystone.webp | the dry-stone terrace walls | [Bricks089](https://ambientcg.com/view?id=Bricks089) |
+| rock.webp | the mountain and the far hills | [Rock051](https://ambientcg.com/view?id=Rock051) |
 
 Each set was turned into a greyscale detail map (`name.webp`, 1024 px, and
 `name-512.webp` for phones) plus a bump map (`name-n.webp`) by

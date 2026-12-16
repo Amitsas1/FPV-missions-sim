@@ -35,4 +35,7 @@ bake asphalt Asphalt031
 bake concrete Concrete034
 bake wood WoodFloor051
 bake ground Ground109
+bake grass Grass004
+bake drystone Bricks089
+bake rock Rock051
 rm -rf "$TMP"
