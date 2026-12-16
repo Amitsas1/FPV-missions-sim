@@ -36,7 +36,12 @@ For an app icon: Chrome menu → *Add to Home screen* (Safari: Share → *Add to
 The screen stays on while armed. Graphics are set to Low on phones; the resolution drops a little
 when the frame rate falls and comes back when it recovers.
 
-Settings (rates presets, stick mode, gamepad throttle style, camera uptilt and FOV, graphics, touch sticks)
+**Rates** (Esc → Rates): Betaflight "Actual" rates per axis — *Centre* (sensitivity near the middle),
+*Max rate* (spin speed at full stick) and *Expo* — plus the Angle-mode max tilt. The radio has its own set;
+keyboard, gamepad and touch share another. The graph shows the curves, and dots on it follow your sticks live.
+"Start from" loads the Soft or Betaflight default set. Changes apply straight away.
+
+All settings (rates, stick mode, gamepad throttle style, camera uptilt and FOV, graphics, touch sticks)
 are saved in the browser.
 
 ## Code map

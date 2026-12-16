@@ -1,4 +1,5 @@
-import { type Settings, DEFAULT_SETTINGS, sanitize } from '../core/settings';
+import { type Settings, defaultSettings, sanitize } from '../core/settings';
+import { RatesEditor } from './ratesEditor';
 
 type Field =
   | { key: keyof Settings; label: string; kind: 'choice'; options: [string, string][] }
@@ -10,7 +11,6 @@ const FIELDS: { title: string; fields: Field[] }[] = [
     title: 'Flying',
     fields: [
       { key: 'flightMode', label: 'Flight mode', kind: 'choice', options: [['angle', 'Angle (self-levelling)'], ['acro', 'Acro']] },
-      { key: 'ratePreset', label: 'Keyboard/pad rates', kind: 'choice', options: [['soft', 'Soft'], ['radio', 'Betaflight default (fast)']] },
       { key: 'airMode', label: 'Air mode', kind: 'toggle' },
     ],
   },
@@ -23,9 +23,7 @@ const FIELDS: { title: string; fields: Field[] }[] = [
   },
   {
     title: 'Radio',
-    fields: [
-      { key: 'radioRatePreset', label: 'Radio rates', kind: 'choice', options: [['radio', 'Betaflight default'], ['soft', 'Soft']] },
-    ],
+    fields: [],
   },
   {
     title: 'Camera',
@@ -54,6 +52,8 @@ export class SettingsPanel {
   private readonly root: HTMLDivElement;
   private readonly status: HTMLParagraphElement;
   private readonly phoneTip: HTMLParagraphElement;
+  /** Rate curves; main.ts feeds it the live sticks while the panel is open. */
+  readonly rates: RatesEditor;
   private readonly inputs = new Map<keyof Settings, HTMLInputElement | HTMLSelectElement>();
 
   constructor(
@@ -62,6 +62,7 @@ export class SettingsPanel {
     private readonly onChange: (s: Settings) => void,
     onCalibrate: () => void,
   ) {
+    this.rates = new RatesEditor(settings, () => this.onChange(this.settings));
     this.phoneTip = document.createElement('p');
     this.phoneTip.className = 'panel-note';
     this.root = document.createElement('div');
@@ -96,12 +97,13 @@ export class SettingsPanel {
       }
       if (group.title === 'Phone and touch') fs.appendChild(this.phoneTip);
       panel.appendChild(fs);
+      if (group.title === 'Flying') panel.appendChild(this.rates.root);
     }
 
     const buttons = document.createElement('div');
     buttons.className = 'panel-buttons';
     const reset = button('Reset to defaults', () => {
-      Object.assign(this.settings, DEFAULT_SETTINGS);
+      Object.assign(this.settings, defaultSettings());
       this.refresh();
       this.onChange(this.settings);
     });
@@ -123,6 +125,7 @@ export class SettingsPanel {
 
   open(): void {
     this.refresh();
+    this.rates.showActive();
     this.root.hidden = false;
     (this.root.querySelector('button.primary') as HTMLButtonElement | null)?.focus();
   }
@@ -155,6 +158,7 @@ export class SettingsPanel {
       else input.value = String(v);
       this.updateRangeLabel(key);
     }
+    this.rates.refresh();
   }
 
   private row(f: Field): HTMLElement {

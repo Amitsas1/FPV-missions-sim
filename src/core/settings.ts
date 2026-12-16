@@ -1,4 +1,4 @@
-import type { RatePresetName } from '../flight/config';
+import { type FlightProfile, type RateCurve, RATE_PRESETS } from '../flight/config';
 import type { FlightMode } from '../flight/controller';
 
 /** Everything the player can change, saved in this browser (localStorage). */
@@ -11,10 +11,10 @@ export interface Settings {
    *  'hold'  = push up/down to change it; let go and it stays
    */
   throttleStyle: 'stick' | 'hold';
-  /** Rates for keyboard and gamepad. */
-  ratePreset: RatePresetName;
-  /** Rates for a calibrated radio. */
-  radioRatePreset: RatePresetName;
+  /** Rates (and Angle mode tilt) for keyboard, gamepad and touch. */
+  padRates: FlightProfile;
+  /** Rates (and Angle mode tilt) for a calibrated radio. */
+  radioRates: FlightProfile;
   flightMode: FlightMode;
   airMode: boolean;
   /** FPV camera tilt, degrees (0–60). */
@@ -31,11 +31,12 @@ export interface Settings {
   stickInsetY: number;
 }
 
-export const DEFAULT_SETTINGS: Settings = {
+/** Read-only: use defaultSettings() for a copy you can change. */
+export const DEFAULT_SETTINGS: Readonly<Settings> = {
   stickMode: 2,
   throttleStyle: 'stick',
-  ratePreset: 'soft',
-  radioRatePreset: 'radio',
+  padRates: RATE_PRESETS.soft,
+  radioRates: RATE_PRESETS.radio,
   flightMode: 'angle',
   airMode: true,
   uptilt: 25,
@@ -48,18 +49,31 @@ export const DEFAULT_SETTINGS: Settings = {
   stickInsetY: 30,
 };
 
+/** A fresh copy of the defaults (the rate objects are not shared). */
+export function defaultSettings(): Settings {
+  return sanitize({ ...DEFAULT_SETTINGS });
+}
+
+/** Limits for the rate sliders (Betaflight "Actual" rates). */
+export const RATE_LIMITS = {
+  center: { min: 10, max: 1000, step: 5 },
+  max: { min: 50, max: 1800, step: 10 },
+  expo: { min: 0, max: 1, step: 0.01 },
+  angleMaxTilt: { min: 10, max: 80, step: 1 },
+} as const;
+
 const KEY = 'fpvmissions.settings.v1';
 
 export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return sanitize({ ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) });
+    if (raw) return sanitize({ ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) } as Settings);
   } catch {
     // private browsing or corrupt data: fall back to defaults
   }
   // first visit: the keyboard help box is no use on a phone
   const touch = navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches;
-  return { ...DEFAULT_SETTINGS, showHelp: !touch };
+  return { ...defaultSettings(), showHelp: !touch };
 }
 
 export function saveSettings(s: Settings): void {
@@ -71,14 +85,47 @@ export function saveSettings(s: Settings): void {
 }
 
 /** Keep hand-edited or old saved values inside sensible limits. */
+function num(v: unknown, lo: number, hi: number, d: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
+}
+
+function sanitizeCurve(v: unknown, d: RateCurve): RateCurve {
+  const c = (v ?? {}) as Partial<RateCurve>;
+  const L = RATE_LIMITS;
+  const center = num(c.center, L.center.min, L.center.max, d.center);
+  return {
+    center,
+    // full stick is never slower than the centre speed
+    max: Math.max(center, num(c.max, L.max.min, L.max.max, d.max)),
+    expo: num(c.expo, L.expo.min, L.expo.max, d.expo),
+  };
+}
+
+/** Always returns new objects, so editing the result never changes the presets. */
+export function sanitizeProfile(v: unknown, d: FlightProfile): FlightProfile {
+  const p = (v ?? {}) as Partial<FlightProfile>;
+  const r = (p.rates ?? {}) as Partial<FlightProfile['rates']>;
+  return {
+    rates: {
+      roll: sanitizeCurve(r.roll, d.rates.roll),
+      pitch: sanitizeCurve(r.pitch, d.rates.pitch),
+      yaw: sanitizeCurve(r.yaw, d.rates.yaw),
+    },
+    angleMaxTilt: num(p.angleMaxTilt, RATE_LIMITS.angleMaxTilt.min, RATE_LIMITS.angleMaxTilt.max, d.angleMaxTilt),
+    angleMaxRate: num(p.angleMaxRate, 100, 1000, d.angleMaxRate),
+  };
+}
+
 export function sanitize(s: Settings): Settings {
-  const num = (v: unknown, lo: number, hi: number, d: number): number =>
-    typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
+  // settings saved before step 6 held a preset name instead of the rates themselves
+  const old = s as Settings & { ratePreset?: string; radioRatePreset?: string };
+  const padStart = old.ratePreset === 'radio' ? RATE_PRESETS.radio : RATE_PRESETS.soft;
+  const radioStart = old.radioRatePreset === 'soft' ? RATE_PRESETS.soft : RATE_PRESETS.radio;
   return {
     stickMode: s.stickMode === 1 ? 1 : 2,
     throttleStyle: s.throttleStyle === 'hold' ? 'hold' : 'stick',
-    ratePreset: s.ratePreset === 'radio' ? 'radio' : 'soft',
-    radioRatePreset: s.radioRatePreset === 'soft' ? 'soft' : 'radio',
+    padRates: sanitizeProfile(old.ratePreset ? padStart : s.padRates, padStart),
+    radioRates: sanitizeProfile(old.radioRatePreset ? radioStart : s.radioRates, radioStart),
     flightMode: s.flightMode === 'acro' ? 'acro' : 'angle',
     airMode: s.airMode !== false,
     uptilt: num(s.uptilt, 0, 60, DEFAULT_SETTINGS.uptilt),
