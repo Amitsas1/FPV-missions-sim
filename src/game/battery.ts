@@ -1,0 +1,174 @@
+/**
+ * A 6S LiPo flight pack, as the flight controller's voltage and current
+ * sensors see it.
+ *
+ * Current comes from how fast the motors spin (which follows the pilot's
+ * throttle and sticks through the flight controller): a prop's power grows
+ * with about the cube of its speed, so hover takes ~12 A and a full-throttle
+ * punch ~120 A. Spinning a motor up costs a burst of extra current on top.
+ *
+ * Voltage is the pack's resting voltage for its charge left, minus the sag:
+ * an instant drop over the internal resistance (I × R) plus a slower one
+ * (polarisation) that builds over a second or two of hard flying and
+ * recovers the same way after you let off. The resistance grows as the
+ * pack empties, so a tired pack sags harder.
+ */
+export interface BatteryConfig {
+  /** Cells in series (6S). */
+  cells: number;
+  /** Capacity, mAh. */
+  capacity: number;
+  /** Total current of all four motors at full speed, amps. */
+  maxCurrent: number;
+  /** Current ∝ motor speed ^ this (prop power ~ speed³, a bit less in practice). */
+  currentExponent: number;
+  /** Extra amps per (motor speed per second) while a motor spins up. */
+  spinUpCurrent: number;
+  /** Flight controller, VTX and camera, amps. */
+  baseCurrent: number;
+  /** Instant internal resistance of the whole pack (cells + wires + connector), ohms. */
+  resistance: number;
+  /** Slow (polarisation) resistance, ohms, and its time constant, seconds. */
+  slowResistance: number;
+  slowTau: number;
+  /** Warning thresholds, volts per cell (under load). */
+  lowCell: number;
+  criticalCell: number;
+}
+
+export const DEFAULT_BATTERY: BatteryConfig = {
+  cells: 6,
+  capacity: 1300,
+  maxCurrent: 120,
+  currentExponent: 2.4,
+  spinUpCurrent: 0.5,
+  baseCurrent: 0.6,
+  resistance: 0.024,
+  slowResistance: 0.008,
+  slowTau: 1.5,
+  lowCell: 3.5,
+  criticalCell: 3.3,
+};
+
+/** LiPo resting voltage per cell by charge left (0 empty … 1 full). */
+const OCV: readonly [number, number][] = [
+  [0, 3.27],
+  [0.05, 3.5],
+  [0.1, 3.6],
+  [0.2, 3.7],
+  [0.3, 3.75],
+  [0.4, 3.79],
+  [0.5, 3.83],
+  [0.6, 3.87],
+  [0.7, 3.92],
+  [0.8, 3.98],
+  [0.9, 4.07],
+  [1, 4.2],
+];
+
+export function restingCellVoltage(charge: number): number {
+  const c = Math.min(1, Math.max(0, charge));
+  for (let i = 1; i < OCV.length; i++) {
+    const [c1, v1] = OCV[i];
+    if (c <= c1) {
+      const [c0, v0] = OCV[i - 1];
+      return v0 + ((c - c0) / (c1 - c0)) * (v1 - v0);
+    }
+  }
+  return OCV[OCV.length - 1][1];
+}
+
+export class Battery {
+  /** Pack voltage under load, volts. */
+  voltage = 0;
+  /** Current drawn, amps (smoothed like a real current sensor). */
+  current = 0;
+  /** Charge used, mAh. */
+  used = 0;
+  /** Seconds since the pack was plugged in, and seconds armed on it (the OSD's ON and FLY timers). */
+  onTime = 0;
+  flyTime = 0;
+
+  private slowSag = 0;
+  private readonly lastMotor = [0, 0, 0, 0];
+
+  constructor(readonly cfg: BatteryConfig = DEFAULT_BATTERY) {
+    this.plugIn();
+  }
+
+  /** A fresh, fully charged pack. */
+  plugIn(): void {
+    this.used = 0;
+    this.current = 0;
+    this.slowSag = 0;
+    this.onTime = 0;
+    this.flyTime = 0;
+    this.lastMotor.fill(0);
+    this.voltage = this.restingVoltage;
+  }
+
+  /** Charge left, 0..1. */
+  get charge(): number {
+    return Math.max(0, 1 - this.used / this.cfg.capacity);
+  }
+
+  get restingVoltage(): number {
+    return restingCellVoltage(this.charge) * this.cfg.cells;
+  }
+
+  /** Average voltage per cell under load (what the OSD shows). */
+  get cellVoltage(): number {
+    return this.voltage / this.cfg.cells;
+  }
+
+  /** Pack resistance now: about 1.6× higher when nearly empty. */
+  private resistanceScale(): number {
+    const e = 1 - this.charge;
+    return 1 + 0.6 * e * e * e;
+  }
+
+  /** Amps the motors draw at these speeds (0..1), given last step's speeds. */
+  motorCurrent(motor: readonly number[], dt: number): number {
+    const c = this.cfg;
+    let amps = 0;
+    for (let i = 0; i < 4; i++) {
+      const m = Math.max(0, motor[i]);
+      amps += (c.maxCurrent / 4) * Math.pow(m, c.currentExponent);
+      const spinUp = (m - this.lastMotor[i]) / dt;
+      if (spinUp > 0) amps += c.spinUpCurrent * spinUp * m;
+      this.lastMotor[i] = m;
+    }
+    return amps;
+  }
+
+  /**
+   * @param motor current motor speeds (0..1), from the flight model
+   * @param armed motors only draw while armed
+   */
+  step(dt: number, motor: readonly number[], armed: boolean): void {
+    const c = this.cfg;
+    const motorAmps = armed ? this.motorCurrent(motor, dt) : (this.lastMotor.fill(0), 0);
+    const amps = c.baseCurrent + motorAmps;
+    // the current sensor reading settles in ~30 ms
+    this.current += (amps - this.current) * (1 - Math.exp(-dt / 0.03));
+    this.used += (amps * dt) / 3.6;
+
+    const r = this.resistanceScale();
+    // polarisation: settles towards I × R_slow, slowly
+    this.slowSag += (amps * c.slowResistance * r - this.slowSag) * (1 - Math.exp(-dt / c.slowTau));
+    const target = this.restingVoltage - amps * c.resistance * r - this.slowSag;
+    // the ADC is filtered too, so the reading follows over a few tens of ms
+    this.voltage += (target - this.voltage) * (1 - Math.exp(-dt / 0.05));
+
+    this.onTime += dt;
+    if (armed) this.flyTime += dt;
+  }
+
+  /** 'ok', or which warning the OSD should flash. */
+  get warning(): 'ok' | 'low' | 'critical' {
+    const v = this.cellVoltage;
+    if (v < this.cfg.criticalCell) return 'critical';
+    if (v < this.cfg.lowCell) return 'low';
+    return 'ok';
+  }
+}

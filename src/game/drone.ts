@@ -3,6 +3,7 @@ import { FlightController, type FlightMode, type Sticks } from '../flight/contro
 import { type Vec3, copyQuat, copyVec, quat, quatFromYaw, rotateVec, vec3 } from '../flight/math';
 import { type QuadState, createQuadState, stepQuad } from '../flight/quad';
 import type { CollisionWorld, Contact } from '../world/collision';
+import { Battery } from './battery';
 
 export type ArmBlock = 'none' | 'throttle' | 'switch';
 
@@ -35,6 +36,10 @@ export class Drone {
   upsideDown = false;
   /** Set when the pilot disarms after a crash: put the quad back where it crashed. */
   wantsContinue = false;
+  /** The flight pack: voltage, current and mAh, driven by the motors. */
+  readonly battery = new Battery();
+  /** What the accelerometer feels, in g (1 sitting still), smoothed. */
+  gForce = 1;
 
   /** Recent places it flew through with room around it, to continue from after a crash. */
   private readonly trail: SafePoint[] = [];
@@ -47,6 +52,7 @@ export class Drone {
   private needsSwitchCycle = false;
   private readonly contacts: Contact[] = [];
   private readonly up = vec3();
+  private readonly lastV = vec3();
 
   constructor(private readonly cfg: FlightConfig) {
     this.controller = new FlightController(cfg);
@@ -154,6 +160,7 @@ export class Drone {
     const s = this.state;
     copyVec(this.prevP, s.p);
     copyQuat(this.prevQ, s.q);
+    copyVec(this.lastV, s.v);
 
     this.updateArming(armSwitch, sticks.throttle);
     const cmd = this.controller.update(s, sticks, this.armed, dt);
@@ -163,6 +170,19 @@ export class Drone {
 
     this.collide(dt, world);
     this.updateTrail(dt, world);
+    this.battery.step(dt, s.motor, this.armed);
+    this.updateGForce(dt);
+  }
+
+  /** Accelerometer: acceleration plus gravity (so 1 g at rest), filtered like the FC's ~20 Hz. */
+  private updateGForce(dt: number): void {
+    const s = this.state;
+    const g = this.cfg.gravity;
+    const ax = (s.v.x - this.lastV.x) / dt;
+    const ay = (s.v.y - this.lastV.y) / dt + g;
+    const az = (s.v.z - this.lastV.z) / dt;
+    const now = Math.hypot(ax, ay, az) / g;
+    this.gForce += (now - this.gForce) * (1 - Math.exp(-dt / 0.05));
   }
 
   private collide(dt: number, world: CollisionWorld): void {

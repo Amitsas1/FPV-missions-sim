@@ -14,6 +14,7 @@ import { TownLook } from './render/townLook';
 import { createRenderer, isTouchDevice } from './render/renderer';
 import { CalibrationWizard } from './ui/calibrationWizard';
 import { Osd } from './ui/osd';
+import { PropView } from './ui/propView';
 import { SettingsPanel } from './ui/settingsPanel';
 import { createTown } from './world/town/townScene';
 import { AutoExposure, isInside } from './world/zones';
@@ -44,6 +45,7 @@ async function start(): Promise<void> {
   const drone = new Drone(config);
   const respawn = (): void => {
     drone.reset(level.spawn, level.spawn.yaw);
+    drone.battery.plugIn(); // back to the start: a fresh pack
     exposure.snap(isInside(level.zones, drone.state.p));
   };
   /** Back to just before where it crashed (or where it is now, if it didn't). */
@@ -61,6 +63,7 @@ async function start(): Promise<void> {
   mesh.group.traverse((o) => (o.castShadow = true));
   const rig = new CameraRig();
   const input = new InputManager(ui, () => void toggleFullscreen());
+  const props = new PropView(ui); // under the OSD
   const osd = new Osd(ui);
   const physics = new FixedStep(config.physicsHz);
   const quality = new Quality(ctx.maxPixelRatio, ctx.setPixelRatio);
@@ -195,6 +198,7 @@ async function start(): Promise<void> {
 
     level.update(rig.camera.position);
     look.render(rig.camera);
+    props.draw(rig.view === 'fpv', s.motor, drone.armed, rig.uptilt, rig.hFov, dt);
     osd.update(drone, sticks, rig.view, armHint(input), crashHint(input));
     // touch sticks step aside while a gamepad or radio is flying (buttons stay)
     input.touch.setSticksVisible(touchScreen && input.source !== 'gamepad' && input.source !== 'radio');

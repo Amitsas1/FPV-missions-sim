@@ -51,6 +51,14 @@ about 17 km/h, Hard above about 13 km/h), or lies upside down for a moment. To c
 before the crash: press R, B on the gamepad, tap RESET on the phone, or flip the radio's arm switch off
 and on. To go back to the start: Shift+R, hold B, or hold RESET.
 
+**The OSD** is laid out like Betaflight's: flight mode (AIR / ACRO / ANGL), height and g-force top left,
+the craft name top centre, the battery top right, the FLY and ON timers bottom left, and side bars with an
+artificial horizon around the crosshair. The battery is a 1300 mAh 6S LiPo: the current comes from how fast
+the motors spin (about 12 A in a hover, over 100 A on a full-throttle punch), and the voltage per cell sags
+under load and recovers when you let off, more as the pack empties. It warns LOW BATTERY below 3.5 V a cell
+and LAND NOW below 3.3 V. Going back to the start puts in a fresh pack; continuing after a crash keeps
+the one you have. In FPV view the two front props show at the edges of the picture, as a blur while they spin.
+
 ## Fly it
 
 | Key | Action |

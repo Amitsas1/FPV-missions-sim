@@ -1,26 +1,93 @@
 import type { Drone } from '../game/drone';
 import type { StickInput } from '../input/types';
 
+/** Shown top centre, like the craft name set in Betaflight. */
+export const CRAFT_NAME = 'FPV MISSIONS';
+
+const SVG = 'http://www.w3.org/2000/svg';
+/** Artificial horizon: screen units (of the 320 × 260 centre box) per degree of pitch. */
+const PITCH_SCALE = 2.4;
+const HORIZON_LIMIT = 105;
+
 /**
- * On-screen display, styled like a Betaflight OSD: arm state, flight mode,
- * throttle, speed, height, flight timer. Plain HTML over the 3D view.
+ * On-screen display laid out like a Betaflight OSD on analog/HD goggles:
+ *
+ *   top left     flight mode, altitude, g-force
+ *   top centre   craft name
+ *   top right    battery: cell voltage (sags under load), current, mAh used
+ *   centre       crosshair, side bars and the artificial horizon
+ *   bottom left  FLY and ON timers
+ *
+ * Plain HTML/SVG over the 3D view.
  */
 export class Osd {
   private readonly root: HTMLDivElement;
   private readonly status: HTMLDivElement;
-  private readonly left: HTMLDivElement;
-  private readonly right: HTMLDivElement;
+  private readonly warn: HTMLDivElement;
+  private readonly mode: HTMLSpanElement;
+  private readonly alt: HTMLSpanElement;
+  private readonly g: HTMLSpanElement;
+  private readonly battFill: HTMLDivElement;
+  private readonly cellV: HTMLSpanElement;
+  private readonly amps: HTMLSpanElement;
+  private readonly mah: HTMLSpanElement;
+  private readonly fly: HTMLSpanElement;
+  private readonly on: HTMLSpanElement;
+  private readonly horizon: SVGGElement;
   private readonly help: HTMLDivElement;
   private readonly padLine: HTMLDivElement;
-  private lastText = '';
+  private readonly last = new Map<Element, string>();
   private lastPad = '';
 
   constructor(parent: HTMLElement) {
     this.root = el('div', 'osd', parent);
+
+    // top left
+    const tl = el('div', 'osd-tl', this.root);
+    this.mode = span('osd-big', el('div', '', tl));
+    const altRow = el('div', '', tl);
+    span('osd-label', altRow).textContent = 'ALT ';
+    this.alt = span('', altRow);
+    this.g = span('', el('div', '', tl));
+
+    // top centre
+    el('div', 'osd-name', this.root).textContent = CRAFT_NAME;
+
+    // top right
+    const tr = el('div', 'osd-tr', this.root);
+    const battRow = el('div', 'osd-batt-row', tr);
+    const batt = el('div', 'osd-batt', battRow);
+    this.battFill = el('div', 'osd-batt-fill', batt);
+    this.cellV = span('osd-big', battRow);
+    this.amps = span('', el('div', '', tr));
+    this.mah = span('', el('div', '', tr));
+
+    // bottom left
+    const bl = el('div', 'osd-bl', this.root);
+    stacked(bl, 'fly', 'mn');
+    this.fly = span('osd-big', bl);
+    stacked(bl, 'on', 'mn');
+    this.on = span('osd-big', bl);
+
+    // centre: side bars, artificial horizon, crosshair
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('class', 'osd-center');
+    svg.setAttribute('viewBox', '-160 -130 320 260');
+    svg.innerHTML =
+      '<defs><clipPath id="osd-ah-clip"><rect x="-130" y="-125" width="260" height="250"/></clipPath></defs>' +
+      sideBar(-140, 1) +
+      sideBar(140, -1) +
+      '<g clip-path="url(#osd-ah-clip)"><g class="osd-ah">' +
+      Array.from({ length: 9 }, (_, i) => `<line x1="${-84 + i * 21}" y1="0" x2="${-76 + i * 21}" y2="0"/>`).join('') +
+      '</g></g>' +
+      '<g class="osd-cross"><circle r="6"/><line x1="-18" y1="0" x2="-10" y2="0"/><line x1="10" y1="0" x2="18" y2="0"/>' +
+      '<line x1="0" y1="-14" x2="0" y2="-9"/></g>';
+    this.root.appendChild(svg);
+    this.horizon = svg.querySelector('.osd-ah') as SVGGElement;
+
     this.status = el('div', 'osd-status', this.root);
-    this.left = el('div', 'osd-left', this.root);
-    this.right = el('div', 'osd-right', this.root);
-    el('div', 'osd-cross', this.root);
+    this.warn = el('div', 'osd-warn', this.root);
+
     this.help = el('div', 'osd-help', this.root);
     this.padLine = el('div', '', this.help);
     const text = el('div', '', this.help);
@@ -56,8 +123,10 @@ export class Osd {
    * @param armHint how to arm with the device in use, e.g. "Enter to arm"
    * @param crashHint how to carry on after a crash, e.g. "R continue · Shift+R start"
    */
-  update(d: Drone, input: StickInput, view: string, armHint = 'Enter to arm', crashHint = 'R continue · Shift+R start'): void {
+  update(d: Drone, _input: StickInput, _view: string, armHint = 'Enter to arm', crashHint = 'R continue · Shift+R start'): void {
     const s = d.state;
+    const b = d.battery;
+
     let status = '';
     let cls = '';
     if (d.crashed) {
@@ -77,25 +146,94 @@ export class Osd {
     } else {
       status = `DISARMED · ${armHint}`;
     }
-    const speed = Math.hypot(s.v.x, s.v.y, s.v.z) * 3.6;
-    const t = d.flightTime;
-    const timer = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-    const left = `${d.mode === 'acro' ? 'ACRO' : 'ANGLE'}${d.controller.airMode ? ' AIR' : ''}\nTHR ${Math.round(input.throttle * 100)}%\n${view.toUpperCase()}`;
-    const right = `${Math.round(speed)} KM/H\nALT ${s.p.y.toFixed(1)} M\n${timer}`;
+    if (this.set(this.status, status + '|' + cls)) {
+      this.status.textContent = status;
+      this.status.className = `osd-status ${cls}`;
+      this.status.hidden = status === '';
+    }
 
-    const text = status + cls + left + right;
-    if (text === this.lastText) return;
-    this.lastText = text;
-    this.status.textContent = status;
-    this.status.className = `osd-status ${cls}`;
-    this.status.hidden = status === '';
-    this.left.textContent = left;
-    this.right.textContent = right;
+    const w = b.warning;
+    const warn = w === 'critical' ? 'LAND NOW' : w === 'low' ? 'LOW BATTERY' : '';
+    if (this.set(this.warn, warn)) {
+      this.warn.textContent = warn;
+      this.warn.className = `osd-warn ${w}`;
+      this.warn.hidden = warn === '';
+    }
+
+    // Betaflight: AIR in acro with air mode, ACRO without, ANGL in angle mode
+    this.text(this.mode, d.mode === 'angle' ? 'ANGL' : d.controller.airMode ? 'AIR' : 'ACRO');
+    this.text(this.alt, `${s.p.y.toFixed(1)}M`);
+    this.text(this.g, `${d.gForce.toFixed(1)}G`);
+
+    this.text(this.cellV, `${b.cellVoltage.toFixed(2)}V`);
+    this.text(this.amps, `${b.current.toFixed(1)}A`);
+    this.text(this.mah, `${Math.round(b.used)}MAH`);
+    const fill = `${Math.round(b.charge * 100)}%`;
+    if (this.set(this.battFill, fill)) this.battFill.style.height = fill;
+    this.root.classList.toggle('batt-low', w !== 'ok');
+
+    this.text(this.fly, clock(b.flyTime));
+    this.text(this.on, clock(b.onTime));
+
+    // artificial horizon from the quad's attitude (not the camera's uptilt), like the FC draws it
+    const q = s.q;
+    // body -z (nose) and +x (right) in world space: only their y parts are needed
+    const noseY = 2 * (q.y * q.z - q.w * q.x) * -1;
+    const rightY = 2 * (q.x * q.y + q.w * q.z);
+    const upY = 1 - 2 * (q.x * q.x + q.z * q.z);
+    const pitch = (Math.asin(Math.max(-1, Math.min(1, noseY))) * 180) / Math.PI; // + nose up
+    const roll = (Math.atan2(-rightY, upY) * 180) / Math.PI; // + right side down
+    const off = Math.max(-HORIZON_LIMIT, Math.min(HORIZON_LIMIT, pitch * PITCH_SCALE));
+    const tf = `rotate(${(-roll).toFixed(1)}) translate(0 ${off.toFixed(1)})`;
+    if (this.set(this.horizon, tf)) this.horizon.setAttribute('transform', tf);
   }
+
+  /** Remember the last value written to an element; true if it changed. */
+  private set(e: Element, value: string): boolean {
+    if (this.last.get(e) === value) return false;
+    this.last.set(e, value);
+    return true;
+  }
+
+  private text(e: HTMLElement, value: string): void {
+    if (this.set(e, value)) e.textContent = value;
+  }
+}
+
+/** mm:ss, like the OSD timers. */
+function clock(t: number): string {
+  const m = Math.floor(t / 60);
+  const s = Math.floor(t % 60);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+/** One of the two vertical tick ladders either side of the crosshair, with its arrow pointing in. */
+function sideBar(x: number, dir: 1 | -1): string {
+  let out = '<g class="osd-bar">';
+  for (let y = -112; y <= 112; y += 28) {
+    if (y === 0) continue;
+    out += `<line x1="${x - 7}" y1="${y}" x2="${x + 7}" y2="${y}"/><circle cx="${x}" cy="${y + 14}" r="1"/>`;
+  }
+  out += `<line x1="${x - 7}" y1="0" x2="${x + 7}" y2="0"/>`;
+  const ax = x + dir * 14;
+  out += `<polyline points="${ax},-9 ${ax + dir * 9},0 ${ax},9"/>`;
+  return out + '</g>';
+}
+
+function stacked(parent: HTMLElement, top: string, bottom: string): void {
+  const e = span('osd-stack', parent);
+  e.textContent = `${top}\n${bottom}`;
 }
 
 function el(tag: string, cls: string, parent: HTMLElement): HTMLDivElement {
   const e = document.createElement(tag) as HTMLDivElement;
+  e.className = cls;
+  parent.appendChild(e);
+  return e;
+}
+
+function span(cls: string, parent: HTMLElement): HTMLSpanElement {
+  const e = document.createElement('span');
   e.className = cls;
   parent.appendChild(e);
   return e;
