@@ -9,7 +9,7 @@ import { LAND_TEXTURES, SURFACES, SURFACE_OF_COLOUR, surfaceIndex, surfaceOf } f
 
 const layout = createTownLayout();
 const pieces = townPieces(layout);
-const town: Built = { parts: pieces.flatMap((p) => p.built.parts), walls: pieces.flatMap((p) => p.built.walls), ramps: pieces.flatMap((p) => p.built.ramps) };
+const town: Built = { parts: pieces.flatMap((p) => p.built.parts), walls: pieces.flatMap((p) => p.built.walls), ramps: pieces.flatMap((p) => p.built.ramps), polys: pieces.flatMap((p) => p.built.polys) };
 
 describe('surfaces', () => {
   it('has an entry for every colour the town draws', () => {
@@ -20,6 +20,7 @@ describe('surfaces', () => {
       if (w.colour2 !== undefined) used.add(w.colour2);
     }
     for (const r of town.ramps) used.add(r.colour);
+    for (const q of town.polys) used.add(q.colour);
     const missing = [...used].filter((c) => !SURFACE_OF_COLOUR.has(c)).map((c) => c.toString(16));
     expect(missing).toEqual([]);
   });
@@ -93,16 +94,21 @@ describe('texture coordinates', () => {
       () => [1, 1, 1],
       (hex) => ({ surface: surfaceIndex(surfaceOf(hex).name), tile: surfaceOf(hex).tile }),
     );
+    const details = new MeshData(() => [1, 1, 1]);
     for (const { built, place } of pieces) {
-      data.place = place;
-      for (const p of built.parts) if (p.drawn) data.box(p.b, p.colour);
+      data.place = details.place = place;
+      for (const p of built.parts) if (p.drawn) (p.detail ? details : data).box(p.b, p.colour);
       for (const w of built.walls) data.wall(w);
       for (const r of built.ramps) data.ramp(r);
+      for (const q of built.polys) (q.detail ? details : data).polygon(q.points, q.outward, q.colour);
     }
     const g = data.grouped();
     expect(g.groups.length).toBeLessThanOrEqual(SURFACES.length);
     expect(new Set(g.groups.map((x) => x.surface)).size).toBe(g.groups.length);
-    expect(data.triangles).toBeLessThan(40000);
+    // walls and roofs (drawn twice: also into the sun's shadow map), and the small details (drawn once)
+    expect(data.triangles).toBeLessThan(60000);
+    expect(details.triangles).toBeLessThan(95000);
+    (globalThis as { townTriangles?: number[] }).townTriangles = [data.triangles, details.triangles];
   });
 });
 

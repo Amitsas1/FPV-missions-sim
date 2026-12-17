@@ -138,6 +138,8 @@ function sphereVsAlignedBox(p: Vec3, r: number, b: AABB, out: Contact): boolean 
  */
 export class CollisionWorld {
   private readonly cells = new Map<number, AABB[]>();
+  /** Trees' leaves: soft places that slow you down (none in a level without trees). */
+  foliage: Foliage | null = null;
 
   constructor(
     readonly boxes: AABB[],
@@ -180,6 +182,11 @@ export class CollisionWorld {
       if (lift >= 0) return q.y + lift;
     }
     return groundY + r;
+  }
+
+  /** How thick the leaves are at p: 0 outside every tree, up to 1 at a canopy's middle. */
+  foliageAt(p: Vec3): number {
+    return this.foliage ? this.foliage.density(p) : 0;
   }
 
   /** Height of the ground (flat or terrain) at (x, z), ignoring boxes. */
@@ -227,6 +234,55 @@ export class CollisionWorld {
       }
     }
     return n;
+  }
+}
+
+/** A soft place: an upright ellipsoid (a tree's canopy). */
+export interface SoftZone {
+  x: number;
+  y: number;
+  z: number;
+  /** Radius across, and half the height. */
+  rx: number;
+  ry: number;
+}
+
+/**
+ * Leaves and branches: soft ellipsoids sorted into a grid like the boxes.
+ * They don't stop the quad; the drone slows down and shakes inside them.
+ */
+export class Foliage {
+  private readonly cells = new Map<number, SoftZone[]>();
+
+  constructor(
+    readonly zones: SoftZone[],
+    private readonly cellSize = 16,
+  ) {
+    for (const z of zones) {
+      for (let x = Math.floor((z.x - z.rx) / cellSize); x <= Math.floor((z.x + z.rx) / cellSize); x++) {
+        for (let k = Math.floor((z.z - z.rx) / cellSize); k <= Math.floor((z.z + z.rx) / cellSize); k++) {
+          const key = cellKey(x, k);
+          let list = this.cells.get(key);
+          if (!list) this.cells.set(key, (list = []));
+          list.push(z);
+        }
+      }
+    }
+  }
+
+  /** 0 outside every canopy, rising to 1 at a canopy's middle. */
+  density(p: Vec3): number {
+    const list = this.cells.get(cellKey(Math.floor(p.x / this.cellSize), Math.floor(p.z / this.cellSize)));
+    if (!list) return 0;
+    let best = 0;
+    for (const z of list) {
+      const dx = (p.x - z.x) / z.rx;
+      const dy = (p.y - z.y) / z.ry;
+      const dz = (p.z - z.z) / z.rx;
+      const q = dx * dx + dy * dy + dz * dz;
+      if (q < 1) best = Math.max(best, 1 - q);
+    }
+    return best;
   }
 }
 

@@ -92,6 +92,13 @@ export interface FlightConfig {
   bounce: { wall: number; floor: number };
   /** Seconds lying upside down on the floor (armed) before it counts as a crash. */
   turtleTime: number;
+  /**
+   * Flying through a tree's leaves and branches:
+   *  - drag: how hard they slow the quad (per second, at the canopy's middle)
+   *  - shake: how hard they knock it about (rad/s², at the middle, at speed)
+   *  - crashFactor: entering the leaves faster than this × the crash speed is a crash
+   */
+  leaves: { drag: number; shake: number; crashFactor: number };
   gravity: number;
 }
 
@@ -150,6 +157,7 @@ export const DEFAULT_CONFIG: FlightConfig = {
   crashSpeeds: { easy: Infinity, normal: 4.8, hard: 3.5 },
   bounce: { wall: 0.3, floor: 0.15 },
   turtleTime: 1.5,
+  leaves: { drag: 7, shake: 160, crashFactor: 2 },
   gravity: 9.81,
 };
 

@@ -12,6 +12,8 @@ export interface Part {
   colour: number;
   solid: boolean;
   drawn: boolean;
+  /** Small decoration: drawn plain, in the details mesh (which casts no shadows). */
+  detail?: boolean;
 }
 
 /** A sloped slab running along z: top surface at height yz0 where z = z0, yz1 where z = z1. */
@@ -26,15 +28,34 @@ export interface RampSpec {
   colour: number;
 }
 
+/**
+ * A flat shape that is only drawn (a roof slope, a window, a solar panel):
+ * its corners in order round the edge, convex, and which way it faces.
+ * Whatever makes it solid is added as boxes separately.
+ */
+export interface Poly {
+  points: number[][];
+  outward: readonly number[];
+  colour: number;
+  /** Small decoration (see Part.detail). */
+  detail?: boolean;
+}
+
 /** A building or the whole town: collision boxes plus what to draw. */
 export interface Built {
   parts: Part[];
   walls: WallSpec[];
   ramps: RampSpec[];
+  polys: Poly[];
 }
 
 export function emptyBuilt(): Built {
-  return { parts: [], walls: [], ramps: [] };
+  return { parts: [], walls: [], ramps: [], polys: [] };
+}
+
+/** A flat shape, drawn only. */
+export function addPoly(out: Built, points: number[][], outward: readonly number[], colour: number, detail = false): void {
+  out.polys.push({ points, outward, colour, detail });
 }
 
 /** A box that is drawn and solid. */

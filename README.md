@@ -12,9 +12,29 @@ round a church square on a long green hillside, strung along winding roads and l
 own angle and standing at its own height on the slope, with stone retaining walls where the ground steps.
 Further out the houses thin to a few scattered over the farm terraces (flat steps held up by dry-stone
 walls). Behind, to the north, a big snowy mountain range about 5 km away fades into blue haze. The land
-is about 2 × 2 km to fly over; you fly into the ground and the terrace walls just as into walls. (The
-houses are still plain boxes for now: stone and concrete houses, solar panels, water tanks and trees
-come next.)
+is about 2 × 2 km to fly over; you fly into the ground and the terrace walls just as into walls.
+
+**The houses**, in the village's own styles:
+
+- **Old stone houses:** sandstone blocks with lighter corner stones, a red hip roof with overhanging
+  eaves, the triple-arched window with a small iron balcony over the arched front door, and arched
+  windows with green, blue-grey or brown shutters.
+- **Tiled houses:** plastered walls under a red hip roof, some with shutters.
+- **Flat-roofed concrete houses** (the most common): white, cream, beige or peach plaster, balconies
+  along the front (a solid wall or an iron railing), the odd awning and air conditioner, and on the roof
+  a parapet, a stair hut, black, white or blue water tanks and rows of solar panels tilted to the south.
+- **Unfinished houses:** bare concrete, with columns and their steel bars sticking out of the roof,
+  waiting for the next floor.
+
+No two quite alike: each has its own colour shade, size, roof pitch and clutter, and the walls are
+dirtier near the ground, with damp patches and rain streaks. Roofs, balconies, railings, tanks, panels
+and huts are all solid: you can land on a roof or clip a railing.
+
+**Trees** (about 5,300): olive groves on the terraces, tall cypresses along the roads and on the square,
+umbrella pines and oaks in clumps on the outer slopes, and bushes in the gardens. A trunk is solid like a
+wall. The leaves are soft: flying into them slows the quad hard and knocks it about, the more the deeper
+you go. Entering the leaves faster than twice the crash speed is a crash (Normal: about 35 km/h; Easy
+never).
 
 You start on the south side of the square, facing north. Around you:
 
@@ -37,13 +57,13 @@ You start on the south side of the square, facing north. Around you:
   and fly off the open roof.
 
 **The look.** Photo textures (free CC0 ones from ambientCG, see `public/textures/CREDITS.md`) on every
-surface: plaster on the houses, stone on the church and tower, clay roof tiles, cobbles on the square and
+surface: plaster and sandstone on the houses, stone on the church and tower, clay roof tiles, cobbles on the square and
 streets, asphalt on the Main road, concrete in the garage and wooden floors inside. Each house keeps its
 own plaster colour. The sun casts shadows around you, under a blue sky with a few clouds. Rooms are darker
 than the street, and the camera adjusts when you fly in or out of a building, like a real FPV camera
 (about half a second). Settings → Quality: **Low** (the phone default) uses smaller textures, no bump
-maps and softer shadows; **High** uses sharper textures with bump maps. The shadow detail changes on the
-next page load.
+maps, softer shadows and detailed trees only within 100 m; **High** uses sharper textures with bump maps
+and detailed trees within 150 m. The shadow and tree detail change on the next page load.
 
 **Crashes.** Scraping along a wall or skidding on the floor is fine: the quad bounces off. It only
 crashes when it hits something hard, straight on (Settings → Crashes: Easy never crashes, Normal above
@@ -99,19 +119,23 @@ are saved in the browser.
 - `src/world/terrain.ts` — the land as a height function (hillside, terraces, the mountain, the village
   shelf and the roads carved in), and the drone's sphere against its 1 m triangles. `src/world/noise.ts`:
   the noise it is made from. `src/world/town/roads.ts`: the roads, the lanes and the church square.
-- `src/world/` — collision boxes (which can be turned to any angle). `src/world/town/`: `layout.ts` (the
+- `src/world/` — collision boxes (which can be turned to any angle) and the trees' soft leaves
+  (`Foliage`). `src/world/town/`: `layout.ts` (the
   village as data: where every building stands, its angle, height and level plot), `place.ts` (turning
   and raising a building onto its plot),
-  `buildingGen.ts` (buildings → walls with door and window holes, floors, roofs),
+  `buildingGen.ts` (buildings → walls with door and window holes, floors, roofs), `houses.ts` (the
+  village houses' styles: walls, windows, hip roofs, balconies, the roof clutter, the church dome),
+  `trees.ts` (where the trees grow, their trunks and canopies),
   `interiors.ts` (rooms, stairs and furniture), `garage.ts` (the parking garage),
   `frame.ts` (a building's own front/back coordinates), `built.ts` (boxes, walls and ramps),
-  `meshData.ts` (walls and ramps → triangles with texture coordinates), `townScene.ts` (draws it all as
-  one mesh, one draw call per surface). `src/world/zones.ts`: indoor spaces and the camera's auto-exposure.
+  `meshData.ts` (walls, ramps and flat shapes → triangles with texture coordinates), `townScene.ts`
+  (draws it all as one mesh, one draw call per surface, plus a plain mesh for the small details). `src/world/zones.ts`: indoor spaces and the camera's auto-exposure.
 - `src/render/surfaces.ts` — what every town colour is made of (plaster, stone, roof tiles…) and the texture
   size in metres. `src/render/townLook.ts` — materials, textures, sky, sun, shadows and haze; the picture
   is drawn in two passes (the far mountains, then everything near). `src/render/terrainView.ts`: the land
   near you in pieces, finer close by, built in a background worker (`terrainWorker.ts`, `terrainChunk.ts`).
-  `src/render/landscape.ts`: the far mountains and the road surfaces.
+  `src/render/landscape.ts`: the far mountains and the road surfaces. `src/render/trees.ts`: the trees'
+  shapes, drawn instanced (one draw call per kind), detailed near you and simple far away.
 - `public/textures/` — the baked textures and their credits; `tools/bake-textures.sh` made them.
 - `src/render/`, `src/ui/`, `src/input/` — drawing, on-screen display, controls.
 

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
-import { abs, attribute, color, mix, normalWorld, positionWorld, select, texture, vec2, vertexColor } from 'three/tsl';
+import { abs, attribute, color, materialColor, mix, normalWorld, positionWorld, select, texture, vec2, vertexColor } from 'three/tsl';
 
 import type { QualityMode } from '../core/quality';
 import { LAND_TEXTURES, SURFACES } from './surfaces';
@@ -18,7 +18,7 @@ const SUN_DIRECTION = new THREE.Vector3(70, 100, 40).normalize();
 /** The sky model is much brighter than the lit town; this brings it into line. */
 const SKY_BRIGHTNESS = 0.45;
 
-/** Half the width of the area around the drone that gets sun shadows, metres. */
+/** Half the width of the area around the drone that gets sun shadows, metres (until the quality is set). */
 const SHADOW_HALF = 60;
 
 /** Mountain haze: how quickly distant land fades into the sky's colour. */
@@ -29,9 +29,12 @@ export const NEAR_FAR = 1500;
 
 /** Shadow map size and texture size for each quality. */
 const QUALITY = {
-  low: { shadow: 1024, suffix: '-512', normals: false },
-  high: { shadow: 2048, suffix: '', normals: true },
+  low: { shadow: 1024, shadowHalf: 40, suffix: '-512', normals: false },
+  high: { shadow: 2048, shadowHalf: 60, suffix: '', normals: true },
 } as const;
+
+/** How strongly each weathered surface gets stains and streaks (others stay clean). */
+const WEATHERED: Partial<Record<string, number>> = { plaster: 1, sandstone: 0.8, stone: 0.7, concrete: 1, roof: 0.8 };
 
 /** Colour of the stone in the terrace walls (light limestone). */
 const DRYSTONE_TINT = 0xc9bea6;
@@ -50,6 +53,8 @@ export class TownLook {
   readonly road: THREE.MeshStandardNodeMaterial;
   /** The mountain and the far hills. */
   readonly farLand: THREE.MeshStandardNodeMaterial;
+  /** Trees: leaves and bark (colours come from the tree shapes). */
+  readonly trees: THREE.MeshStandardNodeMaterial;
   readonly sun: THREE.DirectionalLight;
   /** The distant land and the sky, drawn first. */
   readonly farScene = new THREE.Scene();
@@ -80,6 +85,11 @@ export class TownLook {
     this.blank.needsUpdate = true;
     this.land = this.makeLandMaterial();
     this.farLand = this.makeFarMaterial();
+    this.trees = this.makeTreeMaterial();
+    SURFACES.forEach((s, i) => {
+      const k = WEATHERED[s.name];
+      if (k) this.materials[i].colorNode = materialColor.mul(this.weathering(k));
+    });
 
     // light: blue sky from above, warm bounce from the pale stone below, and the sun
     const hemi = new THREE.HemisphereLight(0xcfe4ff, 0xc4c1ba, 1.2);
@@ -141,6 +151,40 @@ export class TownLook {
     return m;
   }
 
+  /**
+   * Large stains and rain streaks for walls and roofs, so no two stretches of
+   * wall look the same and the photo textures don't visibly repeat: big damp
+   * blotches (the concrete texture, stretched over about 7 m) and streaks
+   * running down from the roofs (the same, stretched tall and thin). Laid on
+   * from the world position, so it needs no texture coordinates.
+   */
+  private weathering(strength: number): ShaderNode {
+    const p = positionWorld;
+    const n = normalWorld;
+    const flat = abs(n.y).greaterThan(0.5);
+    const along: ShaderNode = select(abs(n.x).greaterThan(abs(n.z)), p.z, p.x);
+    const blotchUV = select(flat, p.xz, vec2(along, p.y)).div(7);
+    const streakUV = select(flat, p.xz.div(9), vec2(along.div(1.6), p.y.div(14)));
+    const blotch: ShaderNode = this.landTexture('concrete', blotchUV).r.mul(2).sub(1).mul(0.35 * strength).add(1);
+    const streak: ShaderNode = this.landTexture('concrete', streakUV).r.mul(2).sub(1).mul(0.3 * strength).add(1);
+    return blotch.mul(streak);
+  }
+
+  /**
+   * Trees: the leaf and bark colours of their shapes, broken up by the grass
+   * photo laid on small, so a canopy reads as many leaves rather than a
+   * smooth ball.
+   */
+  private makeTreeMaterial(): THREE.MeshStandardNodeMaterial {
+    const m = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+    const p = positionWorld;
+    const side: ShaderNode = vec2(p.x.add(p.z), p.y).div(1.1);
+    const leaves: ShaderNode = this.landTexture('grass', side).r.mul(2).sub(1).mul(0.55).add(1);
+    const clumps: ShaderNode = this.landTexture('grass', p.xz.div(2.7)).r.mul(2).sub(1).mul(0.3).add(1);
+    m.colorNode = color(0xffffff).mul(leaves).mul(clumps);
+    return m;
+  }
+
   /** The distant land: its height colours with a large rock texture on top. */
   private makeFarMaterial(): THREE.MeshStandardNodeMaterial {
     const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
@@ -182,7 +226,15 @@ export class TownLook {
   setQuality(mode: QualityMode): Promise<void> {
     // The shadow map's size is fixed at start-up: changing it later blanks the
     // picture (Three.js r187), so a quality change resizes it on the next load.
-    if (this.mode === null) this.sun.shadow.mapSize.setScalar(QUALITY[mode].shadow);
+    if (this.mode === null) {
+      this.sun.shadow.mapSize.setScalar(QUALITY[mode].shadow);
+      // a smaller shadow area on Low: as sharp with half the shadow map
+      const half = QUALITY[mode].shadowHalf;
+      const cam = this.sun.shadow.camera;
+      cam.left = cam.bottom = -half;
+      cam.right = cam.top = half;
+      cam.updateProjectionMatrix();
+    }
     if (mode !== this.mode) {
       this.mode = mode;
       this.pending = this.loadTextures(mode);
@@ -212,7 +264,7 @@ export class TownLook {
     await Promise.all([
       ...SURFACES.map((s, i) => (s.texture ? apply(this.materials[i], s.texture) : Promise.resolve())),
       apply(this.road, 'asphalt'),
-      ...LAND_TEXTURES.map(applyLand),
+      ...[...new Set([...LAND_TEXTURES, ...this.landNodes.keys()])].map(applyLand),
     ]);
   }
 
@@ -267,7 +319,7 @@ export class TownLook {
    * shadow-map pixels so shadow edges stay still instead of shimmering.
    */
   follow(p: THREE.Vector3): void {
-    const texel = (2 * SHADOW_HALF) / this.sun.shadow.mapSize.width;
+    const texel = (this.sun.shadow.camera.right - this.sun.shadow.camera.left) / this.sun.shadow.mapSize.width;
     const right = _right.crossVectors(UP, SUN_DIRECTION).normalize();
     const up = _up.crossVectors(SUN_DIRECTION, right);
     const r = Math.round(p.dot(right) / texel) * texel;

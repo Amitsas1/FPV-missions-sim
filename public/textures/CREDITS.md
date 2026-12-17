@@ -17,6 +17,7 @@ All textures are from [ambientCG](https://ambientcg.com) and are free to use und
 | grass.webp | the grass on the terraces | [Grass004](https://ambientcg.com/view?id=Grass004) |
 | drystone.webp | the dry-stone terrace walls | [Bricks089](https://ambientcg.com/view?id=Bricks089) |
 | rock.webp | the mountain and the far hills | [Rock051](https://ambientcg.com/view?id=Rock051) |
+| sandstone.webp | the old sandstone houses | [Bricks100](https://ambientcg.com/view?id=Bricks100) |
 
 Each set was turned into a greyscale detail map (`name.webp`, 1024 px, and
 `name-512.webp` for phones) plus a bump map (`name-n.webp`) by
