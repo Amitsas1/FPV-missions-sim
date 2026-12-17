@@ -50,6 +50,11 @@ export class Drone {
   private downTime = -Infinity;
   private turtle = 0;
 
+  /** Was it in a tree's leaves on the last step (so entering them can be a crash)? */
+  private inLeaves = false;
+  /** Repeatable random numbers for the shaking in the leaves. */
+  private shakeSeed = 0x9e3779b9;
+
   private lastArmSwitch = false;
   private needsSwitchCycle = false;
   private readonly contacts: Contact[] = [];
@@ -91,6 +96,7 @@ export class Drone {
     this.armBlock = 'none';
     this.flightTime = 0;
     this.turtle = 0;
+    this.inLeaves = false;
     this.trail.length = 0;
     this.trailTimer = 0;
     // a radio's arm switch may still be on after a reset: make the pilot flip it
@@ -129,7 +135,7 @@ export class Drone {
     if (this.trailTimer < 0.25) return;
     this.trailTimer = 0;
     const s = this.state;
-    if (world.sphereContacts(s.p, 0.6, this.contacts) > 0) return;
+    if (world.sphereContacts(s.p, 0.6, this.contacts) > 0 || world.foliageAt(s.p) > 0) return;
     let yaw: number;
     if (Math.hypot(s.v.x, s.v.z) > 1) {
       yaw = Math.atan2(-s.v.x, -s.v.z);
@@ -175,6 +181,7 @@ export class Drone {
     this.time += dt;
 
     this.collide(dt, world);
+    this.brush(dt, world);
     this.updateTrail(dt, world);
     this.battery.step(dt, s.motor, this.armed);
     if (this.battery.dead && this.armed) this.losePower();
@@ -190,6 +197,39 @@ export class Drone {
     const az = (s.v.z - this.lastV.z) / dt;
     const now = Math.hypot(ax, ay, az) / g;
     this.gForce += (now - this.gForce) * (1 - Math.exp(-dt / 0.05));
+  }
+
+  /**
+   * Inside a tree's leaves: they slow the quad hard and knock it about, more
+   * the deeper it is. Entering them much faster than the crash speed (×
+   * leaves.crashFactor) is a crash, like hitting a wall.
+   */
+  private brush(dt: number, world: CollisionWorld): void {
+    const s = this.state;
+    const d = world.foliageAt(s.p);
+    if (d <= 0) {
+      this.inLeaves = false;
+      return;
+    }
+    const leaves = this.cfg.leaves;
+    const speed = Math.hypot(s.v.x, s.v.y, s.v.z);
+    if (!this.inLeaves && !this.down && speed > this.cfg.crashSpeeds[this.toughness] * leaves.crashFactor) this.crash();
+    this.inLeaves = true;
+    const k = Math.exp(-leaves.drag * d * dt);
+    s.v.x *= k;
+    s.v.y *= k;
+    s.v.z *= k;
+    const kick = leaves.shake * d * Math.min(1, speed / 4) * dt;
+    s.w.x += (this.shake() - 0.5) * 2 * kick;
+    s.w.y += (this.shake() - 0.5) * 2 * kick;
+    s.w.z += (this.shake() - 0.5) * 2 * kick;
+  }
+
+  private shake(): number {
+    let t = (this.shakeSeed = (this.shakeSeed + 0x6d2b79f5) >>> 0);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
 
   private collide(dt: number, world: CollisionWorld): void {

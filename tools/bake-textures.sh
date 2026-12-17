@@ -38,4 +38,5 @@ bake ground Ground109
 bake grass Grass004
 bake drystone Bricks089
 bake rock Rock051
+bake sandstone Bricks100
 rm -rf "$TMP"

@@ -16,6 +16,7 @@
 import { TERRAIN, type Pad, type RoadPath, Terrain } from '../terrain';
 import { type Place, yawFacing } from './place';
 import { LAND_SEED, type Road, SQUARE_HALF, SQUARE_PAD, profileRoads } from './roads';
+import { type Tree, plantTrees } from './trees';
 
 export { SQUARE_HALF } from './roads';
 
@@ -94,7 +95,8 @@ export interface TownLayout {
   spawn: { x: number; y: number; z: number; yaw: number };
 }
 
-export const WALL_COLOURS = [0xf2ead8, 0xe8d3a8, 0xd9a86c, 0xc9795a, 0xe5c8a0, 0xbcc9c4, 0xd8b3a3, 0xefe2c4];
+/** Plaster colours of the village's houses: white, cream, beige, a little peach and grey. */
+export const WALL_COLOURS = [0xf3efe6, 0xece2cc, 0xe4d3b4, 0xf0dcc4, 0xd8d5cd, 0xe8dcc8, 0xd9c7a8, 0xf1e6d2];
 export const ROOF_TERRACOTTA = 0xb4634a;
 export const ROOF_PALE = 0xd6cbb8;
 /** Colours of the named buildings and props. */
@@ -452,11 +454,14 @@ export function buildVillage(): { layout: TownLayout; land: Terrain } {
   return { layout, land: new Terrain(LAND_SEED, pads, roads) };
 }
 
-let cached: { layout: TownLayout; land: Terrain } | null = null;
+let cached: { layout: TownLayout; land: Terrain; trees: Tree[] } | null = null;
 
-/** The village and its land (built once: the same every time). */
-export function createVillage(): { layout: TownLayout; land: Terrain } {
-  if (!cached) cached = buildVillage();
+/** The village, its land and its trees (built once: the same every time). */
+export function createVillage(): { layout: TownLayout; land: Terrain; trees: Tree[] } {
+  if (!cached) {
+    const v = buildVillage();
+    cached = { ...v, trees: plantTrees(v.layout, v.land) };
+  }
   return cached;
 }
 

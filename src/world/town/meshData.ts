@@ -43,7 +43,10 @@ export interface SurfaceGroup {
  * upright faces use the distance along the wall and the height.
  */
 export function worldUV(p: readonly number[], n: readonly number[]): [number, number] {
-  if (Math.abs(n[1]) > 0.5) return [p[0], p[2]];
+  if (Math.abs(n[1]) > 0.5) {
+    // a roof slope that falls towards ±x has its rows of tiles along z
+    return Math.abs(n[0]) > Math.abs(n[2]) + 0.05 ? [p[2], p[0]] : [p[0], p[2]];
+  }
   return Math.abs(n[0]) > Math.abs(n[2]) ? [p[2], p[1]] : [p[0], p[1]];
 }
 
@@ -69,6 +72,10 @@ export class MeshData {
    * coordinates, so they line up along its walls whichever way it faces.
    */
   place: Place | null = null;
+  /** Colour multiplier for the shapes being added (no two houses quite the same). */
+  tint = 1;
+  /** Weather the walls being added: darker near the ground, where rain splashes dirt up. */
+  weather = false;
 
   constructor(
     private readonly rgb: (hex: number) => [number, number, number],
@@ -80,7 +87,7 @@ export class MeshData {
     return this.positions.length / 9;
   }
 
-  /** Two triangles (six corners) sharing one normal and colour. */
+  /** Triangles (three corners each) sharing one normal and colour. */
   private emit(corners: number[][], n: number[], colour: number): void {
     const pl = this.place;
     const world = pl ? corners.map((p) => placePoint(pl, p[0], p[1], p[2])) : corners;
@@ -89,11 +96,13 @@ export class MeshData {
     const f = this.shade(centre, wn);
     const [r, g, b] = this.rgb(colour);
     const { surface, tile } = this.look(colour);
+    const upright = Math.abs(n[1]) < 0.5;
     corners.forEach((p, i) => {
       const w = world[i];
       this.positions.push(w[0], w[1], w[2]);
       this.normals.push(wn[0], wn[1], wn[2]);
-      this.colours.push(r * f, g * f, b * f);
+      const k = f * this.tint * (this.weather && upright ? weathering(p[1]) : 1);
+      this.colours.push(r * k, g * k, b * k);
       const [u, v] = worldUV(p, n);
       this.uvs.push(u / tile[0], v / tile[1]);
     });
@@ -157,18 +166,33 @@ export class MeshData {
    * Any flat four-cornered face (corners in order round the edge). Its
    * winding is fixed so it faces `outward`; the normal comes from the corners.
    */
-  quad(corners: number[][], outward: number[], colour: number): void {
-    const [p0, p1, p2] = corners;
-    const e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
-    const e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
-    let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+  quad(corners: number[][], outward: readonly number[], colour: number): void {
+    this.polygon(corners, outward, colour);
+  }
+
+  /**
+   * Any flat convex shape (corners in order round the edge), drawn as a fan
+   * of triangles. Its winding is fixed so it faces `outward`.
+   */
+  polygon(corners: number[][], outward: readonly number[], colour: number): void {
+    if (corners.length < 3) return;
+    // Newell's method: the normal of a flat polygon, from all its corners
+    let n = [0, 0, 0];
+    for (let i = 0; i < corners.length; i++) {
+      const a = corners[i];
+      const b = corners[(i + 1) % corners.length];
+      n[0] += (a[1] - b[1]) * (a[2] + b[2]);
+      n[1] += (a[2] - b[2]) * (a[0] + b[0]);
+      n[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    }
     const len = Math.hypot(n[0], n[1], n[2]);
     if (len < 1e-12) return;
     n = n.map((v) => v / len);
     const ordered = n[0] * outward[0] + n[1] * outward[1] + n[2] * outward[2] >= 0 ? corners : [...corners].reverse();
     if (ordered !== corners) n = n.map((v) => -v);
-    const [a, b, c, d] = ordered;
-    this.emit([a, b, c, a, c, d], n, colour);
+    const tris: number[][] = [];
+    for (let i = 1; i + 1 < ordered.length; i++) tris.push(ordered[0], ordered[i], ordered[i + 1]);
+    this.emit(tris, n, colour);
   }
 
   /** A sloped slab (garage ramp): sloped top and bottom, upright sides and ends. */
@@ -234,4 +258,12 @@ export class MeshData {
     this.face(w.t, -1, o.t0, flo, fhi, w.colour);
     this.face(w.t, 1, o.t1, flo, fhi, w.colour);
   }
+}
+
+/**
+ * How much darker a house wall is at height y above its floor: dirt splashed
+ * up by rain at the bottom, clean plaster from about 6 m up.
+ */
+export function weathering(y: number): number {
+  return 0.78 + 0.22 * Math.min(1, Math.max(0, y) / 6);
 }

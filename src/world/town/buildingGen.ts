@@ -2,6 +2,7 @@ import { type AABB, box, toLocal } from '../collision';
 import { type Built, type Part, addWall, emptyBuilt } from './built';
 import { Frame } from './frame';
 import { garageParts } from './garage';
+import { churchDome, houseParts, houseRandom, roofClutter } from './houses';
 import { buildInterior, planInterior, stairZone } from './interiors';
 import type { BuildingSpec, Side, TownLayout } from './layout';
 import { type Place, placeBox, placeTurn } from './place';
@@ -49,11 +50,14 @@ export function buildBuilding(spec: BuildingSpec): Built {
     case 'tower':
       towerParts(spec, out);
       break;
-    case 'arcade':
+    case 'arcade': {
       out.parts.push(...arcadeParts(spec));
+      const h = 4.2 + (spec.floors - 1) * spec.floorHeight;
+      roofClutter(out, spec, spec.x0, spec.z0, spec.x1, spec.z1, h, houseRandom(spec.id), spec.colour);
       break;
+    }
     default:
-      out.parts.push(...blockParts(spec));
+      houseParts(spec, out);
   }
   return out;
 }
@@ -65,14 +69,6 @@ export function buildingParts(spec: BuildingSpec): Part[] {
 
 function height(spec: BuildingSpec): number {
   return spec.floors * spec.floorHeight;
-}
-
-function blockParts(spec: BuildingSpec): Part[] {
-  const h = height(spec);
-  return [
-    { b: box(spec.x0, 0, spec.z0, spec.x1, h - 0.3, spec.z1), colour: spec.colour, solid: true, drawn: true },
-    { b: box(spec.x0, h - 0.3, spec.z0, spec.x1, h, spec.z1), colour: spec.roof, solid: true, drawn: true },
-  ];
 }
 
 interface WallOpening {
@@ -199,7 +195,16 @@ function shellParts(spec: BuildingSpec, out: Built): void {
   // (the ceiling's hidden top stays well below the roof's, so they never flicker)
   parts.push({ b: box(spec.x0, h - 0.3, spec.z0, spec.x1, h - 0.24, spec.z1), colour: SLAB_COLOUR, solid: true, drawn: true });
   parts.push({ b: box(spec.x0, h - 0.24, spec.z0, spec.x1, h, spec.z1), colour: spec.roof, solid: true, drawn: true });
+  if (tall) {
+    // the church: a dome over the middle of the nave
+    churchDome(out, (spec.x0 + spec.x1) / 2, (spec.z0 + spec.z1) / 2, h, 3.4, spec.colour, CHURCH_DOME);
+  } else {
+    roofClutter(out, spec, spec.x0, spec.z0, spec.x1, spec.z1, h, houseRandom(spec.id), spec.colour);
+  }
 }
+
+/** The church dome's pale lead-and-plaster colour. */
+export const CHURCH_DOME = 0xd9d4c8;
 
 /** Landings inside the bell tower: height and where the hole's centre is (from the shaft's centre). */
 export const TOWER_LANDINGS = [
@@ -299,6 +304,8 @@ export const PLINTH_DEPTH = 3;
 export interface TownPiece {
   built: Built;
   place: Place | null;
+  /** The building it is (none for the square). */
+  spec: BuildingSpec | null;
 }
 
 /** The whole town as pieces: buildings, props and (not solid) paving. */
@@ -310,12 +317,12 @@ export function townPieces(layout: TownLayout): TownPiece[] {
     square.parts.push({ b: box(p.x0, -0.05, p.z0, p.x1, p.kind === 'square' ? 0.03 : 0.02, p.z1), colour: PAVING_COLOURS[p.kind], solid: false, drawn: true });
   }
   for (const p of layout.props) square.parts.push({ b: box(p.x0, p.y0, p.z0, p.x1, p.y1, p.z1), colour: p.colour, solid: true, drawn: true });
-  pieces.push({ built: square, place: null });
+  pieces.push({ built: square, place: null, spec: null });
   for (const b of layout.buildings) {
     const built = buildBuilding(b);
     // a stone base under it, hidden in the ground except where the hillside falls away
     built.parts.push({ b: box(b.x0, -PLINTH_DEPTH, b.z0, b.x1, -0.01, b.z1), colour: STONE, solid: true, drawn: true });
-    pieces.push({ built, place: b.place ?? null });
+    pieces.push({ built, place: b.place ?? null, spec: b });
   }
   return pieces;
 }

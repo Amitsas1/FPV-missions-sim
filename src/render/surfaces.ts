@@ -1,4 +1,5 @@
-import { BELL, FLOOR_TILES, LANDING_WOOD, PAVING_COLOURS, SLAB_COLOUR, STONE } from '../world/town/buildingGen';
+import { BELL, CHURCH_DOME, FLOOR_TILES, LANDING_WOOD, PAVING_COLOURS, SLAB_COLOUR, STONE } from '../world/town/buildingGen';
+import { HOUSE_COLOURS as H } from '../world/town/houses';
 import { GARAGE_COLOURS } from '../world/town/garage';
 import { INTERIOR_COLOURS as C } from '../world/town/interiors';
 import { ROOF_PALE, ROOF_TERRACOTTA, SPECIAL_COLOURS, WALL_COLOURS } from '../world/town/layout';
@@ -11,7 +12,7 @@ import { ROOF_PALE, ROOF_TERRACOTTA, SPECIAL_COLOURS, WALL_COLOURS } from '../wo
  * house keeps its own plaster colour but gets real plaster grain, cracks
  * and stains. Plain surfaces (fabric, beds, cars) stay a flat colour.
  */
-export type SurfaceName = 'plain' | 'plaster' | 'stone' | 'roof' | 'paving' | 'asphalt' | 'concrete' | 'wood';
+export type SurfaceName = 'plain' | 'plaster' | 'stone' | 'roof' | 'paving' | 'asphalt' | 'concrete' | 'wood' | 'sandstone';
 
 export interface Surface {
   name: SurfaceName;
@@ -31,6 +32,7 @@ export const SURFACES: readonly Surface[] = [
   { name: 'asphalt', texture: 'asphalt', tile: [4, 4], roughness: 0.95 },
   { name: 'concrete', texture: 'concrete', tile: [4, 2], roughness: 0.92 },
   { name: 'wood', texture: 'wood', tile: [2, 2], roughness: 0.7 },
+  { name: 'sandstone', texture: 'sandstone', tile: [2.2, 2.2], roughness: 0.92 },
 ];
 
 /** Index of a surface in SURFACES. */
@@ -75,6 +77,25 @@ export const SURFACE_OF_COLOUR: ReadonlyMap<number, SurfaceName> = new Map<numbe
   [C.darkWood, 'wood'],
   [C.pew, 'wood'],
   [C.crate, 'wood'],
+  // the old houses' sandstone blocks; dressed stone (corners, sills, arches) and bare concrete
+  ...H.sandstone.map((c) => [c, 'sandstone'] as [number, SurfaceName]),
+  [H.dressed, 'concrete'],
+  [H.bare, 'concrete'],
+  [CHURCH_DOME, 'concrete'],
+  // doors and shutters
+  ...H.door.map((c) => [c, 'wood'] as [number, SurfaceName]),
+  ...H.shutter.map((c) => [c, 'wood'] as [number, SurfaceName]),
+  // flat colours: glass, iron, water tanks, solar panels, air conditioners, awnings
+  [H.glass, 'plain'],
+  ...H.frame.map((c) => [c, 'plain'] as [number, SurfaceName]),
+  [H.archGlass, 'plain'],
+  [H.iron, 'plain'],
+  [H.rebar, 'plain'],
+  ...H.tank.map((c) => [c, 'plain'] as [number, SurfaceName]),
+  [H.solar, 'plain'],
+  [H.solarFrame, 'plain'],
+  [H.ac, 'plain'],
+  ...H.awning.map((c) => [c, 'plain'] as [number, SurfaceName]),
   // flat colours (the bronze bell, fabric, metal, cars)
   [BELL, 'plain'],
   [C.fabric, 'plain'],
