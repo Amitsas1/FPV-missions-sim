@@ -192,6 +192,7 @@ async function start(): Promise<void> {
     mesh.group.visible = rig.view !== 'fpv';
     mesh.setMotorSpeeds(s.motor);
     rig.update(drawPos, drawRot, dt);
+    rig.fitNear(level.clearance(rig.camera.position));
     look.follow(drawPos);
     // the camera brightens indoors and darkens outdoors, like a real FPV camera
     const indoors = isInside(level.zones, drawPos);

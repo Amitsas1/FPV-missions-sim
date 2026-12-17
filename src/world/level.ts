@@ -8,6 +8,12 @@ export interface Level {
   spawn: { x: number; y: number; z: number; yaw: number };
   /** Indoor spaces (for the camera's auto-exposure). */
   zones: AABB[];
+  /**
+   * How far below `p` the nearest thing drawn in the near scene could be,
+   * at least (the land's height and the tallest building taken off); 0 or
+   * less when anything may be close.
+   */
+  clearance(p: { x: number; y: number; z: number }): number;
   /** Call every frame with the camera position (e.g. to pick the land's detail). */
   update(camera: THREE.Vector3): void;
 }
