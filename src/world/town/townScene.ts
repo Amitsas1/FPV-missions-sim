@@ -81,6 +81,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
     spawn: layout.spawn,
     zones,
     terrain,
+    ground: (x, z) => land.height(x, z),
     clearance: (p) => p.y - land.height(p.x, p.z) - tallest - CLEARANCE_MARGIN,
     update: (camera) => terrain.update(camera),
   };

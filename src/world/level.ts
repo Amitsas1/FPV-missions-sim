@@ -14,6 +14,8 @@ export interface Level {
    * less when anything may be close.
    */
   clearance(p: { x: number; y: number; z: number }): number;
+  /** Height of the land at (x, z). */
+  ground(x: number, z: number): number;
   /** Call every frame with the camera position (e.g. to pick the land's detail). */
   update(camera: THREE.Vector3): void;
 }
