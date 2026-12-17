@@ -3,7 +3,7 @@ import { CollisionWorld, type Contact } from '../collision';
 import { RAMP_STEP } from './built';
 import { buildBuilding, OPENINGS, shellPlan, TOWER_LANDINGS, townParts } from './buildingGen';
 import { GARAGE, garageRamp } from './garage';
-import { INSIDE_DOOR, STAIR, stairZone } from './interiors';
+import { INSIDE_ARCH, STAIR, stairZone } from './interiors';
 import { createVillage, type BuildingSpec } from './layout';
 import { placePoint } from './place';
 
@@ -39,14 +39,21 @@ describe('enterable buildings', () => {
     expect(blocked([f.point(a, -2, 1.3), f.point(a, (plan.partitionB as number) + 1, 1.3), f.point(a, f.D + 2, 1.3)])).toBeNull();
   });
 
-  it('inside doorways are realistic: a 0.9 m gap you cannot fly through off-centre', () => {
+  it('inside openings are round-topped arches, 1.4 m wide and 2.6 m high', () => {
     const { frame: f, plan } = shellPlan(named('Café'));
     const pB = plan.partitionB as number;
-    // 0.6 m off the doorway's centre line you hit the frame
-    const a = plan.doorA + INSIDE_DOOR.w / 2 + 0.15;
-    expect(blocked([f.point(a, pB - 0.5, 1.3), f.point(a, pB + 0.6, 1.3)], 0.11)).not.toBeNull();
-    // over the doorway's top you hit the wall
-    expect(blocked([f.point(plan.doorA, pB - 0.5, INSIDE_DOOR.h + 0.2), f.point(plan.doorA, pB + 0.6, INSIDE_DOOR.h + 0.2)], 0.11)).not.toBeNull();
+    const through = (a: number, y: number) => blocked([f.point(a, pB - 0.5, y), f.point(a, pB + 0.6, y)], 0.11);
+    const half = INSIDE_ARCH.w / 2;
+    // wider than a door: 0.45 m off the centre line still gets through at chest height
+    expect(through(plan.doorA + 0.45, 1.3)).toBeNull();
+    // just past the side you hit the wall
+    expect(through(plan.doorA + half + 0.15, 1.3)).not.toBeNull();
+    // over the top you hit the wall
+    expect(through(plan.doorA, INSIDE_ARCH.h + 0.2)).not.toBeNull();
+    // the top is round: high up near the side you hit the curve, high up in the middle you don't
+    const spring = INSIDE_ARCH.h - half;
+    expect(through(plan.doorA + 0.55, spring + 0.55)).not.toBeNull();
+    expect(through(plan.doorA, spring + 0.4)).toBeNull();
   });
 
   it('Lane house: front door, hall doorway, up beside the stairs, upstairs room, out a balcony door', () => {

@@ -89,14 +89,14 @@ export function houseWallColour(spec: BuildingSpec): number {
  * One outside wall of a box: `at(s, y, d)` is the point s metres along it,
  * y up, d out from it. `out` points away from the house.
  */
-interface Face {
+export interface Face {
   side: Side;
   len: number;
   out: [number, number, number];
   at(s: number, y: number, d: number): number[];
 }
 
-function wallFaces(x0: number, z0: number, x1: number, z1: number): Face[] {
+export function wallFaces(x0: number, z0: number, x1: number, z1: number): Face[] {
   const make = (side: Side, ox: number, oz: number, ax: number, az: number, len: number): Face => {
     const out: [number, number, number] = [-az, 0, ax]; // along × up, pointing outwards
     return { side, len, out, at: (s, y, d) => [ox + ax * s + out[0] * d, y, oz + az * s + out[2] * d] };
@@ -143,6 +143,28 @@ function wallArch(out: Built, f: Face, s0: number, s1: number, y0: number, y1: n
     pts.push(f.at(s0 + r + r * Math.cos(a), spring + r * Math.sin(a), d));
   }
   addPoly(out, pts, f.out, colour, true);
+}
+
+/**
+ * Wooden tracery in an arched window (s0..s1, y0..y1): a mullion up the
+ * middle, a transom where the arch springs, and spokes fanning out in the
+ * arch, like the photos' old windows.
+ */
+function tracery(out: Built, f: Face, s0: number, s1: number, y0: number, y1: number, d: number, colour: number): void {
+  const r = (s1 - s0) / 2;
+  const sc = (s0 + s1) / 2;
+  const spring = y1 - r;
+  const b = 0.025;
+  wallRect(out, f, sc - b, sc + b, y0, y1 - 0.02, d, colour);
+  wallRect(out, f, s0, s1, spring - b, spring + b, d, colour);
+  for (const t of [Math.PI / 4, (3 * Math.PI) / 4]) {
+    const c = Math.cos(t);
+    const sn = Math.sin(t);
+    const ox = -sn * b;
+    const oy = c * b;
+    const e = r * 0.97;
+    addPoly(out, [f.at(sc + ox, spring + oy, d), f.at(sc - ox, spring - oy, d), f.at(sc + c * e - ox, spring + sn * e - oy, d), f.at(sc + c * e + ox, spring + sn * e + oy, d)], f.out, colour, true);
+  }
 }
 
 /** A box sticking out of a wall: s0..s1 along it, y0..y1 up, d0..d1 out. */
@@ -488,6 +510,7 @@ function tripleArch(out: Built, face: Face, mid: number, base: number, C: typeof
   for (let i = 0; i < 3; i++) {
     const a = s0 + i * (w + col);
     wallArch(out, face, a, a + w, base + 0.15, base + 2.75, 0.04, C.archGlass);
+    tracery(out, face, a, a + w, base + 0.15, base + 2.75, 0.05, C.frame[1]);
   }
   // the balcony: a stone slab on brackets, with an iron railing
   const bw = total + 0.6;

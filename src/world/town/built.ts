@@ -1,4 +1,5 @@
 import { type AABB, box } from '../collision';
+import type { FurnitureKind } from './furniture';
 import type { WallSpec } from './meshData';
 import { cutHoles } from './rects';
 
@@ -14,6 +15,20 @@ export interface Part {
   drawn: boolean;
   /** Small decoration: drawn plain, in the details mesh (which casts no shadows). */
   detail?: boolean;
+  /** Stands in for a piece of 3D-model furniture: drawn only until the models have loaded. */
+  furniture?: boolean;
+}
+
+/**
+ * A piece of furniture drawn with a 3D model: the model is stretched to
+ * fill `box` (it is made close to the model's real size), and turned so its
+ * front faces `yaw` (0 = the building's own +z). Its collision boxes are
+ * added as parts.
+ */
+export interface ModelPlacement {
+  kind: FurnitureKind;
+  box: AABB;
+  yaw: number;
 }
 
 /** A sloped slab running along z: top surface at height yz0 where z = z0, yz1 where z = z1. */
@@ -47,10 +62,11 @@ export interface Built {
   walls: WallSpec[];
   ramps: RampSpec[];
   polys: Poly[];
+  models: ModelPlacement[];
 }
 
 export function emptyBuilt(): Built {
-  return { parts: [], walls: [], ramps: [], polys: [] };
+  return { parts: [], walls: [], ramps: [], polys: [], models: [] };
 }
 
 /** A flat shape, drawn only. */

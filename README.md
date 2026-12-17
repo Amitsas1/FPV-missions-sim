@@ -48,22 +48,30 @@ You start on the south side of the square, facing north. Around you:
   houses at different levels.
 - **Buildings you can fly into:** the church, the café on the square, the Market shop, the Main road
   shop, the Lane house and the Village house. Each has a door at the front and back and windows on every
-  floor. Inside are real-size rooms: a 0.9 × 2.1 m doorway between the front and back room, stairs with
-  a gap beside them to fly up to the next floor, and furniture (café tables and chairs, shop shelves and
-  crates, sofas, kitchens, beds). Upstairs, fly out through a balcony door. The church has pews, two rows
-  of columns to slalom and an altar at the back.
+  floor, each with a frame round it; the windows are open holes you can fly through. Inside are
+  real-size rooms like the old Lebanese houses: painted walls (pale blue, cream, green, ochre or rose),
+  patterned cement-tile floors, a moulded ceiling with a painted band, a chandelier, and a round-topped
+  arch (1.4 m wide, 2.6 m high) between the front and back room. Stairs with a gap beside them lead to the
+  next floor. The furniture is real 3D models (sofas, armchairs, rugs, kitchen tables and chairs, beds,
+  café tables with plastic chairs, shop shelves, crates, plants); everything you see is solid. Upstairs,
+  fly out through a balcony door. The church has pews, a red carpet up the aisle, two rows of columns to
+  slalom, chandeliers and an altar at the back; its round-topped windows are coloured glass (solid), and
+  its doors are arched.
 - **The parking garage** on the Main road at the east edge of the village, its entrance on the road:
   three open decks on a grid of columns, parked cars, and a ramp up to each level. Climb all the ramps
   and fly off the open roof.
 
 **The look.** Photo textures (free CC0 ones from ambientCG, see `public/textures/CREDITS.md`) on every
 surface: plaster and sandstone on the houses, stone on the church and tower, clay roof tiles, cobbles on the square and
-streets, asphalt on the Main road, concrete in the garage and wooden floors inside. Each house keeps its
+streets, asphalt on the Main road, concrete in the garage and patterned tiles on the floors inside. Each house keeps its
 own plaster colour. The sun casts shadows around you, under a blue sky with a few clouds. Rooms are darker
 than the street, and the camera adjusts when you fly in or out of a building, like a real FPV camera
 (about half a second). Settings → Quality: **Low** (the phone default) uses smaller textures, no bump
 maps, softer shadows and detailed trees only within 100 m; **High** uses sharper textures with bump maps
-and detailed trees within 150 m. The shadow and tree detail change on the next page load.
+and detailed trees within 150 m. Furniture is drawn within 30 m on Low and 50 m on High. The shadow,
+tree and furniture detail change on the next page load. The furniture models (about 1.5 MB, free CC0
+models from Poly Haven, see `public/models/CREDITS.md`) load after the village; until then plain boxes
+stand in for them.
 
 **Crashes.** Scraping along a wall or skidding on the floor is fine: the quad bounces off. It only
 crashes when it hits something hard, straight on (Settings → Crashes: Easy never crashes, Normal above
@@ -138,7 +146,9 @@ are saved in the browser.
   `buildingGen.ts` (buildings → walls with door and window holes, floors, roofs), `houses.ts` (the
   village houses' styles: walls, windows, hip roofs, balconies, the roof clutter, the church dome),
   `trees.ts` (where the trees grow, their trunks and canopies),
-  `interiors.ts` (rooms, stairs and furniture), `garage.ts` (the parking garage),
+  `interiors.ts` (rooms, arches, stairs, painted ceilings, rugs and where the furniture goes),
+  `furniture.ts` (the furniture models and their sizes), `arches.ts` (round-topped openings and the
+  church's coloured glass), `garage.ts` (the parking garage),
   `frame.ts` (a building's own front/back coordinates), `built.ts` (boxes, walls and ramps),
   `meshData.ts` (walls, ramps and flat shapes → triangles with texture coordinates), `townScene.ts`
   (draws it all as one mesh, one draw call per surface, plus a plain mesh for the small details). `src/world/zones.ts`: indoor spaces and the camera's auto-exposure.
@@ -148,7 +158,9 @@ are saved in the browser.
   near you in pieces, finer close by, built in a background worker (`terrainWorker.ts`, `terrainChunk.ts`).
   `src/render/landscape.ts`: the far mountains and the road surfaces. `src/render/trees.ts`: the trees'
   shapes, drawn instanced (one draw call per kind), detailed near you and simple far away.
-- `public/textures/` — the baked textures and their credits; `tools/bake-textures.sh` made them.
+  `src/render/furniture.ts`: loads the furniture models and draws the pieces near you, instanced.
+- `public/textures/` — the baked textures and their credits; `tools/bake-textures.sh` made them, and
+  `tools/make-tiles.py` drew the floor tiles. `public/models/` — the furniture models and their credits.
 - `src/render/`, `src/ui/`, `src/input/` — drawing, on-screen display, controls.
 
 ## Run it

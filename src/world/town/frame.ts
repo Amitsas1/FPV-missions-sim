@@ -66,6 +66,18 @@ export class Frame {
       : box(w0, y0, this.worldA(a0), w1, y1, this.worldA(a1));
   }
 
+  /** A direction (along a, along b) in the building's own x and z. */
+  dir(da: number, db: number): [number, number] {
+    const sb = this.spec.front === 's' || this.spec.front === 'e' ? -1 : 1;
+    return this.ns ? [da, db * sb] : [db * sb, da];
+  }
+
+  /** The yaw (in the building's own coordinates) that turns a model's front (+z) to face (da, db). */
+  yaw(da: number, db: number): number {
+    const [x, z] = this.dir(da, db);
+    return Math.atan2(x, z);
+  }
+
   /** A point in the building's own coordinates from (a, b, y). */
   local(a: number, b: number, y: number): [number, number, number] {
     return this.ns ? [this.worldA(a), y, this.worldB(b)] : [this.worldB(b), y, this.worldA(a)];
