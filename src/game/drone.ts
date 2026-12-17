@@ -5,7 +5,7 @@ import { type QuadState, createQuadState, stepQuad } from '../flight/quad';
 import type { CollisionWorld, Contact } from '../world/collision';
 import { Battery } from './battery';
 
-export type ArmBlock = 'none' | 'throttle' | 'switch';
+export type ArmBlock = 'none' | 'throttle' | 'switch' | 'battery';
 
 /**
  * One drone in the game: flight model + flight controller + arming + crashes.
@@ -38,6 +38,8 @@ export class Drone {
   wantsContinue = false;
   /** The flight pack: voltage, current and mAh, driven by the motors. */
   readonly battery = new Battery();
+  /** The battery died in the air: motors off, and it crashes on whatever it hits first. */
+  powerLost = false;
   /** What the accelerometer feels, in g (1 sitting still), smoothed. */
   gForce = 1;
 
@@ -84,6 +86,7 @@ export class Drone {
     this.armed = false;
     this.crashed = false;
     this.upsideDown = false;
+    this.powerLost = false;
     this.wantsContinue = false;
     this.armBlock = 'none';
     this.flightTime = 0;
@@ -103,6 +106,8 @@ export class Drone {
    * goes to `start`.
    */
   continueHere(world: CollisionWorld, start: Vec3, startYaw: number): void {
+    // after the battery died you'd put in a fresh one before flying on
+    if (this.battery.dead) this.battery.plugIn();
     const limit = this.down ? this.downTime - 0.5 : Infinity;
     let pick: SafePoint | undefined;
     for (let i = this.trail.length - 1; i >= 0 && !pick; i--) if (this.trail[i].t <= limit) pick = this.trail[i];
@@ -145,7 +150,8 @@ export class Drone {
       this.needsSwitchCycle = false;
       this.armBlock = 'none';
     } else if (!this.armed && !this.down) {
-      if (this.needsSwitchCycle) this.armBlock = 'switch';
+      if (this.battery.dead) this.armBlock = 'battery';
+      else if (this.needsSwitchCycle) this.armBlock = 'switch';
       else if (throttle > 0.05) this.armBlock = 'throttle';
       else {
         this.armed = true;
@@ -164,13 +170,14 @@ export class Drone {
 
     this.updateArming(armSwitch, sticks.throttle);
     const cmd = this.controller.update(s, sticks, this.armed, dt);
-    stepQuad(s, cmd, this.cfg.quad, this.cfg.gravity, dt);
+    stepQuad(s, cmd, this.cfg.quad, this.cfg.gravity, dt, this.battery.powerScale);
     if (this.armed) this.flightTime += dt;
     this.time += dt;
 
     this.collide(dt, world);
     this.updateTrail(dt, world);
     this.battery.step(dt, s.motor, this.armed);
+    if (this.battery.dead && this.armed) this.losePower();
     this.updateGForce(dt);
   }
 
@@ -199,8 +206,9 @@ export class Drone {
       const c = this.contacts[i];
       const into = s.v.x * c.nx + s.v.y * c.ny + s.v.z * c.nz; // < 0 means moving into it
       const isFloor = c.ny > 0.7;
-      // only the speed straight into the surface counts: scrapes and skids never crash
-      if (!this.crashed && -into > crashSpeed) this.crash();
+      // only the speed straight into the surface counts: scrapes and skids never crash.
+      // Falling with a dead battery, the first thing it hits ends the flight.
+      if (!this.crashed && (-into > crashSpeed || this.powerLost)) this.crash();
       if (isFloor && this.up.y < 0) onBack = true;
       // push out, and bounce off a real hit (resting contact just stops)
       s.p.x += c.nx * c.depth;
@@ -243,6 +251,16 @@ export class Drone {
         this.crash();
       }
     }
+  }
+
+  /** Like a real quad when the pack gives out: the motors stop and it drops. */
+  private losePower(): void {
+    this.powerLost = true;
+    this.armed = false;
+    this.needsSwitchCycle = true;
+    this.controller.reset();
+    const m = this.state.motor;
+    m[0] = m[1] = m[2] = m[3] = 0;
   }
 
   crash(): void {

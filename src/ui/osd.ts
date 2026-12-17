@@ -132,7 +132,10 @@ export class Osd {
     let status = '';
     let cls = '';
     if (d.crashed) {
-      status = `CRASHED · ${crashHint}`;
+      status = `${d.powerLost ? 'BATTERY DEAD' : 'CRASHED'} · ${crashHint}`;
+      cls = 'bad';
+    } else if (d.powerLost) {
+      status = 'BATTERY DEAD';
       cls = 'bad';
     } else if (d.upsideDown) {
       status = `UPSIDE DOWN · ${crashHint}`;
@@ -142,6 +145,9 @@ export class Osd {
     } else if (d.armBlock === 'throttle') {
       status = 'THROTTLE DOWN TO ARM';
       cls = 'warn';
+    } else if (d.armBlock === 'battery') {
+      status = `BATTERY DEAD · ${crashHint}`;
+      cls = 'bad';
     } else if (d.armBlock === 'switch') {
       status = 'DISARM, THEN ARM AGAIN';
       cls = 'warn';
@@ -155,7 +161,7 @@ export class Osd {
     }
 
     const w = b.warning;
-    const warn = w === 'critical' ? 'LAND NOW' : w === 'low' ? 'LOW BATTERY' : '';
+    const warn = b.dead ? '' : w === 'critical' ? 'LAND NOW' : w === 'low' ? 'LOW BATTERY' : '';
     if (this.set(this.warn, warn)) {
       this.warn.textContent = warn;
       this.warn.className = `osd-warn ${w}`;

@@ -77,6 +77,8 @@ export function stepQuad(
   cfg: QuadConfig,
   gravity: number,
   dt: number,
+  /** Share of the rated thrust the motors can make (a sagging battery gives less). */
+  thrustScale = 1,
 ): void {
   // --- motors: first-order lag towards the command ---
   for (let i = 0; i < 4; i++) {
@@ -85,6 +87,7 @@ export function stepQuad(
     s.motor[i] += (target - s.motor[i]) * (1 - Math.exp(-dt / tau));
   }
   const t = motorThrusts(s, cfg, gravity, _thrust);
+  if (thrustScale !== 1) for (let i = 0; i < 4; i++) t[i] *= thrustScale;
   const total = t[0] + t[1] + t[2] + t[3];
 
   // --- torques from differential thrust (body frame) ---

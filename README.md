@@ -58,7 +58,10 @@ the motors spin (about 12 A in a hover, over 100 A on a full-throttle punch), an
 under load and recovers when you let off, more as the pack empties. It warns LOW BATTERY below 3.5 V a cell
 and LAND NOW below 3.3 V. Going back to the start puts in a fresh pack; continuing after a crash keeps
 the one you have. Settings → Battery drains off: the pack never runs down and never warns (amps and sag
-still show). In FPV view the two front props show at the edges of the picture, as a blur while they spin.
+still show). As the pack runs down the motors get weaker, like a real quad on a tired pack: hover takes more
+throttle and punches have less in them. When it is flat (or collapses under a hard punch near the end) the
+power cuts, the quad drops and crashes on whatever it hits first (BATTERY DEAD); continuing puts in a fresh
+pack. In FPV view the two front props show at the edges of the picture, as a blur while they spin.
 
 ## Fly it
 

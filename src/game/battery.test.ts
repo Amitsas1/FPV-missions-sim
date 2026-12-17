@@ -46,7 +46,7 @@ describe('battery', () => {
     expect(b.used).toBeGreaterThan(250);
     expect(b.used).toBeLessThan(600);
     const after1min = b.cellVoltage;
-    run(b, hover * 1.3, 120);
+    run(b, hover * 1.3, 150);
     expect(b.cellVoltage).toBeLessThan(after1min);
     expect(b.warning).not.toBe('ok');
   });
@@ -73,5 +73,46 @@ describe('battery', () => {
     b.plugIn();
     expect(b.used).toBe(0);
     expect(b.onTime).toBe(0);
+  });
+});
+
+describe('battery power', () => {
+  it('gives full thrust on a fresh pack in a hover, less on a punch and when tired', () => {
+    const b = new Battery();
+    run(b, hover, 1);
+    expect(b.powerScale).toBe(1);
+    run(b, 1, 1);
+    const punch = b.powerScale;
+    expect(punch).toBeLessThan(0.95);
+    expect(punch).toBeGreaterThan(0.75);
+    run(b, hover * 1.3, 150);
+    run(b, hover, 1);
+    expect(b.powerScale).toBeLessThan(1);
+  });
+
+  it('dies when the pack is flat, and a fresh one brings it back', () => {
+    const b = new Battery();
+    run(b, hover * 1.3, 400);
+    expect(b.dead).toBe(true);
+    expect(b.powerScale).toBe(0);
+    b.plugIn();
+    expect(b.dead).toBe(false);
+    expect(b.powerScale).toBe(1);
+  });
+
+  it('gives out on a hard punch with a nearly flat pack', () => {
+    const b = new Battery();
+    run(b, hover * 1.3, 222);
+    expect(b.dead).toBe(false);
+    run(b, 1, 3);
+    expect(b.dead).toBe(true);
+  });
+
+  it('never weakens or dies with battery management off', () => {
+    const b = new Battery();
+    b.drain = false;
+    run(b, 1, 30);
+    expect(b.powerScale).toBe(1);
+    expect(b.dead).toBe(false);
   });
 });
