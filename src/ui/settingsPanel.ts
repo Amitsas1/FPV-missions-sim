@@ -42,7 +42,7 @@ const FIELDS: { title: string; fields: Field[] }[] = [
       { key: 'uptilt', label: 'Camera uptilt', kind: 'range', min: 0, max: 60, step: 1, unit: '°' },
       { key: 'fov', label: 'Field of view', kind: 'range', min: 70, max: 150, step: 1, unit: '°' },
       { key: 'camera', label: 'View', kind: 'choice', options: [['fpv', 'FPV'], ['chase', 'Chase']] },
-      { key: 'quality', label: 'Graphics', kind: 'choice', options: [['auto', 'Auto (Low on phones)'], ['low', 'Low (faster)'], ['high', 'High (sharper)']] },
+      { key: 'quality', label: 'Graphics', kind: 'choice', options: [['auto', 'Auto (Low on phones)'], ['low', 'Low (faster)'], ['high', 'High (sharper)'], ['ultra', 'Ultra (soft corner shading; computers only)']] },
     ],
   },
   {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { touchToStick } from '../input/touchSticks';
-import { nextScale } from './quality';
+import { effectiveQuality, nextScale } from './quality';
+import { type Settings, defaultSettings, sanitize } from './settings';
 
 describe('dynamic resolution', () => {
   it('drops 10% after a slow second', () => {
@@ -24,6 +25,24 @@ describe('dynamic resolution', () => {
   });
   it('stays at 100% on a smooth 60 Hz screen', () => {
     expect(nextScale(1, 16.7, 0)).toEqual({ scale: 1, goodWindows: 0 });
+  });
+});
+
+describe('graphics quality', () => {
+  it('is Low on phones and High on computers when set to Auto', () => {
+    expect(effectiveQuality('auto', true)).toBe('low');
+    expect(effectiveQuality('auto', false)).toBe('high');
+  });
+  it('gives Ultra only to computers (a phone asking for it gets High)', () => {
+    expect(effectiveQuality('ultra', false)).toBe('ultra');
+    expect(effectiveQuality('ultra', true)).toBe('high');
+    expect(effectiveQuality('low', false)).toBe('low');
+    expect(effectiveQuality('high', true)).toBe('high');
+  });
+  it('keeps Ultra in the saved settings, and anything unknown becomes Auto', () => {
+    const saved = (quality: string) => sanitize({ ...defaultSettings(), quality } as unknown as Settings).quality;
+    expect(saved('ultra')).toBe('ultra');
+    expect(saved('extreme')).toBe('auto');
   });
 });
 

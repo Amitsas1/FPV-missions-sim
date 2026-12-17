@@ -1,11 +1,20 @@
 /**
  * Graphics quality.
+ *  - Ultra (desktop only): High, plus soft shading in corners and creases
+ *    (ambient occlusion).
  *  - High: sharp (device pixel ratio, capped at 1.5 on phones, 2 on desktop).
  *  - Low: one render pixel per screen point (much less work on phones).
  * In both, if frames take longer than ~18 ms (below 55 fps) the resolution
  * drops in 10% steps (down to 60%), and climbs back when there is headroom.
  */
-export type QualityMode = 'low' | 'high';
+export type QualityMode = 'low' | 'high' | 'ultra';
+
+/** The quality chosen in the settings ('auto' or a mode), as used on this device: Auto is Low on phones and High elsewhere; phones never get Ultra. */
+export function effectiveQuality(setting: 'auto' | QualityMode, touchScreen: boolean): QualityMode {
+  if (setting === 'auto') return touchScreen ? 'low' : 'high';
+  if (setting === 'ultra' && touchScreen) return 'high';
+  return setting;
+}
 
 export class Quality {
   mode: QualityMode = 'high';
@@ -30,7 +39,7 @@ export class Quality {
   /** Pixel ratio before dynamic scaling. */
   base(): number {
     const dpr = window.devicePixelRatio || 1;
-    return this.mode === 'high' ? Math.min(dpr, this.maxPixelRatio) : Math.min(dpr, 1);
+    return this.mode === 'low' ? Math.min(dpr, 1) : Math.min(dpr, this.maxPixelRatio);
   }
 
   apply(): void {

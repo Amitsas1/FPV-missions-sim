@@ -56,6 +56,18 @@ export interface Poly {
   detail?: boolean;
 }
 
+/**
+ * A wire or washing line: a sagging line through `points`, drawn thin, and
+ * soft (like leaves) within `radius` of it: flying into it slows and shakes
+ * the quad, and only a fast hit is a crash.
+ */
+export interface Wire {
+  points: number[][];
+  radius: number;
+  /** Soft but not drawn (the washing hanging from a line, which is drawn as cloth). */
+  hidden?: boolean;
+}
+
 /** A building or the whole town: collision boxes plus what to draw. */
 export interface Built {
   parts: Part[];
@@ -63,10 +75,11 @@ export interface Built {
   ramps: RampSpec[];
   polys: Poly[];
   models: ModelPlacement[];
+  wires: Wire[];
 }
 
 export function emptyBuilt(): Built {
-  return { parts: [], walls: [], ramps: [], polys: [], models: [] };
+  return { parts: [], walls: [], ramps: [], polys: [], models: [], wires: [] };
 }
 
 /** A flat shape, drawn only. */

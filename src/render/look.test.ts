@@ -5,11 +5,12 @@ import { createTownLayout, footprintOf } from '../world/town/layout';
 import { placeDir, placePoint } from '../world/town/place';
 import { MeshData, worldUV } from '../world/town/meshData';
 import { AutoExposure, EXPOSURE, INDOOR_SHADE, faceShade, interiorZones, isInside } from '../world/zones';
+import { createClutter } from '../world/town/clutter';
 import { LAND_TEXTURES, SURFACES, SURFACE_OF_COLOUR, surfaceIndex, surfaceOf } from './surfaces';
 
 const layout = createTownLayout();
-const pieces = townPieces(layout);
-const town: Built = { parts: pieces.flatMap((p) => p.built.parts), walls: pieces.flatMap((p) => p.built.walls), ramps: pieces.flatMap((p) => p.built.ramps), polys: pieces.flatMap((p) => p.built.polys), models: pieces.flatMap((p) => p.built.models) };
+const pieces = [...townPieces(layout), ...createClutter().pieces];
+const town: Built = { parts: pieces.flatMap((p) => p.built.parts), walls: pieces.flatMap((p) => p.built.walls), ramps: pieces.flatMap((p) => p.built.ramps), polys: pieces.flatMap((p) => p.built.polys), models: pieces.flatMap((p) => p.built.models), wires: pieces.flatMap((p) => p.built.wires) };
 
 describe('surfaces', () => {
   it('has an entry for every colour the town draws', () => {
@@ -108,7 +109,8 @@ describe('texture coordinates', () => {
     expect(new Set(g.groups.map((x) => x.surface)).size).toBe(g.groups.length);
     // walls and roofs (drawn twice: also into the sun's shadow map), and the small details (drawn once)
     expect(data.triangles).toBeLessThan(60000);
-    expect(details.triangles).toBeLessThan(95000);
+    // (step 9d added the cars' wheels and lights, washing and satellite dishes: about 10k)
+    expect(details.triangles).toBeLessThan(110000);
     (globalThis as { townTriangles?: number[] }).townTriangles = [data.triangles, details.triangles];
   });
 });

@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { FURNITURE, type FurnitureKind } from '../world/town/furniture';
+import { FURNITURE, type FurnitureKind, isOutdoor } from '../world/town/furniture';
 import { INDOOR_SHADE } from '../world/zones';
 
 /** One piece of furniture in the world: where its bottom centre is, which way it faces, how big it is. */
@@ -16,8 +16,13 @@ export interface FurniturePiece {
   size: readonly [number, number, number];
 }
 
-/** Furniture is drawn only within this distance of the camera (it is all indoors): metres, on High and on Low (phones). */
-export const FURNITURE_RANGE = { high: 50, low: 30 };
+/**
+ * Models are drawn only within this distance of the camera, metres, on High
+ * and on Low (phones): the furniture indoors, and the props outdoors (bins,
+ * gas bottles, a covered car), which are seen from further away.
+ */
+export const FURNITURE_RANGE = { high: { indoor: 50, outdoor: 85 }, low: { indoor: 30, outdoor: 55 } };
+export type FurnitureRange = (typeof FURNITURE_RANGE)['high'];
 /** How far the camera moves before the nearby pieces are worked out again, metres. */
 const RESORT = 4;
 
@@ -48,7 +53,7 @@ export class FurnitureView {
   private readonly kinds = new Map<FurnitureKind, Kind>();
   private readonly last = new THREE.Vector3(Infinity, 0, 0);
 
-  constructor(pieces: FurniturePiece[], private readonly range = FURNITURE_RANGE.high) {
+  constructor(pieces: FurniturePiece[], private readonly range: FurnitureRange = FURNITURE_RANGE.high) {
     for (const p of pieces) {
       let k = this.kinds.get(p.kind);
       if (!k) this.kinds.set(p.kind, (k = { pieces: [], meshes: [], offsets: [] }));
@@ -94,7 +99,7 @@ export class FurnitureView {
       for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
         const m = material as THREE.MeshStandardMaterial;
         // indoors the sky light does not reach: as dark as the room's walls (see zones.ts)
-        if (m.color) m.color.multiplyScalar(INDOOR_SHADE);
+        if (m.color && !isOutdoor(kind)) m.color.multiplyScalar(INDOOR_SHADE);
         // the chandeliers' bulbs glow
         if (kind === 'chandelier' && /bulb/i.test(m.name)) {
           m.emissive = new THREE.Color(0xffe0b0);
@@ -105,7 +110,8 @@ export class FurnitureView {
       inst.count = 0;
       inst.frustumCulled = false; // the nearby pieces are picked on the CPU instead
       inst.receiveShadow = true;
-      inst.castShadow = false;
+      // the bigger things outdoors cast shadows; furniture is in the rooms' shade already
+      inst.castShadow = isOutdoor(kind) && FURNITURE[kind].size[1] > 0.8;
       k.meshes.push(inst);
       k.offsets.push(norm.clone().multiply(mesh.matrixWorld));
       this.group.add(inst);
@@ -118,8 +124,9 @@ export class FurnitureView {
     const c = camera;
     if (c.distanceToSquared(this.last) < RESORT * RESORT) return;
     this.last.copy(c);
-    const r2 = this.range * this.range;
-    for (const k of this.kinds.values()) {
+    for (const [kind, k] of this.kinds) {
+      const r = isOutdoor(kind) ? this.range.outdoor : this.range.indoor;
+      const r2 = r * r;
       let n = 0;
       for (const p of k.pieces) {
         const dx = p.x - c.x;
