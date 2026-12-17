@@ -12,7 +12,7 @@ const HORIZON_LIMIT = 105;
 /**
  * On-screen display laid out like a Betaflight OSD on analog/HD goggles:
  *
- *   top left     flight mode, altitude, g-force
+ *   top left     flight mode, altitude, g-force, speed
  *   top centre   craft name
  *   top right    battery: cell voltage (sags under load), current, mAh used
  *   centre       crosshair, side bars and the artificial horizon
@@ -27,6 +27,7 @@ export class Osd {
   private readonly mode: HTMLSpanElement;
   private readonly alt: HTMLSpanElement;
   private readonly g: HTMLSpanElement;
+  private readonly speed: HTMLSpanElement;
   private readonly battFill: HTMLDivElement;
   private readonly cellV: HTMLSpanElement;
   private readonly amps: HTMLSpanElement;
@@ -49,6 +50,7 @@ export class Osd {
     span('osd-label', altRow).textContent = 'ALT ';
     this.alt = span('', altRow);
     this.g = span('', el('div', '', tl));
+    this.speed = span('', el('div', '', tl));
 
     // top centre
     el('div', 'osd-name', this.root).textContent = CRAFT_NAME;
@@ -164,6 +166,7 @@ export class Osd {
     this.text(this.mode, d.mode === 'angle' ? 'ANGL' : d.controller.airMode ? 'AIR' : 'ACRO');
     this.text(this.alt, `${s.p.y.toFixed(1)}M`);
     this.text(this.g, `${d.gForce.toFixed(1)}G`);
+    this.text(this.speed, `${Math.round(Math.hypot(s.v.x, s.v.y, s.v.z) * 3.6)}KM/H`);
 
     this.text(this.cellV, `${b.cellVoltage.toFixed(2)}V`);
     this.text(this.amps, `${b.current.toFixed(1)}A`);

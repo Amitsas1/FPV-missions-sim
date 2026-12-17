@@ -88,7 +88,14 @@ export class Battery {
   /** Seconds since the pack was plugged in, and seconds armed on it (the OSD's ON and FLY timers). */
   onTime = 0;
   flyTime = 0;
+  /**
+   * Battery management (the setting): on, the pack runs down and warns like
+   * Betaflight; off, it never empties and never warns (amps, sag and mAh still show).
+   */
+  drain = true;
 
+  /** mAh actually taken out of the pack (stays 0 while drain is off). */
+  private spent = 0;
   private slowSag = 0;
   private readonly lastMotor = [0, 0, 0, 0];
 
@@ -99,6 +106,7 @@ export class Battery {
   /** A fresh, fully charged pack. */
   plugIn(): void {
     this.used = 0;
+    this.spent = 0;
     this.current = 0;
     this.slowSag = 0;
     this.onTime = 0;
@@ -109,7 +117,7 @@ export class Battery {
 
   /** Charge left, 0..1. */
   get charge(): number {
-    return Math.max(0, 1 - this.used / this.cfg.capacity);
+    return Math.max(0, 1 - this.spent / this.cfg.capacity);
   }
 
   get restingVoltage(): number {
@@ -152,6 +160,7 @@ export class Battery {
     // the current sensor reading settles in ~30 ms
     this.current += (amps - this.current) * (1 - Math.exp(-dt / 0.03));
     this.used += (amps * dt) / 3.6;
+    if (this.drain) this.spent += (amps * dt) / 3.6;
 
     const r = this.resistanceScale();
     // polarisation: settles towards I × R_slow, slowly
@@ -166,6 +175,7 @@ export class Battery {
 
   /** 'ok', or which warning the OSD should flash. */
   get warning(): 'ok' | 'low' | 'critical' {
+    if (!this.drain) return 'ok';
     const v = this.cellVoltage;
     if (v < this.cfg.criticalCell) return 'critical';
     if (v < this.cfg.lowCell) return 'low';

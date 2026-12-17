@@ -19,6 +19,8 @@ export interface Settings {
   airMode: boolean;
   /** How easily you crash: Easy never, Normal above ~17 km/h, Hard above ~13 km/h (straight into a wall). */
   crashes: Toughness;
+  /** Battery management: the pack runs down and warns LOW BATTERY at 3.5 V a cell. Off: it never empties. */
+  battery: boolean;
   /** FPV camera tilt, degrees (0–60). */
   uptilt: number;
   /** Horizontal field of view, degrees. */
@@ -42,6 +44,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   flightMode: 'angle',
   airMode: true,
   crashes: 'normal',
+  battery: true,
   uptilt: 25,
   fov: 110,
   camera: 'fpv',
@@ -132,6 +135,7 @@ export function sanitize(s: Settings): Settings {
     flightMode: s.flightMode === 'acro' ? 'acro' : 'angle',
     airMode: s.airMode !== false,
     crashes: s.crashes === 'easy' || s.crashes === 'hard' ? s.crashes : 'normal',
+    battery: s.battery !== false,
     uptilt: num(s.uptilt, 0, 60, DEFAULT_SETTINGS.uptilt),
     fov: num(s.fov, 70, 150, DEFAULT_SETTINGS.fov),
     camera: s.camera === 'chase' ? 'chase' : 'fpv',

@@ -51,6 +51,17 @@ describe('battery', () => {
     expect(b.warning).not.toBe('ok');
   });
 
+  it('with battery management off it never runs down or warns', () => {
+    const b = new Battery();
+    b.drain = false;
+    run(b, hover * 1.3, 240);
+    expect(b.used).toBeGreaterThan(1000);
+    expect(b.charge).toBe(1);
+    run(b, hover, 2);
+    expect(b.cellVoltage).toBeGreaterThan(4);
+    expect(b.warning).toBe('ok');
+  });
+
   it('draws only the electronics while disarmed, and timers split ON from FLY', () => {
     const b = new Battery();
     run(b, 0, 2, false);
