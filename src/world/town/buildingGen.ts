@@ -1,9 +1,10 @@
 import { type AABB, box, toLocal } from '../collision';
-import { type Built, type Part, addWall, emptyBuilt } from './built';
+import { type Built, type Part, addPoly, addWall, emptyBuilt } from './built';
 import { Frame } from './frame';
 import { garageParts } from './garage';
-import { churchDome, houseParts, houseRandom, roofClutter } from './houses';
-import { buildInterior, planInterior, stairZone } from './interiors';
+import { archHead, stainedGlass } from './arches';
+import { type Face, HOUSE_COLOURS, churchDome, houseParts, houseRandom, roofClutter, wallFaces } from './houses';
+import { CEILING_PAINT, INTERIOR_PAINTS, buildInterior, planInterior, stairZone } from './interiors';
 import type { BuildingSpec, Side, TownLayout } from './layout';
 import { type Place, placeBox, placeTurn } from './place';
 import type { Rect } from './rects';
@@ -26,7 +27,9 @@ export const STONE = 0xd6cbb6;
 /** Wooden landings in the bell tower, the bell, and the floors laid inside hollow buildings. */
 export const LANDING_WOOD = 0x8a6a4a;
 export const BELL = 0x8a6a3a;
-export const FLOOR_TILES = 0xb59878;
+/** Patterned cement tiles (the colour is in the texture; this near-white only tints it): ground floors, and a cooler one upstairs. */
+export const FLOOR_TILES = 0xf2eee6;
+export const FLOOR_TILES_UP = 0xe4e8ec;
 
 const opposite: Record<Side, Side> = { n: 's', s: 'n', e: 'w', w: 'e' };
 
@@ -89,6 +92,7 @@ function wall(
   t: number,
   openings: WallOpening[],
   colour: number,
+  inside = colour,
 ): void {
   const { x0, x1, z0, z1 } = spec;
   // north/south walls run along x and cover the corners; east/west walls fit between them
@@ -99,7 +103,54 @@ function wall(
   const holes = openings.map((o) => ({ s0: o.s - o.w / 2, s1: o.s + o.w / 2, t0: o.y0, t1: o.y1 }));
   const [d0, d1] =
     side === 'n' ? [z0, z0 + t] : side === 's' ? [z1 - t, z1] : side === 'w' ? [x0, x0 + t] : [x1 - t, x1];
-  addWall(out, { s: alongX ? 0 : 2, t: 1, d: alongX ? 2 : 0, outer, holes, d0, d1, colour });
+  // the inside face is +d on the north and west walls, -d on the south and east
+  const insidePos = side === 'n' || side === 'w';
+  addWall(out, { s: alongX ? 0 : 2, t: 1, d: alongX ? 2 : 0, outer, holes, d0, d1, colour, ...(insidePos ? { colour2: inside } : { colour1: inside }) });
+}
+
+/** Which way into the building is along the wall's thickness axis (+1 or -1). */
+function insideSign(side: Side): 1 | -1 {
+  return side === 'n' || side === 'w' ? 1 : -1;
+}
+
+/** The wall on `side` as a round-arch wall (axes and thickness). */
+function archWall(spec: BuildingSpec, side: Side, t: number) {
+  const { x0, x1, z0, z1 } = spec;
+  const alongX = side === 'n' || side === 's';
+  const [d0, d1] = side === 'n' ? [z0, z0 + t] : side === 's' ? [z1 - t, z1] : side === 'w' ? [x0, x0 + t] : [x1 - t, x1];
+  return { s: (alongX ? 0 : 2) as 0 | 2, d: (alongX ? 2 : 0) as 0 | 2, d0, d1 };
+}
+
+/** The colour the inside of a hollow building is painted (the church stays bare stone). */
+export function interiorPaint(spec: BuildingSpec): number {
+  if (spec.interior === 'church') return spec.colour;
+  return INTERIOR_PAINTS[Math.floor(houseRandom(`${spec.id}/paint`)() * INTERIOR_PAINTS.length)];
+}
+
+/**
+ * A frame round an opening of a hollow building, on both faces of the
+ * wall: dressed stone outside, white-painted wood inside (drawn only, so
+ * it never narrows the hole you fly through).
+ */
+function openingFrame(out: Built, spec: BuildingSpec, side: Side, o: WallOpening, t: number, sill: boolean): void {
+  const face = wallFaces(spec.x0, spec.z0, spec.x1, spec.z1).find((f) => f.side === side) as Face;
+  // the face's own s runs from one corner: turn the opening's world position into it
+  const s = side === 's' ? o.s - spec.x0 : side === 'n' ? spec.x1 - o.s : side === 'e' ? spec.z1 - o.s : o.s - spec.z0;
+  const s0 = s - o.w / 2;
+  const s1 = s + o.w / 2;
+  const fw = 0.11;
+  const strips: [number, number, number, number][] = [
+    [s0 - fw, s0, o.y0, o.y1 + fw],
+    [s1, s1 + fw, o.y0, o.y1 + fw],
+    [s0, s1, o.y1, o.y1 + fw],
+  ];
+  if (sill) strips.push([s0 - fw, s1 + fw, o.y0 - fw, o.y0]);
+  const inward = face.out.map((v) => -v);
+  for (const [a, b, y0, y1] of strips) {
+    addPoly(out, [face.at(a, y0, 0.03), face.at(b, y0, 0.03), face.at(b, y1, 0.03), face.at(a, y1, 0.03)], face.out, HOUSE_COLOURS.dressed, true);
+    const d = -t - 0.02;
+    addPoly(out, [face.at(a, y0, d), face.at(b, y0, d), face.at(b, y1, d), face.at(a, y1, d)], inward, CEILING_PAINT.cornice, true);
+  }
 }
 
 /** Wall length range along its own axis (for placing openings). */
@@ -130,7 +181,7 @@ export function frontDoorA(spec: BuildingSpec): number {
 /** The interior plan (doors, dividing wall, stairs) of a hollow building. */
 export function shellPlan(spec: BuildingSpec) {
   const frame = new Frame(spec);
-  return { frame, plan: planInterior(frame, spec.interior ?? 'house', frontDoorA(spec), OPENINGS.wall, spec.floors, spec.floorHeight) };
+  return { frame, plan: planInterior(frame, spec.interior ?? 'house', frontDoorA(spec), OPENINGS.wall, spec.floors, spec.floorHeight, interiorPaint(spec)) };
 }
 
 /**
@@ -147,6 +198,8 @@ function shellParts(spec: BuildingSpec, out: Built): void {
   const sides: Side[] = ['n', 's', 'e', 'w'];
   const frame = new Frame(spec);
   const doorA = frontDoorA(spec);
+  const paint = interiorPaint(spec);
+  const glassPick = houseRandom(`${spec.id}/glass`);
 
   for (const side of sides) {
     const [s0, s1] = wallSpan(spec, side, t);
@@ -173,7 +226,18 @@ function shellParts(spec: BuildingSpec, out: Built): void {
         }
       }
     }
-    wall(out, spec, side, 0, h - 0.3, t, openings, spec.colour);
+    wall(out, spec, side, 0, h - 0.3, t, openings, spec.colour, paint);
+    for (const o of openings) {
+      if (tall) {
+        // the church: round-topped doors, and round-topped windows of coloured glass
+        const aw = archWall(spec, side, t);
+        archHead(out, aw, o.s - o.w / 2, o.s + o.w / 2, o.y1, spec.colour);
+        if (o.y0 > 0) stainedGlass(out, aw, o.s - o.w / 2, o.s + o.w / 2, o.y0, o.y1, insideSign(side), glassPick);
+      } else {
+        // open windows and doors you can fly through, with a frame round them
+        openingFrame(out, spec, side, o, t, o.y0 % fh > 0.01);
+      }
+    }
   }
 
   // rooms, stairs and furniture; each upper floor has a hole over the stairs below it
@@ -181,13 +245,13 @@ function shellParts(spec: BuildingSpec, out: Built): void {
   const ix1 = spec.x1 - t;
   const iz0 = spec.z0 + t;
   const iz1 = spec.z1 - t;
-  const plan = planInterior(frame, spec.interior ?? 'house', doorA, t, spec.floors, fh);
+  const plan = planInterior(frame, spec.interior ?? 'house', doorA, t, spec.floors, fh, paint);
   if (spec.interior) buildInterior(out, frame, spec.interior, plan);
   for (let f = 1; f < spec.floors; f++) {
     const y = f * fh;
     const z = stairZone(frame, plan, f - 1);
     const hole = footprint(frame.box(z.a0, z.a1, z.b0, z.b1, 0, 0));
-    slab(out, ix0, iz0, ix1, iz1, y - OPENINGS.slab, y, [hole], SLAB_COLOUR, tall ? STONE : FLOOR_TILES);
+    slab(out, ix0, iz0, ix1, iz1, y - OPENINGS.slab, y, [hole], SLAB_COLOUR, tall ? STONE : FLOOR_TILES_UP);
   }
   // a floor laid inside (drawn only: the ground is what you land on)
   parts.push({ b: box(ix0, -0.05, iz0, ix1, 0.02, iz1), colour: tall ? STONE : FLOOR_TILES, solid: false, drawn: true });

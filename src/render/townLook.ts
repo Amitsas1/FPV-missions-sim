@@ -42,6 +42,9 @@ const QUALITY = {
 /** How strongly each weathered surface gets stains and streaks (others stay clean). */
 const WEATHERED: Partial<Record<string, number>> = { plaster: 1, sandstone: 0.8, stone: 0.7, concrete: 1, roof: 0.8 };
 
+/** How brightly the church's coloured glass glows (times its colour). */
+const GLASS_GLOW = 1.0;
+
 /** Colour of the stone in the terrace walls (light limestone). */
 const DRYSTONE_TINT = 0xc9bea6;
 
@@ -95,6 +98,8 @@ export class TownLook {
     SURFACES.forEach((s, i) => {
       const k = WEATHERED[s.name];
       if (k) this.materials[i].colorNode = materialColor.mul(this.weathering(k));
+      // coloured glass shines with the daylight behind it
+      if (s.name === 'glass') this.materials[i].emissiveNode = vertexColor().rgb.mul(GLASS_GLOW);
     });
 
     // light: blue sky from above, warm bounce from the pale stone below, and the sun

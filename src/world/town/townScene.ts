@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { FURNITURE_RANGE, type FurniturePiece, FurnitureView } from '../../render/furniture';
 import { farLandGeometry, roadGeometry } from '../../render/landscape';
 import { surfaceIndex, surfaceOf } from '../../render/surfaces';
 import { TerrainView } from '../../render/terrainView';
@@ -12,7 +13,7 @@ import { houseTint } from './houses';
 import { canopyOf, trunkOf } from './trees';
 import { MeshData } from './meshData';
 import { createVillage } from './layout';
-import { placeBox } from './place';
+import { placeBox, placePoint } from './place';
 
 /**
  * The town: one geometry, drawn with one material per surface (plaster,
@@ -53,14 +54,25 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   );
   const plain = surfaceIndex('plain');
   const details = new MeshData(rgb, () => ({ surface: plain, tile: [1, 1] }), shade);
+  // plain boxes standing in for the furniture until its 3D models have loaded
+  const standIns = new MeshData(rgb, () => ({ surface: plain, tile: [1, 1] }), shade);
+  const furniture: FurniturePiece[] = [];
   // each building in its own coordinates, turned and raised onto its plot as it is added
   const pieces = townPieces(layout);
   for (const { built, place, spec } of pieces) {
-    data.place = details.place = place;
+    data.place = details.place = standIns.place = place;
     // no two houses quite the same colour, and every wall a little dirtier near the ground
     data.tint = details.tint = spec && spec.kind === 'block' ? houseTint(spec) : 1;
     data.weather = spec !== null;
-    for (const p of built.parts) if (p.drawn) (p.detail ? details : data).box(p.b, p.colour);
+    for (const p of built.parts) if (p.drawn) (p.furniture ? standIns : p.detail ? details : data).box(p.b, p.colour);
+    for (const m of built.models) {
+      // the model fills its box: across it is its width, along its yaw its depth
+      const turned = Math.abs(Math.sin(m.yaw)) > 0.5;
+      const sx = m.box.max.x - m.box.min.x;
+      const sz = m.box.max.z - m.box.min.z;
+      const [x, y, z] = placePoint(place, (m.box.min.x + m.box.max.x) / 2, m.box.min.y, (m.box.min.z + m.box.max.z) / 2);
+      furniture.push({ kind: m.kind, x, y, z, yaw: m.yaw + (place?.yaw ?? 0), size: [turned ? sz : sx, m.box.max.y - m.box.min.y, turned ? sx : sz] });
+    }
     for (const w of built.walls) data.wall(w);
     for (const r of built.ramps) data.ramp(r);
     for (const q of built.polys) (q.detail ? details : data).polygon(q.points, q.outward, q.colour);
@@ -72,6 +84,19 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   const small = new THREE.Mesh(toGeometry(details), look.materials);
   small.receiveShadow = true;
   scene.add(small);
+
+  // the furniture: 3D models, with plain boxes in their place until they have loaded
+  const boxes = new THREE.Mesh(toGeometry(standIns), look.materials);
+  boxes.receiveShadow = true;
+  scene.add(boxes);
+  const furnitureView = new FurnitureView(furniture, opts.landDetail < 1 ? FURNITURE_RANGE.low : FURNITURE_RANGE.high);
+  scene.add(furnitureView.group);
+  void furnitureView.ready.then((ok) => {
+    if (ok) {
+      scene.remove(boxes);
+      boxes.geometry.dispose();
+    }
+  });
 
   // the trees: detailed near the camera (fewer on phones), simple further away
   const treeView = new TreeView(trees, look.trees, opts.landDetail < 1 ? TREE_DETAIL.low : TREE_DETAIL.high);
@@ -105,6 +130,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
     update: (camera) => {
       terrain.update(camera);
       treeView.update(camera);
+      furnitureView.update(camera);
     },
   };
 }

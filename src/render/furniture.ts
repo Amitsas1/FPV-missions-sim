@@ -1,0 +1,142 @@
+import * as THREE from 'three/webgpu';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { FURNITURE, type FurnitureKind } from '../world/town/furniture';
+import { INDOOR_SHADE } from '../world/zones';
+
+/** One piece of furniture in the world: where its bottom centre is, which way it faces, how big it is. */
+export interface FurniturePiece {
+  kind: FurnitureKind;
+  x: number;
+  y: number;
+  z: number;
+  /** Turn about the up axis (0: its front faces world +z). */
+  yaw: number;
+  /** [width, height, depth] in its own frame (front to back is depth). */
+  size: readonly [number, number, number];
+}
+
+/** Furniture is drawn only within this distance of the camera (it is all indoors): metres, on High and on Low (phones). */
+export const FURNITURE_RANGE = { high: 50, low: 30 };
+/** How far the camera moves before the nearby pieces are worked out again, metres. */
+const RESORT = 4;
+
+/** The parts of one model, ready to draw many times. */
+interface Kind {
+  pieces: FurniturePiece[];
+  meshes: THREE.InstancedMesh[];
+  /** Each mesh's own transform, inside a model squeezed to a 1 m cube (bottom centre at the origin). */
+  offsets: THREE.Matrix4[];
+}
+
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _p = new THREE.Vector3();
+const _s = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+
+/**
+ * The furniture inside the buildings: free CC0 models from Poly Haven
+ * (public/models), each drawn once per kind for all its pieces
+ * (instancing). Only pieces near the camera are drawn. `ready` resolves
+ * true once every model has loaded, false if any failed: then none are
+ * shown and the plain stand-in boxes stay.
+ */
+export class FurnitureView {
+  readonly group = new THREE.Group();
+  readonly ready: Promise<boolean>;
+  private readonly kinds = new Map<FurnitureKind, Kind>();
+  private readonly last = new THREE.Vector3(Infinity, 0, 0);
+
+  constructor(pieces: FurniturePiece[], private readonly range = FURNITURE_RANGE.high) {
+    for (const p of pieces) {
+      let k = this.kinds.get(p.kind);
+      if (!k) this.kinds.set(p.kind, (k = { pieces: [], meshes: [], offsets: [] }));
+      k.pieces.push(p);
+    }
+    this.group.visible = false;
+    this.ready = this.load();
+  }
+
+  private async load(): Promise<boolean> {
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    const results = await Promise.all(
+      [...this.kinds].map(async ([kind, k]) => {
+        try {
+          const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}models/${FURNITURE[kind].file}.glb`);
+          this.build(kind, k, gltf.scene);
+          return true;
+        } catch (err) {
+          console.warn(`Furniture model ${kind} did not load; plain boxes are drawn instead.`, err);
+          return false;
+        }
+      }),
+    );
+    const ok = results.every(Boolean);
+    this.group.visible = ok;
+    this.last.set(Infinity, 0, 0); // place the nearby pieces on the next update
+    return ok;
+  }
+
+  private build(kind: FurnitureKind, k: Kind, root: THREE.Object3D): void {
+    root.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(root);
+    const size = bounds.getSize(new THREE.Vector3());
+    const centre = bounds.getCenter(new THREE.Vector3());
+    // squeeze the model into a 1 m cube standing on the origin
+    const norm = new THREE.Matrix4()
+      .makeScale(1 / size.x, 1 / size.y, 1 / size.z)
+      .multiply(new THREE.Matrix4().makeTranslation(-centre.x, -bounds.min.y, -centre.z));
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        const m = material as THREE.MeshStandardMaterial;
+        // indoors the sky light does not reach: as dark as the room's walls (see zones.ts)
+        if (m.color) m.color.multiplyScalar(INDOOR_SHADE);
+        // the chandeliers' bulbs glow
+        if (kind === 'chandelier' && /bulb/i.test(m.name)) {
+          m.emissive = new THREE.Color(0xffe0b0);
+          m.emissiveIntensity = 1.5;
+        }
+      }
+      const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, k.pieces.length);
+      inst.count = 0;
+      inst.frustumCulled = false; // the nearby pieces are picked on the CPU instead
+      inst.receiveShadow = true;
+      inst.castShadow = false;
+      k.meshes.push(inst);
+      k.offsets.push(norm.clone().multiply(mesh.matrixWorld));
+      this.group.add(inst);
+    });
+  }
+
+  /** Shows the pieces near the camera (call every frame; it only works when the camera has moved a few metres). */
+  update(camera: THREE.Vector3): void {
+    if (!this.group.visible) return;
+    const c = camera;
+    if (c.distanceToSquared(this.last) < RESORT * RESORT) return;
+    this.last.copy(c);
+    const r2 = this.range * this.range;
+    for (const k of this.kinds.values()) {
+      let n = 0;
+      for (const p of k.pieces) {
+        const dx = p.x - c.x;
+        const dy = p.y - c.y;
+        const dz = p.z - c.z;
+        if (dx * dx + dy * dy + dz * dz > r2) continue;
+        _m.compose(_p.set(p.x, p.y, p.z), _q.setFromAxisAngle(UP, p.yaw), _s.set(p.size[0], p.size[1], p.size[2]));
+        k.meshes.forEach((mesh, i) => {
+          mesh.setMatrixAt(n, _m.clone().multiply(k.offsets[i]));
+        });
+        n++;
+      }
+      for (const mesh of k.meshes) {
+        mesh.count = n;
+        mesh.visible = n > 0;
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+  }
+}

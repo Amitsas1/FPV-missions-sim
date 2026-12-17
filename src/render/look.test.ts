@@ -9,7 +9,7 @@ import { LAND_TEXTURES, SURFACES, SURFACE_OF_COLOUR, surfaceIndex, surfaceOf } f
 
 const layout = createTownLayout();
 const pieces = townPieces(layout);
-const town: Built = { parts: pieces.flatMap((p) => p.built.parts), walls: pieces.flatMap((p) => p.built.walls), ramps: pieces.flatMap((p) => p.built.ramps), polys: pieces.flatMap((p) => p.built.polys) };
+const town: Built = { parts: pieces.flatMap((p) => p.built.parts), walls: pieces.flatMap((p) => p.built.walls), ramps: pieces.flatMap((p) => p.built.ramps), polys: pieces.flatMap((p) => p.built.polys), models: pieces.flatMap((p) => p.built.models) };
 
 describe('surfaces', () => {
   it('has an entry for every colour the town draws', () => {
@@ -18,6 +18,7 @@ describe('surfaces', () => {
     for (const w of town.walls) {
       used.add(w.colour);
       if (w.colour2 !== undefined) used.add(w.colour2);
+      if (w.colour1 !== undefined) used.add(w.colour1);
     }
     for (const r of town.ramps) used.add(r.colour);
     for (const q of town.polys) used.add(q.colour);
@@ -97,7 +98,7 @@ describe('texture coordinates', () => {
     const details = new MeshData(() => [1, 1, 1]);
     for (const { built, place } of pieces) {
       data.place = details.place = place;
-      for (const p of built.parts) if (p.drawn) (p.detail ? details : data).box(p.b, p.colour);
+      for (const p of built.parts) if (p.drawn && !p.furniture) (p.detail ? details : data).box(p.b, p.colour);
       for (const w of built.walls) data.wall(w);
       for (const r of built.ramps) data.ramp(r);
       for (const q of built.polys) (q.detail ? details : data).polygon(q.points, q.outward, q.colour);

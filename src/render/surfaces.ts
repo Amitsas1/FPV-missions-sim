@@ -1,7 +1,8 @@
-import { BELL, CHURCH_DOME, FLOOR_TILES, LANDING_WOOD, PAVING_COLOURS, SLAB_COLOUR, STONE } from '../world/town/buildingGen';
+import { BELL, CHURCH_DOME, FLOOR_TILES, FLOOR_TILES_UP, LANDING_WOOD, PAVING_COLOURS, SLAB_COLOUR, STONE } from '../world/town/buildingGen';
 import { HOUSE_COLOURS as H } from '../world/town/houses';
 import { GARAGE_COLOURS } from '../world/town/garage';
-import { INTERIOR_COLOURS as C } from '../world/town/interiors';
+import { LEAD, STAINED_GLASS, STAINED_OUTSIDE } from '../world/town/arches';
+import { CEILING_PAINT, INTERIOR_COLOURS as C, INTERIOR_PAINTS, RUG_COLOURS } from '../world/town/interiors';
 import { ROOF_PALE, ROOF_TERRACOTTA, SPECIAL_COLOURS, WALL_COLOURS } from '../world/town/layout';
 
 /**
@@ -12,7 +13,7 @@ import { ROOF_PALE, ROOF_TERRACOTTA, SPECIAL_COLOURS, WALL_COLOURS } from '../wo
  * house keeps its own plaster colour but gets real plaster grain, cracks
  * and stains. Plain surfaces (fabric, beds, cars) stay a flat colour.
  */
-export type SurfaceName = 'plain' | 'plaster' | 'stone' | 'roof' | 'paving' | 'asphalt' | 'concrete' | 'wood' | 'sandstone';
+export type SurfaceName = 'plain' | 'plaster' | 'stone' | 'roof' | 'paving' | 'asphalt' | 'concrete' | 'wood' | 'sandstone' | 'tiles' | 'glass';
 
 export interface Surface {
   name: SurfaceName;
@@ -33,6 +34,10 @@ export const SURFACES: readonly Surface[] = [
   { name: 'concrete', texture: 'concrete', tile: [4, 2], roughness: 0.92 },
   { name: 'wood', texture: 'wood', tile: [2, 2], roughness: 0.7 },
   { name: 'sandstone', texture: 'sandstone', tile: [2.2, 2.2], roughness: 0.92 },
+  // patterned cement floor tiles: a coloured texture (made by tools/make-tiles.py), 4 x 4 tiles of 20 cm
+  { name: 'tiles', texture: 'tiles', tile: [0.8, 0.8], roughness: 0.55 },
+  // the church's coloured glass, glowing from inside (see TownLook)
+  { name: 'glass', texture: null, tile: [1, 1], roughness: 0.3 },
 ];
 
 /** Index of a surface in SURFACES. */
@@ -48,6 +53,8 @@ export const SURFACE_OF_COLOUR: ReadonlyMap<number, SurfaceName> = new Map<numbe
   [SPECIAL_COLOURS.bridge, 'plaster'],
   [C.plaster, 'plaster'],
   [SLAB_COLOUR, 'plaster'],
+  ...INTERIOR_PAINTS.map((c) => [c, 'plaster'] as [number, SurfaceName]),
+  [CEILING_PAINT.cornice, 'plaster'],
   // stone: church, tower, columns, fountain, counters, the church floor
   [SPECIAL_COLOURS.church, 'stone'],
   [SPECIAL_COLOURS.tower, 'stone'],
@@ -70,8 +77,10 @@ export const SURFACE_OF_COLOUR: ReadonlyMap<number, SurfaceName> = new Map<numbe
   [GARAGE_COLOURS.column, 'concrete'],
   [GARAGE_COLOURS.ramp, 'concrete'],
   [GARAGE_COLOURS.floor, 'concrete'],
-  // wood: floors, furniture, pews and the tower landings
-  [FLOOR_TILES, 'wood'],
+  // patterned tiles on the floors of houses, shops and the café
+  [FLOOR_TILES, 'tiles'],
+  [FLOOR_TILES_UP, 'tiles'],
+  // wood: furniture, pews and the tower landings
   [LANDING_WOOD, 'wood'],
   [C.wood, 'wood'],
   [C.darkWood, 'wood'],
@@ -103,6 +112,16 @@ export const SURFACE_OF_COLOUR: ReadonlyMap<number, SurfaceName> = new Map<numbe
   [C.metal, 'plain'],
   [C.bed, 'plain'],
   [C.red, 'plain'],
+  [C.plant, 'plain'],
+  // painted ceiling lines and roses, rugs, the church's lead and outside of its glass
+  [CEILING_PAINT.band, 'plain'],
+  [CEILING_PAINT.line, 'plain'],
+  [CEILING_PAINT.rose, 'plain'],
+  ...Object.values(RUG_COLOURS).map((c) => [c, 'plain'] as [number, SurfaceName]),
+  [LEAD, 'plain'],
+  ...STAINED_OUTSIDE.map((c) => [c, 'plain'] as [number, SurfaceName]),
+  // coloured glass, seen from inside
+  ...STAINED_GLASS.map((c) => [c, 'glass'] as [number, SurfaceName]),
   ...GARAGE_COLOURS.cars.map((c) => [c, 'plain'] as [number, SurfaceName]),
 ]);
 
