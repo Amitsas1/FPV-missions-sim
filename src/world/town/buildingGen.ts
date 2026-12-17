@@ -191,9 +191,10 @@ function shellParts(spec: BuildingSpec, out: Built): void {
   }
   // a floor laid inside (drawn only: the ground is what you land on)
   parts.push({ b: box(ix0, -0.05, iz0, ix1, 0.02, iz1), colour: tall ? STONE : FLOOR_TILES, solid: false, drawn: true });
-  // roof over everything: a light ceiling underneath, roof colour on top
-  parts.push({ b: box(spec.x0, h - 0.3, spec.z0, spec.x1, h - 0.06, spec.z1), colour: SLAB_COLOUR, solid: true, drawn: true });
-  parts.push({ b: box(spec.x0, h - 0.06, spec.z0, spec.x1, h, spec.z1), colour: spec.roof, solid: true, drawn: true });
+  // roof over everything: a thin light ceiling underneath, roof colour on top
+  // (the ceiling's hidden top stays well below the roof's, so they never flicker)
+  parts.push({ b: box(spec.x0, h - 0.3, spec.z0, spec.x1, h - 0.24, spec.z1), colour: SLAB_COLOUR, solid: true, drawn: true });
+  parts.push({ b: box(spec.x0, h - 0.24, spec.z0, spec.x1, h, spec.z1), colour: spec.roof, solid: true, drawn: true });
   if (tall) {
     // the church: a dome over the middle of the nave
     churchDome(out, (spec.x0 + spec.x1) / 2, (spec.z0 + spec.z1) / 2, h, 3.4, spec.colour, CHURCH_DOME);

@@ -22,6 +22,7 @@ const FIELDS: { title: string; fields: Field[] }[] = [
           ['hard', 'Hard: crash above 13 km/h'],
         ],
       },
+      { key: 'battery', label: 'Battery drains', kind: 'toggle' },
     ],
   },
   {

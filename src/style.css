@@ -5,7 +5,7 @@ html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: 
 #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 #ui { position: fixed; inset: 0; pointer-events: none; }
 
-.debug { position: absolute; bottom: max(8px, env(safe-area-inset-bottom)); left: max(8px, env(safe-area-inset-left));
+.debug { position: absolute; bottom: max(8px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
   padding: 8px 10px; border-radius: 6px; background: rgba(8, 11, 16, 0.72);
   font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre; }
 .debug b { color: #3fd8e8; font-weight: 600; }
@@ -13,18 +13,40 @@ html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: 
 .fatal { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center;
   background: #0b0e13; font-size: 16px; line-height: 1.5; }
 
-/* ---- OSD (Betaflight-style white text with a black edge) ---- */
-.osd { position: absolute; inset: 0; color: #fff; font: 600 15px/1.45 ui-monospace, Menlo, Consolas, monospace;
-  letter-spacing: 0.05em; text-shadow: 0 0 2px #000, 1px 1px 0 #000, -1px -1px 0 #000; white-space: pre; }
-.osd-status { position: absolute; top: 18%; left: 50%; transform: translateX(-50%); padding: 4px 10px; }
+/* front props seen by the FPV camera, under the OSD */
+.props-view { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* ---- OSD (Betaflight-style: wide-spaced white characters with a black edge) ---- */
+.osd { position: absolute; inset: 0; color: #fff; font: 700 17px/1.35 ui-monospace, Menlo, Consolas, monospace;
+  letter-spacing: 0.32em; text-shadow: 0 0 2px #000, 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
+  white-space: pre; --edge: max(18px, env(safe-area-inset-left)); --edge-r: max(18px, env(safe-area-inset-right)); }
+.osd-big { font-size: 1.45em; }
+.osd-label { font-size: 0.75em; letter-spacing: 0.05em; }
+.osd-tl { position: absolute; left: var(--edge); top: max(12px, env(safe-area-inset-top)); }
+.osd-tr { position: absolute; right: var(--edge-r); top: max(12px, env(safe-area-inset-top)); text-align: right; }
+.osd-name { position: absolute; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%);
+  font-size: 1.3em; letter-spacing: 0.55em; opacity: 0.85; }
+.osd-bl { position: absolute; left: var(--edge); bottom: max(12px, env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 4px; }
+.osd-stack { font-size: 0.6em; line-height: 1; letter-spacing: 0; margin-left: 10px; }
+.osd-stack:first-child { margin-left: 0; }
+.osd-batt-row { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.osd-batt { position: relative; width: 13px; height: 26px; border: 2px solid #fff; border-radius: 2px;
+  box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000; }
+.osd-batt::before { content: ''; position: absolute; left: 2px; right: 2px; top: -6px; height: 3px; background: #fff; box-shadow: 0 0 0 1px #000; }
+.osd-batt-fill { position: absolute; left: 1px; right: 1px; bottom: 1px; background: #fff; }
+.osd.batt-low .osd-batt-row .osd-big { animation: osd-blink 0.8s steps(1) infinite; }
+.osd-center { position: absolute; left: 50%; top: 50%; width: min(52vh, 46vw); transform: translate(-50%, -50%); overflow: visible;
+  fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: square; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
+.osd-center circle { stroke-width: 1.8; }
+.osd-bar circle { fill: #fff; stroke: none; }
+.osd-ah line { stroke-width: 2.6; }
+.osd-status { position: absolute; top: 18%; left: 50%; transform: translateX(-50%); padding: 4px 10px; font-size: 0.85em; letter-spacing: 0.08em; }
 .osd-status.warn { color: #ffcc4d; }
 .osd-status.bad { color: #ff5a64; }
-.osd-left { position: absolute; left: max(24px, env(safe-area-inset-left)); top: 42%; }
-.osd-right { position: absolute; right: max(24px, env(safe-area-inset-right)); top: 42%; text-align: right; }
-.osd-cross { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px;
-  border: 2px solid rgba(255, 255, 255, 0.75); border-radius: 50%; box-shadow: 0 0 2px #000; }
-.osd-help { position: absolute; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right));
-  padding: 8px 12px; border-radius: 6px; background: rgba(8, 11, 16, 0.6); font-size: 12px; font-weight: 400; text-shadow: none; }
+.osd-warn { position: absolute; top: 70%; left: 50%; transform: translateX(-50%); font-size: 1.1em; animation: osd-blink 0.8s steps(1) infinite; }
+@keyframes osd-blink { 50% { opacity: 0; } }
+.osd-help { position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + 110px); right: max(8px, env(safe-area-inset-right));
+  padding: 8px 12px; border-radius: 6px; background: rgba(8, 11, 16, 0.6); font-size: 12px; font-weight: 400; text-shadow: none; letter-spacing: 0; line-height: 1.45; }
 .osd-help b { color: #3fd8e8; font-weight: 600; }
 
 /* ---- settings panel ---- */
@@ -98,10 +120,13 @@ html, body { touch-action: none; -webkit-user-select: none; user-select: none; -
 .panel-backdrop { z-index: 10; }
 .panel-note { margin: 6px 0 0; color: #8b95a7; font-size: 13px; line-height: 1.4; }
 
-/* phones: debug readout to the top-left so it doesn't cover the left stick */
+/* phones: smaller OSD, out of the way of the touch buttons */
 @media (pointer: coarse) {
-  .debug { bottom: auto; top: max(8px, env(safe-area-inset-top)); font-size: 10px; padding: 5px 7px; }
-  .osd { font-size: 13px; }
+  .debug { font-size: 10px; padding: 5px 7px; }
+  .osd { font-size: 12px; }
+  /* the touch buttons sit top centre: the craft name goes under them */
+  .osd-name { top: calc(max(8px, env(safe-area-inset-top)) + 48px); }
+  .osd-help { top: calc(max(12px, env(safe-area-inset-top)) + 84px); }
 }
 
 /* ---- "turn your phone" ---- */

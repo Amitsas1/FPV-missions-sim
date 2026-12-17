@@ -19,6 +19,9 @@ import { placeBox } from './place';
  * stone, roof tiles, ...), so about ten draw calls. Collision boxes cover
  * exactly what is drawn. The materials and light come from `look`.
  */
+/** Kept off the clearance for slopes and for what stands beside the spot below, metres. */
+const CLEARANCE_MARGIN = 10;
+
 export function createTown(look: TownLook, opts: { landDetail: number } = { landDetail: 1 }): Level & { terrain: TerrainView } {
   const { layout, land, trees } = createVillage();
   const zones = interiorZones(layout);
@@ -75,7 +78,16 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   scene.add(treeView.group);
 
   // solid: the buildings and the tree trunks; soft: the trees' leaves
-  const solids = pieces.flatMap(({ built, place }) => built.parts.filter((p) => p.solid).map((p) => placeBox(p.b, place)));
+  const parts = pieces.flatMap(({ built, place }) => built.parts.map((p) => ({ ...p, b: placeBox(p.b, place) })));
+  const solids = parts.filter((p) => p.solid).map((p) => p.b);
+  // the most anything stands above the land under it (the bell tower; trees are lower)
+  let tallest = 0;
+  for (const { b } of parts) {
+    // a turned box is in its building's coordinates: measure from the building's own spot
+    const x = b.turn ? b.turn.x : (b.min.x + b.max.x) / 2;
+    const z = b.turn ? b.turn.z : (b.min.z + b.max.z) / 2;
+    tallest = Math.max(tallest, b.max.y - land.height(x, z));
+  }
   for (const t of trees) {
     const b = trunkOf(t);
     if (b) solids.push(b);
@@ -88,6 +100,8 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
     spawn: layout.spawn,
     zones,
     terrain,
+    ground: (x, z) => land.height(x, z),
+    clearance: (p) => p.y - land.height(p.x, p.z) - tallest - CLEARANCE_MARGIN,
     update: (camera) => {
       terrain.update(camera);
       treeView.update(camera);

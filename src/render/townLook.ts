@@ -21,6 +21,12 @@ const SKY_BRIGHTNESS = 0.45;
 /** Half the width of the area around the drone that gets sun shadows, metres (until the quality is set). */
 const SHADOW_HALF = 60;
 
+/**
+ * The shadow area is centred at most this far above the land under the
+ * drone: higher up it stays on the ground below, where the shadows are seen.
+ */
+const SHADOW_MAX_LIFT = 40;
+
 /** Mountain haze: how quickly distant land fades into the sky's colour. */
 const HAZE = { colour: 0xb9cadb, density: 0.00016 };
 
@@ -315,10 +321,14 @@ export class TownLook {
   }
 
   /**
-   * Keeps the shadow area centred on the drone. The centre moves in whole
-   * shadow-map pixels so shadow edges stay still instead of shimmering.
+   * Keeps the shadow area centred on the drone, or, when the drone is high
+   * up, on the ground under it (otherwise the land falls out of the shadow
+   * camera's depth range and a square of it goes dark). `ground` is the
+   * land's height under the drone. The centre moves in whole shadow-map
+   * pixels so shadow edges stay still instead of shimmering.
    */
-  follow(p: THREE.Vector3): void {
+  follow(drone: THREE.Vector3, ground: number): void {
+    const p = _p.set(drone.x, Math.min(drone.y, ground + SHADOW_MAX_LIFT), drone.z);
     const texel = (this.sun.shadow.camera.right - this.sun.shadow.camera.left) / this.sun.shadow.mapSize.width;
     const right = _right.crossVectors(UP, SUN_DIRECTION).normalize();
     const up = _up.crossVectors(SUN_DIRECTION, right);
@@ -336,3 +346,4 @@ const UP = new THREE.Vector3(0, 1, 0);
 const _right = new THREE.Vector3();
 const _up = new THREE.Vector3();
 const _centre = new THREE.Vector3();
+const _p = new THREE.Vector3();

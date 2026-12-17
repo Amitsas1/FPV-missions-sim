@@ -1,5 +1,10 @@
 import * as THREE from 'three/webgpu';
 
+/** Near plane when close to things (the lens can almost touch a wall), metres. */
+const NEAR_MIN = 0.03;
+/** Near plane high above everything; under the chase camera's 3.4 m to the quad. */
+const NEAR_MAX = 2;
+
 export type CameraView = 'fpv' | 'chase';
 
 /**
@@ -8,7 +13,7 @@ export type CameraView = 'fpv' | 'chase';
  *  - chase: follows from behind and above, smoothed (for debugging and for learning).
  */
 export class CameraRig {
-  readonly camera = new THREE.PerspectiveCamera(90, 1, 0.03, 1500);
+  readonly camera = new THREE.PerspectiveCamera(90, 1, NEAR_MIN, 1500);
   view: CameraView = 'fpv';
   /** Camera tilt above the quad's top plane, degrees. */
   uptilt = 25;
@@ -20,6 +25,19 @@ export class CameraRig {
   private chaseReady = false;
   private readonly tmp = new THREE.Vector3();
   private readonly fwd = new THREE.Vector3();
+
+  /**
+   * Moves the near plane out when nothing can be close: high above the
+   * town, a 3 cm near plane leaves too little depth precision far away and
+   * roofs and paving flicker against what lies just under them.
+   * `clearance` is Level.clearance at the camera.
+   */
+  fitNear(clearance: number): void {
+    const near = THREE.MathUtils.clamp(clearance * 0.1, NEAR_MIN, NEAR_MAX);
+    if (Math.abs(near - this.camera.near) < this.camera.near * 0.05) return;
+    this.camera.near = near;
+    this.camera.updateProjectionMatrix();
+  }
 
   setAspect(aspect: number): void {
     this.camera.aspect = aspect;

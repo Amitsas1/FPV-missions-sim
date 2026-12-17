@@ -42,6 +42,10 @@ export async function createRenderer(
     antialias: true,
     forceWebGL: opts.forceWebGL,
     powerPreference: 'high-performance',
+    // Reversed-Z with a float depth buffer: depth precision stays fine far
+    // from the camera, so roofs and paving a few centimetres above other
+    // surfaces do not flicker when seen from high up (the near plane is 3 cm).
+    reversedDepthBuffer: true,
   });
   // If the graphics device dies later (driver crash, phone under memory
   // pressure), restart on the more forgiving WebGL 2 backend.
