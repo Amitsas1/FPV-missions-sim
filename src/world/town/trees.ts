@@ -76,7 +76,7 @@ export function trunkOf(t: Tree): AABB | null {
 }
 
 /** Small, repeatable random numbers: the same trees every time. */
-function random(seed: number): () => number {
+export function random(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
     s = (s + 0x6d2b79f5) >>> 0;
@@ -88,7 +88,7 @@ function random(seed: number): () => number {
 }
 
 /** The buildings in a grid, to ask quickly how far a point is from the nearest one. */
-class Buildings {
+export class Buildings {
   private readonly cells = new Map<string, Footprint[]>();
   private static readonly CELL = 24;
 

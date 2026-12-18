@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { DebugOverlay } from './core/debugOverlay';
 import { FixedStep } from './core/fixedStep';
 import { ScreenAwake, canFullscreen, isStandalone, toggleFullscreen } from './core/mobile';
-import { Quality } from './core/quality';
+import { Quality, effectiveQuality } from './core/quality';
 import { type Settings, loadSettings, saveSettings } from './core/settings';
 import { cloneConfig } from './flight/config';
 import { Drone } from './game/drone';
@@ -81,7 +81,7 @@ async function start(): Promise<void> {
     input.gamepad.throttleStyle = s.throttleStyle;
     input.touch.stickMode = s.stickMode;
     input.touch.setLayout({ size: s.stickSize, insetX: s.stickInsetX, insetY: s.stickInsetY });
-    const q = s.quality === 'auto' ? (touchScreen ? 'low' : 'high') : s.quality;
+    const q = effectiveQuality(s.quality, touchScreen);
     if (q !== quality.mode) quality.setMode(q);
     void look.setQuality(q);
     rig.uptilt = s.uptilt;

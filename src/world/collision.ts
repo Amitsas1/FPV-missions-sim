@@ -237,19 +237,25 @@ export class CollisionWorld {
   }
 }
 
-/** A soft place: an upright ellipsoid (a tree's canopy). */
+/**
+ * A soft place: an upright ellipsoid (a tree's canopy), or, with `to`, a
+ * rope-like tube of radius `rx` from (x, y, z) to `to` (a wire, a laundry
+ * line with its washing).
+ */
 export interface SoftZone {
   x: number;
   y: number;
   z: number;
-  /** Radius across, and half the height. */
+  /** Radius across, and half the height (a tube's radius is rx). */
   rx: number;
   ry: number;
+  to?: Vec3;
 }
 
 /**
- * Leaves and branches: soft ellipsoids sorted into a grid like the boxes.
- * They don't stop the quad; the drone slows down and shakes inside them.
+ * Leaves, branches, wires and washing: soft zones sorted into a grid like
+ * the boxes. They don't stop the quad; the drone slows down and shakes
+ * inside them (and crashes only if it hits them fast).
  */
 export class Foliage {
   private readonly cells = new Map<number, SoftZone[]>();
@@ -259,8 +265,12 @@ export class Foliage {
     private readonly cellSize = 16,
   ) {
     for (const z of zones) {
-      for (let x = Math.floor((z.x - z.rx) / cellSize); x <= Math.floor((z.x + z.rx) / cellSize); x++) {
-        for (let k = Math.floor((z.z - z.rx) / cellSize); k <= Math.floor((z.z + z.rx) / cellSize); k++) {
+      const x0 = Math.min(z.x, z.to?.x ?? z.x) - z.rx;
+      const x1 = Math.max(z.x, z.to?.x ?? z.x) + z.rx;
+      const z0 = Math.min(z.z, z.to?.z ?? z.z) - z.rx;
+      const z1 = Math.max(z.z, z.to?.z ?? z.z) + z.rx;
+      for (let x = Math.floor(x0 / cellSize); x <= Math.floor(x1 / cellSize); x++) {
+        for (let k = Math.floor(z0 / cellSize); k <= Math.floor(z1 / cellSize); k++) {
           const key = cellKey(x, k);
           let list = this.cells.get(key);
           if (!list) this.cells.set(key, (list = []));
@@ -270,16 +280,30 @@ export class Foliage {
     }
   }
 
-  /** 0 outside every canopy, rising to 1 at a canopy's middle. */
+  /** 0 outside every zone, rising to 1 at a canopy's middle (or a tube's centre line). */
   density(p: Vec3): number {
     const list = this.cells.get(cellKey(Math.floor(p.x / this.cellSize), Math.floor(p.z / this.cellSize)));
     if (!list) return 0;
     let best = 0;
     for (const z of list) {
-      const dx = (p.x - z.x) / z.rx;
-      const dy = (p.y - z.y) / z.ry;
-      const dz = (p.z - z.z) / z.rx;
-      const q = dx * dx + dy * dy + dz * dz;
+      let q: number;
+      if (z.to) {
+        // distance to the segment, as a fraction of the radius
+        const ax = z.to.x - z.x;
+        const ay = z.to.y - z.y;
+        const az = z.to.z - z.z;
+        const len2 = ax * ax + ay * ay + az * az;
+        const t = len2 > 0 ? Math.min(1, Math.max(0, ((p.x - z.x) * ax + (p.y - z.y) * ay + (p.z - z.z) * az) / len2)) : 0;
+        const dx = p.x - (z.x + ax * t);
+        const dy = p.y - (z.y + ay * t);
+        const dz = p.z - (z.z + az * t);
+        q = (dx * dx + dy * dy + dz * dz) / (z.rx * z.rx);
+      } else {
+        const dx = (p.x - z.x) / z.rx;
+        const dy = (p.y - z.y) / z.ry;
+        const dz = (p.z - z.z) / z.rx;
+        q = dx * dx + dy * dy + dz * dz;
+      }
       if (q < 1) best = Math.max(best, 1 - q);
     }
     return best;

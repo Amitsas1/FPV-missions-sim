@@ -1,0 +1,507 @@
+import { type AABB, box } from '../collision';
+import type { Terrain } from '../terrain';
+import { type Built, type Wire, addBox, addPoly, emptyBuilt } from './built';
+import type { TownPiece } from './buildingGen';
+import { CAR_KINDS, CAR_PAINT, type CarKind, addCar, carSize } from './cars';
+import { FURNITURE, type FurnitureKind } from './furniture';
+import { type BuildingSpec, type Footprint, type TownLayout, createVillage, footprintOf } from './layout';
+import { type Place, placePoint, yawFacing } from './place';
+import type { Road } from './roads';
+import { SQUARE_HALF } from './roads';
+import { Buildings, TREE_SHAPES, type Tree, random, trunkOf } from './trees';
+
+/**
+ * The village's mess (step 9d), as plain data in pieces like the buildings:
+ *  - parked cars along the roads and streets (built in code, see cars.ts),
+ *    and now and then a car under a cover (a 3D model)
+ *  - concrete power poles along the roads, with sagging wires from pole to
+ *    pole and down to the houses
+ *  - green dumpsters with rubbish bags round them, and bins
+ *  - junk by the houses: gas bottles, barrels, old tyres, cement bags
+ *  - rubble at the road edges
+ *  - a café terrace and benches on the square
+ * Roof dishes and washing lines are on the roofs (houses.ts).
+ *
+ * Wires and washing are soft, like leaves: flying into them slows and
+ * shakes the quad, and only a fast hit is a crash. Everything else is solid.
+ * Nothing stands on the roads' paving (but the parked cars, at the edge),
+ * in a building, in a tree trunk, by an enterable building's doors or near
+ * the start.
+ */
+
+export const CLUTTER_COLOURS = {
+  pole: 0x9c9891,
+  arm: 0x4b4b49,
+  transformer: 0x737a70,
+  wire: 0x1a1a1a,
+  dumpster: 0x3e5a3b,
+  dumpsterLid: 0x334b31,
+  rubble: [0xa9a49a, 0xc6b597, 0xa4694d, 0x7a766f] as const,
+  /** Stand-in boxes for 3D models, until they have loaded. */
+  standIn: 0x8a8580,
+};
+
+/** How tall a power pole is, and where its wires hang. */
+export const POLE = { h: 7.8, wireY: 7.45, topY: 7.68, dropY: 6.9, arm: 0.65 };
+/** Lowest a wire hangs over a road (a lorry fits under), and anywhere else, metres. */
+export const WIRE_CLEAR = { road: 4.5, ground: 2.5 };
+/** How far round a wire it is soft, metres (the wire plus the quad's size). */
+export const WIRE_RADIUS = 0.22;
+
+/** Something placed, for the tests: what it is, where, and how much room it takes. */
+export interface Spot {
+  what: 'car' | 'coveredCar' | 'pole' | 'dumpster' | 'bins' | 'junk' | 'rubble' | 'terrace' | 'bench';
+  x: number;
+  z: number;
+  r: number;
+}
+
+export interface Clutter {
+  pieces: TownPiece[];
+  spots: Spot[];
+  /** Every wire, in the world (the power lines; the washing lines are in their houses' pieces). */
+  wires: Wire[];
+}
+
+/** Buildings you can fly into: keep their doors clear. */
+const ENTERABLE = new Set<BuildingSpec['kind']>(['shell', 'tower', 'garage', 'arcade']);
+
+let cached: Clutter | null = null;
+
+/** The village's clutter (worked out once: the same every time). */
+export function createClutter(): Clutter {
+  if (!cached) {
+    const { layout, land, trees } = createVillage();
+    cached = placeClutter(layout, land, trees);
+  }
+  return cached;
+}
+
+export function placeClutter(layout: TownLayout, land: Terrain, trees: Tree[]): Clutter {
+  const rand = random(977);
+  const between = (lo: number, hi: number): number => lo + rand() * (hi - lo);
+  const prints = layout.buildings.map((b) => footprintOf(b));
+  const buildings = new Buildings(prints);
+  const enterable = new Buildings(layout.buildings.filter((b) => ENTERABLE.has(b.kind)).map((b) => footprintOf(b)));
+  const spots: Spot[] = [];
+  const pieces: TownPiece[] = [];
+  const S = SQUARE_HALF;
+  const spawn = layout.spawn;
+
+  // tree trunks and low leaves, in a grid
+  const treeCells = new Map<string, { x: number; z: number; trunk: number; reach: number; low: boolean; top: number }[]>();
+  for (const t of trees) {
+    if (Math.hypot(t.x, t.z) > 500) continue;
+    const shape = TREE_SHAPES[t.kind];
+    const trunk = trunkOf(t);
+    const k = `${Math.floor(t.x / 10)},${Math.floor(t.z / 10)}`;
+    let list = treeCells.get(k);
+    if (!list) treeCells.set(k, (list = []));
+    list.push({
+      x: t.x,
+      z: t.z,
+      trunk: shape.trunkR * t.scale,
+      reach: shape.rx * t.scale,
+      low: (shape.cy - shape.ry) * t.scale < 2.2,
+      top: trunk ? trunk.max.y : t.y,
+    });
+  }
+  const nearTrees = (x: number, z: number) => {
+    const out = [];
+    const i0 = Math.floor(x / 10);
+    const j0 = Math.floor(z / 10);
+    for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) out.push(...(treeCells.get(`${i},${j}`) ?? []));
+    return out;
+  };
+
+  /**
+   * Is a round place of radius r at (x, z) free (of buildings, trees, the
+   * start, enterable buildings' doors and what is already placed)? With
+   * `offRoad`, its middle must be at least that far off the roads' shoulders
+   * (and it keeps out from under low leaves).
+   */
+  const free = (x: number, z: number, r: number, opts: { square?: boolean; offRoad?: number; byDoors?: boolean } = {}): boolean => {
+    if (!opts.square && Math.abs(x) < S + r + 0.5 && Math.abs(z) < S + r + 0.5) return false;
+    if (Math.hypot(x - spawn.x, z - spawn.z) < r + 8) return false;
+    if (buildings.gap(x, z) < r + 0.3) return false;
+    if (!opts.byDoors && enterable.gap(x, z) < r + 4.5) return false;
+    if (opts.offRoad !== undefined && land.roadGap(x, z) < opts.offRoad) return false;
+    for (const t of nearTrees(x, z)) {
+      const d = Math.hypot(t.x - x, t.z - z);
+      if (d < t.trunk + r + 0.4) return false;
+      if (opts.offRoad !== undefined && t.low && d < t.reach + r * 0.5) return false;
+    }
+    for (const s of spots) if (Math.hypot(s.x - x, s.z - z) < s.r + r + 0.3) return false;
+    return true;
+  };
+
+  /** A new piece standing at (x, z) on the ground, its own +z turned to face (dx, dz). */
+  const piece = (x: number, z: number, dx: number, dz: number, y = land.surface(x, z)): { built: Built; place: Place } => {
+    const built = emptyBuilt();
+    const place = { x, z, y, yaw: yawFacing(dx, dz) };
+    pieces.push({ built, place, spec: null });
+    return { built, place };
+  };
+
+  /** A 3D model in a piece, filling a box (in the piece's frame) at (x, y0, z) turned by quarter turns; solid. */
+  const model = (out: Built, kind: FurnitureKind, x: number, y0: number, z: number, quarter = 0): AABB => {
+    const [w, h, d] = FURNITURE[kind].size;
+    const [sx, sz] = quarter % 2 ? [d, w] : [w, d];
+    const b = box(x - sx / 2, y0, z - sz / 2, x + sx / 2, y0 + h, z + sz / 2);
+    out.parts.push({ b, colour: CLUTTER_COLOURS.standIn, solid: true, drawn: true, furniture: true });
+    out.models.push({ kind, box: b, yaw: (quarter * Math.PI) / 2 });
+    return b;
+  };
+
+  /** Is the ground under a rectangle (in a would-be piece frame) even, within `step` metres? */
+  const level = (x: number, z: number, dx: number, dz: number, hw: number, hd: number, step: number): boolean => {
+    const len = Math.hypot(dx, dz);
+    const fx = dx / len;
+    const fz = dz / len;
+    const hs: number[] = [];
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]]) {
+      // across is (fz, -fx) (the piece's own +x), along is (fx, fz)
+      hs.push(land.surface(x + fz * hw * a + fx * hd * b, z - fx * hw * a + fz * hd * b));
+    }
+    return Math.max(...hs) - Math.min(...hs) < step;
+  };
+
+  /** Distance from (x, z) to a road's centre line (Infinity if far). */
+  const roadBoxes = layout.roads.map((r) => {
+    let x0 = Infinity;
+    let z0 = Infinity;
+    let x1 = -Infinity;
+    let z1 = -Infinity;
+    for (const p of r.points) {
+      x0 = Math.min(x0, p.x);
+      z0 = Math.min(z0, p.z);
+      x1 = Math.max(x1, p.x);
+      z1 = Math.max(z1, p.z);
+    }
+    return { x0: x0 - 12, z0: z0 - 12, x1: x1 + 12, z1: z1 + 12 };
+  });
+  const centreDist = (ri: number, x: number, z: number): number => {
+    const bb = roadBoxes[ri];
+    if (x < bb.x0 || x > bb.x1 || z < bb.z0 || z > bb.z1) return Infinity;
+    const pts = layout.roads[ri].points;
+    let best = Infinity;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const ax = b.x - a.x;
+      const az = b.z - a.z;
+      const l2 = ax * ax + az * az;
+      const t = l2 > 0 ? Math.min(1, Math.max(0, ((x - a.x) * ax + (z - a.z) * az) / l2)) : 0;
+      best = Math.min(best, Math.hypot(x - a.x - ax * t, z - a.z - az * t));
+    }
+    return best;
+  };
+  /** Is (x, z) clear of the paving and shoulders of every road but road ri? */
+  const offOtherRoads = (ri: number, x: number, z: number): boolean =>
+    layout.roads.every((r, j) => j === ri || centreDist(j, x, z) > r.halfWidth + r.shoulder + 0.6);
+
+  /** Walk along a road, calling `at` every `step()` metres with the point and the road's direction there. */
+  const walk = (road: Road, step: () => number, at: (x: number, z: number, dx: number, dz: number) => void): void => {
+    const pts = road.points;
+    let s = step() * rand();
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      for (; s < len; s += step()) at(a.x + ((b.x - a.x) * s) / len, a.z + ((b.z - a.z) * s) / len, (b.x - a.x) / len, (b.z - a.z) / len);
+      s -= len;
+    }
+  };
+
+  // ------------------------------------------------------------- parked cars
+  layout.roads.forEach((road, ri) => {
+    if (road.halfWidth < 2) return; // not on the narrow lanes
+    walk(road, () => between(9, 34), (x, z, dx, dz) => {
+      if (Math.hypot(x, z) > 300 || buildings.gap(x, z) > 22) return; // only where people live
+      const kind: CarKind | 'covered' = rand() < 0.1 ? 'covered' : CAR_KINDS[Math.floor(rand() * rand() * 4)];
+      const [L, W] = kind === 'covered' ? [FURNITURE.coveredCar.size[2], FURNITURE.coveredCar.size[0]] : carSize(kind);
+      const side = rand() < 0.5 ? 1 : -1;
+      // half on the gravel shoulder, half on the paving's edge
+      const off = road.halfWidth + road.shoulder - W / 2 - 0.15;
+      const cx = x - dz * off * side;
+      const cz = z + dx * off * side;
+      const r = L / 2 + 0.2;
+      const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [0, 1]].map(([a, b]) => [cx + dx * (L / 2) * a - dz * (W / 2) * b * side, cz + dz * (L / 2) * a + dx * (W / 2) * b * side]);
+      if (!corners.every(([px, pz]) => buildings.gap(px, pz) > 0.5 && offOtherRoads(ri, px, pz))) return;
+      // room along the road: a circle round the car, without the off-road rules
+      if (!free(cx, cz, r)) return;
+      const front = rand() < 0.5 ? 1 : -1;
+      const hf = land.surface(cx + dx * L * 0.35, cz + dz * L * 0.35);
+      const hb = land.surface(cx - dx * L * 0.35, cz - dz * L * 0.35);
+      if (Math.abs(hf - hb) > 0.32) return; // not on the steep bits
+      const { built } = piece(cx, cz, dx * front, dz * front, Math.min(hf, hb) + 0.02);
+      if (kind === 'covered') model(built, 'coveredCar', 0, 0, 0);
+      else addCar(built, kind, CAR_PAINT[Math.floor(rand() * CAR_PAINT.length)], 0, 0, 0);
+      spots.push({ what: kind === 'covered' ? 'coveredCar' : 'car', x: cx, z: cz, r });
+    });
+  });
+
+  // ------------------------------------------- power poles, wires and drops to the houses
+  const wires: Wire[] = [];
+  const houses = layout.buildings
+    .map((b, i) => ({ b, f: prints[i] }))
+    .filter(({ b }) => b.kind === 'block' || (b.kind === 'shell' && b.interior !== 'church'));
+  /** Does a wire through these points stay clear of the ground, roads, buildings and trunks (but near its ends)? */
+  const wireClear = (pts: number[][], skipEnd: number): boolean => {
+    for (let i = 0; i + 1 < pts.length; i++) {
+      for (const t of [0, 0.5]) {
+        const p = pts[i].map((v, k) => v + (pts[i + 1][k] - v) * t);
+        const fromEnd = Math.min(Math.hypot(p[0] - pts[0][0], p[2] - pts[0][2]), Math.hypot(p[0] - pts[pts.length - 1][0], p[2] - pts[pts.length - 1][2]));
+        const ground = land.surface(p[0], p[2]);
+        if (p[1] - ground < (land.roadGap(p[0], p[2]) < 0.5 ? WIRE_CLEAR.road : WIRE_CLEAR.ground)) return false;
+        if (fromEnd > skipEnd && buildings.gap(p[0], p[2]) < 0.8) return false;
+        if (fromEnd > 0.5) for (const tr of nearTrees(p[0], p[2])) if (tr.top > p[1] - 0.3 && Math.hypot(tr.x - p[0], tr.z - p[2]) < tr.trunk + 0.35) return false;
+      }
+    }
+    return true;
+  };
+  /** A sagging wire from a to b, as points about every 2.5 m. */
+  const sagging = (a: number[], b: number[], sag: number): number[][] => {
+    const n = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / 2.5));
+    return Array.from({ length: n + 1 }, (_, k) => {
+      const t = k / n;
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t];
+    });
+  };
+  layout.roads.forEach((road, ri) => {
+    let side = rand() < 0.5 ? 1 : -1;
+    let last: Place | null = null;
+    let lastS = 0;
+    let s = 0;
+    let count = 0;
+    walk(road, () => 1, (x, z, dx, dz) => {
+      s += 1;
+      if (Math.hypot(x, z) > 340) {
+        last = null;
+        return;
+      }
+      if (last && s - lastS < 26) return;
+      if (rand() < 0.03) side = -side; // the line crosses over now and then
+      const off = road.halfWidth + road.shoulder + 0.55;
+      const px = x - dz * off * side;
+      const pz = z + dx * off * side;
+      if (!offOtherRoads(ri, px, pz) || !free(px, pz, 0.4, { offRoad: 0.3 })) return;
+      const { built, place } = piece(px, pz, dx, dz);
+      const C = CLUTTER_COLOURS;
+      addBox(built, box(-0.13, -0.3, -0.13, 0.13, POLE.h, 0.13), C.pole);
+      addBox(built, box(-0.08, POLE.h - 0.03, -0.08, 0.08, POLE.h + 0.05, 0.08), C.pole);
+      addBox(built, box(-POLE.arm - 0.1, POLE.wireY - 0.16, -0.05, POLE.arm + 0.1, POLE.wireY - 0.05, 0.05), C.arm);
+      for (const ax of [-POLE.arm, POLE.arm]) addBox(built, box(ax - 0.035, POLE.wireY - 0.05, -0.035, ax + 0.035, POLE.wireY + 0.02, 0.035), C.arm, false);
+      if (count++ % 5 === 2) addBox(built, box(-0.35, 5.1, 0.14, 0.35, 6.0, 0.62), C.transformer);
+      spots.push({ what: 'pole', x: px, z: pz, r: 0.4 });
+      // wires to the pole before
+      if (last && s - lastS < 48) {
+        const prev: Place = last;
+        const attach = (p: Place, ax: number, ay: number): number[] => placePoint(p, ax, ay, 0);
+        const span = Math.hypot(px - prev.x, pz - prev.z);
+        for (const [ax, ay] of [[-POLE.arm, POLE.wireY], [POLE.arm, POLE.wireY], [0, POLE.topY]]) {
+          // the poles may face a little differently: join each to the matching end of the other's arm
+          const a = attach(prev, ax, ay);
+          const b = attach(place, ax, ay);
+          const pts = sagging(a, b, span * 0.022);
+          if (wireClear(pts, 0)) wires.push({ points: pts, radius: WIRE_RADIUS });
+        }
+      }
+      // drops to one or two houses near the pole
+      const near = houses
+        .map((h) => ({ h, d: Math.hypot(h.f.x - px, h.f.z - pz) }))
+        .filter((h) => h.d < 24)
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 3);
+      let drops = 0;
+      for (const { h } of near) {
+        if (drops >= 2) break;
+        const top = (h.b.place?.y ?? 0) + h.b.floors * h.b.floorHeight - 0.6;
+        const end = wallPoint(h.f, px, pz, 0.06);
+        if (!end) continue;
+        const from = placePoint(place, 0, POLE.dropY, 0);
+        const pts = sagging(from, [end[0], top, end[1]], 0.35);
+        if (Math.hypot(end[0] - px, end[1] - pz) < 3 || !wireClear(pts, 1.2)) continue;
+        wires.push({ points: pts, radius: WIRE_RADIUS });
+        drops++;
+      }
+      last = place;
+      lastS = s;
+    });
+  });
+  const wireBuilt = emptyBuilt();
+  wireBuilt.wires.push(...wires);
+  pieces.push({ built: wireBuilt, place: null, spec: null });
+
+  // -------------------------------------------------- dumpsters and bins by the roads
+  layout.roads.forEach((road, ri) => {
+    walk(road, () => between(35, 75), (x, z, dx, dz) => {
+      if (Math.hypot(x, z) > 300 || buildings.gap(x, z) > 18) return;
+      const side = rand() < 0.5 ? 1 : -1;
+      const bins = rand() < 0.35;
+      const depth = bins ? 0.55 : 1.0;
+      // on the gravel shoulder (where the ground is level), at the paving's edge on narrow streets
+      const off = road.halfWidth + Math.max(road.shoulder - depth / 2 - 0.05, depth / 2 - 0.2);
+      const cx = x - dz * off * side;
+      const cz = z + dx * off * side;
+      // the piece faces the road: its own +z points at the road, +x along it
+      const fx = dz * side;
+      const fz = -dx * side;
+      if (!offOtherRoads(ri, cx, cz) || !free(cx, cz, 1.5) || !level(cx, cz, fx, fz, 1.5, depth / 2, 0.5)) return;
+      const { built } = piece(cx, cz, fx, fz);
+      if (bins) {
+        model(built, 'bins', 0, 0, 0);
+        if (rand() < 0.6) model(built, 'trashbag', 1.25, 0, 0.1, Math.floor(rand() * 4));
+        spots.push({ what: 'bins', x: cx, z: cz, r: 1.3 });
+        return;
+      }
+      dumpster(built);
+      const bags = Math.floor(rand() * 4);
+      for (let i = 0; i < bags; i++) model(built, 'trashbag', (i % 2 ? 1 : -1) * (1.15 + 0.5 * Math.floor(i / 2)), 0, between(-0.25, 0.3), Math.floor(rand() * 4));
+      spots.push({ what: 'dumpster', x: cx, z: cz, r: 1.5 });
+    });
+  });
+
+  // ---------------------------------------------------------- junk by the houses
+  const junk: { kind: FurnitureKind; n: [number, number]; gap: number; stack?: boolean }[] = [
+    { kind: 'propane', n: [2, 4], gap: 0.05 },
+    { kind: 'barrel', n: [1, 3], gap: 0.08 },
+    { kind: 'tyre', n: [2, 4], gap: 0.02 },
+    { kind: 'cementBag', n: [2, 5], gap: 0, stack: true },
+    { kind: 'jerrycan', n: [2, 3], gap: 0.06 },
+    { kind: 'compost', n: [1, 1], gap: 0 },
+    { kind: 'bins', n: [1, 1], gap: 0 },
+  ];
+  for (const { b, f } of houses) {
+    if (b.kind !== 'block' || Math.hypot(f.x, f.z) > 320 || rand() > 0.5) continue;
+    // a side of the house with room in front of it, off the road
+    const sides = [[0, 1], [0, -1], [1, 0], [-1, 0]].sort(() => rand() - 0.5);
+    for (const [sx, sz] of sides) {
+      const half = sx ? f.hd : f.hw; // half the length of that wall
+      if (half < 1.6) continue;
+      const along = between(-half + 1.2, half - 1.2);
+      // in the house's own frame: the wall's foot, and the way out
+      const lx = sx ? sx * (f.hw + 0.05) : along;
+      const lz = sz ? sz * (f.hd + 0.05) : along;
+      const wx = f.x + lx * f.cos + lz * f.sin;
+      const wz = f.z - lx * f.sin + lz * f.cos;
+      const ox = sx * f.cos + sz * f.sin;
+      const oz = -sx * f.sin + sz * f.cos;
+      const group = junk[Math.floor(rand() * junk.length)];
+      const [w, , d] = FURNITURE[group.kind].size;
+      const n = group.n[0] + Math.floor(rand() * (group.n[1] - group.n[0] + 1));
+      const width = group.stack ? w : n * w + (n - 1) * group.gap;
+      const cx = wx + ox * (d / 2 + 0.02);
+      const cz = wz + oz * (d / 2 + 0.02);
+      // room in front of the wall (another house would be closer than the own wall)
+      if (buildings.gap(wx + ox * 2, wz + oz * 2) < 1.6) continue;
+      if (!freeBesideWall(cx, cz, Math.max(width / 2, 0.4))) continue;
+      if (land.roadGap(cx, cz) < width / 2 + 0.2 || !level(cx, cz, ox, oz, width / 2, d / 2, 0.15)) continue;
+      const { built } = piece(cx, cz, ox, oz);
+      for (let i = 0; i < n; i++) {
+        if (group.stack) model(built, group.kind, 0, i * FURNITURE[group.kind].size[1], 0, rand() < 0.5 ? 0 : 2);
+        else model(built, group.kind, -width / 2 + w / 2 + i * (w + group.gap), 0, 0);
+      }
+      spots.push({ what: 'junk', x: cx, z: cz, r: Math.max(width / 2, 0.4) });
+      break;
+    }
+  }
+  /** Like `free`, beside a house's wall (which is nearer than `free` allows). */
+  function freeBesideWall(x: number, z: number, r: number): boolean {
+    if (Math.abs(x) < S + r + 0.5 && Math.abs(z) < S + r + 0.5) return false;
+    if (Math.hypot(x - spawn.x, z - spawn.z) < r + 8 || enterable.gap(x, z) < r + 4.5) return false;
+    for (const t of nearTrees(x, z)) if (Math.hypot(t.x - x, t.z - z) < t.trunk + r + 0.4 || (t.low && Math.hypot(t.x - x, t.z - z) < t.reach + r * 0.5)) return false;
+    for (const s of spots) if (Math.hypot(s.x - x, s.z - z) < s.r + r + 0.3) return false;
+    return true;
+  }
+
+  // ------------------------------------------------------------- rubble at the road edges
+  layout.roads.forEach((road, ri) => {
+    walk(road, () => between(25, 70), (x, z, dx, dz) => {
+      if (Math.hypot(x, z) > 420) return;
+      const side = rand() < 0.5 ? 1 : -1;
+      const off = road.halfWidth + road.shoulder + between(0.3, 1.0);
+      const cx = x - dz * off * side;
+      const cz = z + dx * off * side;
+      if (!offOtherRoads(ri, cx, cz) || !free(cx, cz, 0.9, { offRoad: 0.2 })) return;
+      const { built } = piece(cx, cz, rand() - 0.5, rand() - 0.5);
+      rubble(built, rand);
+      spots.push({ what: 'rubble', x: cx, z: cz, r: 0.9 });
+    });
+  });
+
+  // -------------------------------------------------------- the café terrace and benches
+  const cafe = layout.buildings.find((b) => b.interior === 'cafe');
+  if (cafe?.place) {
+    const f = footprintOf(cafe);
+    // out from the café's front, into the square
+    const fx = Math.sin(cafe.place.yaw);
+    const fz = Math.cos(cafe.place.yaw);
+    for (const out of [3.4, 6.8]) {
+      for (const across of [-3.6, 0, 3.6]) {
+        const x = f.x + fx * (f.hd + out) + fz * across;
+        const z = f.z + fz * (f.hd + out) - fx * across;
+        if (Math.hypot(x - spawn.x, z - spawn.z) < 8.5) continue;
+        const { built } = piece(x, z, fx, fz, 0.03);
+        model(built, 'cafeTable', 0, 0, 0);
+        model(built, 'plasticChair', -0.85, 0, 0, 1); // facing the table
+        model(built, 'plasticChair', 0.85, 0, 0, 3);
+        if (rand() < 0.5) model(built, 'plasticChair', 0, 0, 0.85, 2);
+        spots.push({ what: 'terrace', x, z, r: 1.3 });
+      }
+    }
+  }
+  for (const [x, z, dx, dz] of [[-9, -20.6, 0, 1], [9, -20.6, 0, 1], [-20.6, 6, 1, 0], [-20.6, -6, 1, 0], [-12, 20.6, 0, -1]]) {
+    if (!free(x, z, 0.7, { square: true, byDoors: true })) continue;
+    const { built } = piece(x, z, dx, dz, 0.03);
+    model(built, 'bench', 0, 0, 0);
+    spots.push({ what: 'bench', x, z, r: 0.7 });
+  }
+
+  return { pieces, spots, wires };
+}
+
+/** The point on a footprint's wall nearest (x, z), `out` metres outside it; null if (x, z) is inside. */
+export function wallPoint(f: Footprint, x: number, z: number, out: number): [number, number] | null {
+  const dx = x - f.x;
+  const dz = z - f.z;
+  const lx = dx * f.cos - dz * f.sin;
+  const lz = dx * f.sin + dz * f.cos;
+  const cx = Math.max(-f.hw, Math.min(f.hw, lx));
+  const cz = Math.max(-f.hd, Math.min(f.hd, lz));
+  const ex = lx - cx;
+  const ez = lz - cz;
+  const e = Math.hypot(ex, ez);
+  if (e < 1e-6) return null;
+  const px = cx + (ex / e) * out;
+  const pz = cz + (ez / e) * out;
+  return [f.x + px * f.cos + pz * f.sin, f.z - px * f.sin + pz * f.cos];
+}
+
+/** A big green rubbish skip, 1.7 m long, its lid sloping towards the road. */
+function dumpster(out: Built): void {
+  const C = CLUTTER_COLOURS;
+  addBox(out, box(-0.85, 0.12, -0.5, 0.85, 1.05, 0.5), C.dumpster);
+  // the lid, higher at the back
+  addPoly(out, [[-0.88, 1.05, 0.53], [0.88, 1.05, 0.53], [0.88, 1.18, -0.53], [-0.88, 1.18, -0.53]], [0, 1, 0.1], C.dumpsterLid);
+  addPoly(out, [[-0.88, 1.05, -0.53], [0.88, 1.05, -0.53], [0.88, 1.18, -0.53], [-0.88, 1.18, -0.53]], [0, 0, -1], C.dumpsterLid);
+  out.parts.push({ b: box(-0.88, 1.05, -0.53, 0.88, 1.18, 0.53), colour: C.dumpsterLid, solid: true, drawn: false });
+  // its wheels
+  for (const x of [-0.7, 0.7]) for (const z of [-0.38, 0.38]) addBox(out, box(x - 0.06, 0, z - 0.06, x + 0.06, 0.12, z + 0.06), C.arm);
+}
+
+/** A low heap of broken blocks and stones. */
+function rubble(out: Built, rand: () => number): void {
+  const C = CLUTTER_COLOURS.rubble;
+  const n = 5 + Math.floor(rand() * 6);
+  for (let i = 0; i < n; i++) {
+    const a = rand() * Math.PI * 2;
+    const d = Math.sqrt(rand()) * 0.65;
+    const x = Math.cos(a) * d;
+    const z = Math.sin(a) * d;
+    const w = 0.15 + rand() * 0.3;
+    const h = 0.08 + rand() * 0.2 * (1 - d);
+    const y = rand() < 0.3 ? rand() * 0.12 : 0;
+    addBox(out, box(x - w / 2, y - 0.05, z - w * 0.4, x + w / 2, y + h, z + w * 0.4), C[Math.floor(rand() * C.length)]);
+  }
+}

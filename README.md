@@ -60,18 +60,28 @@ You start on the south side of the square, facing north. Around you:
 - **The parking garage** on the Main road at the east edge of the village, its entrance on the road:
   three open decks on a grid of columns, parked cars, and a ramp up to each level. Climb all the ramps
   and fly off the open roof.
+- **The mess of a real village:** small boxy cars (hatchbacks, saloons, pickups, vans, now and then one
+  under a cover) parked half on the road edge; concrete power poles along the roads with sagging wires from
+  pole to pole and down to the houses; green dumpsters with rubbish bags, rows of bins; gas bottles,
+  barrels, old tyres, cement bags and sacks against the house walls; rubble at the road edges; satellite
+  dishes and washing lines on the flat roofs; café tables and plastic chairs on the square, and benches.
+  **Wires and washing are like branches:** flying into them slows and shakes the quad, and it only
+  crashes if it hits them fast. Everything else is solid.
 
 **The look.** Photo textures (free CC0 ones from ambientCG, see `public/textures/CREDITS.md`) on every
 surface: plaster and sandstone on the houses, stone on the church and tower, clay roof tiles, cobbles on the square and
 streets, asphalt on the Main road, concrete in the garage and patterned tiles on the floors inside. Each house keeps its
-own plaster colour. The sun casts shadows around you, under a blue sky with a few clouds. Rooms are darker
+own plaster colour. The sun casts shadows around you, under a blue sky with a few clouds, and the sky
+itself lights everything (bluer from above, brighter towards the sun; car paint reflects it). Rooms are darker
 than the street, and the camera adjusts when you fly in or out of a building, like a real FPV camera
 (about half a second). Settings → Quality: **Low** (the phone default) uses smaller textures, no bump
 maps, softer shadows and detailed trees only within 100 m; **High** uses sharper textures with bump maps
-and detailed trees within 150 m. Furniture is drawn within 30 m on Low and 50 m on High. The shadow,
-tree and furniture detail change on the next page load. The furniture models (about 1.5 MB, free CC0
-models from Poly Haven, see `public/models/CREDITS.md`) load after the village; until then plain boxes
-stand in for them.
+and detailed trees within 150 m; **Ultra** (computers only: a phone set to Ultra gets High) adds soft
+shading in corners and creases, where the sky's light doesn't reach (ambient occlusion: it draws the
+near scene twice, so it needs a good graphics card). Furniture is drawn within 30 m on Low and 50 m on
+High and Ultra; the outdoor props within 55 m and 85 m. The shadow, tree and model detail change on the
+next page load. The models (about 2 MB, free CC0 models from Poly Haven, see `public/models/CREDITS.md`)
+load after the village; until then plain boxes stand in for them.
 
 **Crashes.** Scraping along a wall or skidding on the floor is fine: the quad bounces off. It only
 crashes when it hits something hard, straight on (Settings → Crashes: Easy never crashes, Normal above
@@ -139,28 +149,31 @@ are saved in the browser.
 - `src/world/terrain.ts` — the land as a height function (hillside, terraces, the mountain, the village
   shelf and the roads carved in), and the drone's sphere against its 1 m triangles. `src/world/noise.ts`:
   the noise it is made from. `src/world/town/roads.ts`: the roads, the lanes and the church square.
-- `src/world/` — collision boxes (which can be turned to any angle) and the trees' soft leaves
-  (`Foliage`). `src/world/town/`: `layout.ts` (the
+- `src/world/` — collision boxes (which can be turned to any angle) and the soft places: trees' leaves,
+  wires and washing (`Foliage`). `src/world/town/`: `layout.ts` (the
   village as data: where every building stands, its angle, height and level plot), `place.ts` (turning
   and raising a building onto its plot),
   `buildingGen.ts` (buildings → walls with door and window holes, floors, roofs), `houses.ts` (the
   village houses' styles: walls, windows, hip roofs, balconies, the roof clutter, the church dome),
-  `trees.ts` (where the trees grow, their trunks and canopies),
+  `trees.ts` (where the trees grow, their trunks and canopies), `clutter.ts` (where the parked cars,
+  power poles and wires, bins, junk, rubble, café terrace and benches go), `cars.ts` (the cars, built
+  in code),
   `interiors.ts` (rooms, arches, stairs, painted ceilings, rugs and where the furniture goes),
-  `furniture.ts` (the furniture models and their sizes), `arches.ts` (round-topped openings and the
+  `furniture.ts` (the furniture and outdoor prop models and their sizes), `arches.ts` (round-topped openings and the
   church's coloured glass), `garage.ts` (the parking garage),
   `frame.ts` (a building's own front/back coordinates), `built.ts` (boxes, walls and ramps),
   `meshData.ts` (walls, ramps and flat shapes → triangles with texture coordinates), `townScene.ts`
-  (draws it all as one mesh, one draw call per surface, plus a plain mesh for the small details). `src/world/zones.ts`: indoor spaces and the camera's auto-exposure.
+  (draws it all as one mesh, one draw call per surface, plus a plain mesh for the small details, and the
+  wires as thin lines). `src/world/zones.ts`: indoor spaces and the camera's auto-exposure.
 - `src/render/surfaces.ts` — what every town colour is made of (plaster, stone, roof tiles…) and the texture
   size in metres. `src/render/townLook.ts` — materials, textures, sky, sun, shadows and haze; the picture
-  is drawn in two passes (the far mountains, then everything near). `src/render/terrainView.ts`: the land
+  is drawn in two passes (the far mountains, then everything near; on Ultra with corner shading). `src/render/terrainView.ts`: the land
   near you in pieces, finer close by, built in a background worker (`terrainWorker.ts`, `terrainChunk.ts`).
   `src/render/landscape.ts`: the far mountains and the road surfaces. `src/render/trees.ts`: the trees'
   shapes, drawn instanced (one draw call per kind), detailed near you and simple far away.
-  `src/render/furniture.ts`: loads the furniture models and draws the pieces near you, instanced.
+  `src/render/furniture.ts`: loads the furniture and prop models and draws the pieces near you, instanced.
 - `public/textures/` — the baked textures and their credits; `tools/bake-textures.sh` made them, and
-  `tools/make-tiles.py` drew the floor tiles. `public/models/` — the furniture models and their credits.
+  `tools/make-tiles.py` drew the floor tiles. `public/models/` — the furniture and prop models and their credits.
 - `src/render/`, `src/ui/`, `src/input/` — drawing, on-screen display, controls.
 
 ## Run it

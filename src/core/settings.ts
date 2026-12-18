@@ -28,7 +28,7 @@ export interface Settings {
   camera: 'fpv' | 'chase';
   showHelp: boolean;
   /** Graphics: 'auto' = Low on phones and tablets, High on computers. */
-  quality: 'auto' | 'low' | 'high';
+  quality: 'auto' | 'low' | 'high' | 'ultra';
   /** Touch sticks: radius, and distance from the side and bottom edges (CSS px). */
   stickSize: number;
   stickInsetX: number;
@@ -140,7 +140,7 @@ export function sanitize(s: Settings): Settings {
     fov: num(s.fov, 70, 150, DEFAULT_SETTINGS.fov),
     camera: s.camera === 'chase' ? 'chase' : 'fpv',
     showHelp: s.showHelp !== false,
-    quality: s.quality === 'low' || s.quality === 'high' ? s.quality : 'auto',
+    quality: s.quality === 'low' || s.quality === 'high' || s.quality === 'ultra' ? s.quality : 'auto',
     stickSize: num(s.stickSize, 45, 120, DEFAULT_SETTINGS.stickSize),
     stickInsetX: num(s.stickInsetX, 0, 250, DEFAULT_SETTINGS.stickInsetX),
     stickInsetY: num(s.stickInsetY, 0, 200, DEFAULT_SETTINGS.stickInsetY),

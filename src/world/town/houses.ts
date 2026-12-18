@@ -47,6 +47,11 @@ export const HOUSE_COLOURS = {
   solarFrame: 0x9aa0a6,
   ac: 0xe9e7e1,
   awning: [0xb5452f, 0x2f6e9a, 0x3a7a45, 0xc8a13c] as const,
+  /** Satellite dishes: the white front and the grey back and arm. */
+  dish: 0xdedcd5,
+  dishBack: 0xa9a7a1,
+  /** Washing on the line. */
+  laundry: [0xf3f0e9, 0x39598a, 0xb4433b, 0xe0c15b, 0x6d8d59, 0xd68ba1, 0x2a2a2f, 0x8db2cd] as const,
 };
 
 /** Small, repeatable random numbers from a building's id: the same house every time. */
@@ -366,6 +371,88 @@ export function roofClutter(out: Built, spec: BuildingSpec, x0: number, z0: numb
       solarRow(out, (s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2, y, a, depth / 2, facing);
     }
   }
+  // a satellite dish or two, facing south and up
+  const dishes = rand() < 0.65 ? 1 + (rand() < 0.3 ? 1 : 0) : 0;
+  for (let i = 0; i < dishes; i++) {
+    const s = plan.find(1, 1);
+    if (!s) break;
+    satelliteDish(out, (s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2, y, 0.32 + rand() * 0.12, southInHouse(spec));
+  }
+  // washing hung out to dry between two posts
+  if (rand() < 0.45) {
+    const len = 2.6 + rand() * 1.4;
+    const along = rand() < 0.5;
+    const s = along ? plan.find(len, 0.9) : plan.find(0.9, len);
+    if (s) {
+      const cx = (s.x0 + s.x1) / 2;
+      const cz = (s.z0 + s.z1) / 2;
+      const [dx, dz] = along ? [len / 2 - 0.05, 0] : [0, len / 2 - 0.05];
+      washingLine(out, [cx - dx, y, cz - dz], [cx + dx, y, cz + dz], 1.75, rand);
+    }
+  }
+}
+
+/**
+ * A satellite dish on a short post: a dish of radius r, tilted 35° up, facing
+ * `facing` (a unit direction along one of the house's own axes).
+ */
+export function satelliteDish(out: Built, cx: number, cz: number, y: number, r: number, facing: [number, number]): void {
+  const C = HOUSE_COLOURS;
+  const [fx, fz] = facing;
+  const tilt = (35 * Math.PI) / 180;
+  // the dish's normal, and two directions across it
+  const n = [fx * Math.cos(tilt), Math.sin(tilt), fz * Math.cos(tilt)];
+  const u = [-fz, 0, fx];
+  const v = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+  const c = [cx, y + 0.95, cz];
+  const ring = (k: number, d: number): number[] => {
+    const a = (k / 8) * Math.PI * 2;
+    return [0, 1, 2].map((i) => c[i] + (u[i] * Math.cos(a) + v[i] * Math.sin(a)) * r + n[i] * d);
+  };
+  const front = Array.from({ length: 8 }, (_, k) => ring(k, 0.01));
+  const back = Array.from({ length: 8 }, (_, k) => ring(k, -0.01));
+  addPoly(out, front, n, C.dish, true);
+  addPoly(out, back, n.map((x) => -x), C.dishBack, true);
+  // the post and the arm holding the receiver in front of the dish
+  addBox(out, box(cx - 0.03, y, cz - 0.03, cx + 0.03, y + 0.95, cz + 0.03), C.dishBack, false);
+  const tip = [0, 1, 2].map((i) => c[i] + n[i] * r * 0.9);
+  addBox(out, box(tip[0] - 0.04, tip[1] - 0.04, tip[2] - 0.04, tip[0] + 0.04, tip[1] + 0.04, tip[2] + 0.04), C.dishBack, false);
+  // solid: the space it takes
+  out.parts.push({ b: box(cx - r, y, cz - r, cx + r, y + 0.95 + r, cz + r), colour: C.dish, solid: true, drawn: false });
+}
+
+/**
+ * A washing line between two posts at a and b (on the roof, y up to `h`
+ * above them), with clothes hanging on it. The line and the washing are
+ * soft, like leaves; the thin posts are solid.
+ */
+export function washingLine(out: Built, a: number[], b: number[], h: number, rand: () => number): void {
+  const C = HOUSE_COLOURS;
+  for (const p of [a, b]) addBox(out, box(p[0] - 0.03, p[1], p[2] - 0.03, p[0] + 0.03, p[1] + h, p[2] + 0.03), C.dishBack);
+  const sag = 0.1;
+  const at = (t: number): number[] => [a[0] + (b[0] - a[0]) * t, a[1] + h - 0.05 - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t];
+  const line = Array.from({ length: 7 }, (_, k) => at(k / 6));
+  out.wires.push({ points: line, radius: 0.22 });
+  const len = Math.hypot(b[0] - a[0], b[2] - a[2]);
+  const side = [-(b[2] - a[2]) / len, 0, (b[0] - a[0]) / len];
+  // the clothes: shirts, towels, sheets, side by side
+  let t = 0.06 + rand() * 0.06;
+  let lowest = 0;
+  while (t < 0.92) {
+    const w = (0.3 + rand() * 0.45) / len;
+    if (t + w > 0.95) break;
+    const drop = 0.35 + rand() * 0.45;
+    lowest = Math.max(lowest, drop);
+    const p = at(t);
+    const q = at(t + w);
+    const colour = C.laundry[Math.floor(rand() * C.laundry.length)];
+    const pts = [p, q, [q[0], q[1] - drop, q[2]], [p[0], p[1] - drop, p[2]]];
+    addPoly(out, pts, side, colour, true);
+    addPoly(out, pts, side.map((x) => -x), colour, true);
+    t += w + 0.03 + rand() * 0.08;
+  }
+  // the washing is soft too: an unseen line along its middle
+  if (lowest > 0) out.wires.push({ points: line.map((p) => [p[0], p[1] - lowest / 2, p[2]]), radius: Math.max(0.3, lowest / 2 + 0.12), hidden: true });
 }
 
 // ---------------------------------------------------------------- the houses

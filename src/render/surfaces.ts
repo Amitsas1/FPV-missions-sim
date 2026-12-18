@@ -1,6 +1,8 @@
 import { BELL, CHURCH_DOME, FLOOR_TILES, FLOOR_TILES_UP, LANDING_WOOD, PAVING_COLOURS, SLAB_COLOUR, STONE } from '../world/town/buildingGen';
 import { HOUSE_COLOURS as H } from '../world/town/houses';
 import { GARAGE_COLOURS } from '../world/town/garage';
+import { CAR_PAINT, CAR_TRIM } from '../world/town/cars';
+import { CLUTTER_COLOURS as K } from '../world/town/clutter';
 import { LEAD, STAINED_GLASS, STAINED_OUTSIDE } from '../world/town/arches';
 import { CEILING_PAINT, INTERIOR_COLOURS as C, INTERIOR_PAINTS, RUG_COLOURS } from '../world/town/interiors';
 import { ROOF_PALE, ROOF_TERRACOTTA, SPECIAL_COLOURS, WALL_COLOURS } from '../world/town/layout';
@@ -13,7 +15,7 @@ import { ROOF_PALE, ROOF_TERRACOTTA, SPECIAL_COLOURS, WALL_COLOURS } from '../wo
  * house keeps its own plaster colour but gets real plaster grain, cracks
  * and stains. Plain surfaces (fabric, beds, cars) stay a flat colour.
  */
-export type SurfaceName = 'plain' | 'plaster' | 'stone' | 'roof' | 'paving' | 'asphalt' | 'concrete' | 'wood' | 'sandstone' | 'tiles' | 'glass';
+export type SurfaceName = 'plain' | 'plaster' | 'stone' | 'roof' | 'paving' | 'asphalt' | 'concrete' | 'wood' | 'sandstone' | 'tiles' | 'glass' | 'carpaint';
 
 export interface Surface {
   name: SurfaceName;
@@ -38,6 +40,8 @@ export const SURFACES: readonly Surface[] = [
   { name: 'tiles', texture: 'tiles', tile: [0.8, 0.8], roughness: 0.55 },
   // the church's coloured glass, glowing from inside (see TownLook)
   { name: 'glass', texture: null, tile: [1, 1], roughness: 0.3 },
+  // cars' paint and windows: smooth, so they catch the sky
+  { name: 'carpaint', texture: null, tile: [1, 1], roughness: 0.32 },
 ];
 
 /** Index of a surface in SURFACES. */
@@ -122,7 +126,27 @@ export const SURFACE_OF_COLOUR: ReadonlyMap<number, SurfaceName> = new Map<numbe
   ...STAINED_OUTSIDE.map((c) => [c, 'plain'] as [number, SurfaceName]),
   // coloured glass, seen from inside
   ...STAINED_GLASS.map((c) => [c, 'glass'] as [number, SurfaceName]),
-  ...GARAGE_COLOURS.cars.map((c) => [c, 'plain'] as [number, SurfaceName]),
+  [H.dish, 'plain'],
+  [H.dishBack, 'plain'],
+  ...H.laundry.map((c) => [c, 'plain'] as [number, SurfaceName]),
+  ...CAR_PAINT.map((c) => [c, 'carpaint'] as [number, SurfaceName]),
+  [CAR_TRIM.glass, 'carpaint'],
+  [CAR_TRIM.tyre, 'plain'],
+  [CAR_TRIM.bumper, 'plain'],
+  [CAR_TRIM.front, 'plain'],
+  [CAR_TRIM.rear, 'plain'],
+  [CAR_TRIM.plate, 'plain'],
+  [CAR_TRIM.bed, 'plain'],
+  [K.pole, 'concrete'],
+  [K.arm, 'plain'],
+  [K.transformer, 'plain'],
+  [K.dumpster, 'plain'],
+  [K.dumpsterLid, 'plain'],
+  [K.standIn, 'plain'],
+  [K.rubble[0], 'concrete'],
+  [K.rubble[1], 'sandstone'],
+  [K.rubble[2], 'plain'],
+  [K.rubble[3], 'concrete'],
 ]);
 
 /** The surface a colour is drawn with. */

@@ -1,6 +1,6 @@
-# Furniture model credits
+# Model credits
 
-All furniture models are from [Poly Haven](https://polyhaven.com) and are free to use under the
+All furniture and outdoor prop models are from [Poly Haven](https://polyhaven.com) and are free to use under the
 [Creative Commons CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) licence
 (public domain). Thank you, Poly Haven and the artists.
 
@@ -23,7 +23,17 @@ All furniture models are from [Poly Haven](https://polyhaven.com) and are free t
 | Chandelier_02.glb | chandeliers | [Chandelier 02](https://polyhaven.com/a/Chandelier_02) | Kirill Sannikov |
 | potted_plant_02.glb | potted plants | [Potted Plant 02](https://polyhaven.com/a/potted_plant_02) | Rico Cilliers |
 | Shelf_01.glb | bookshelves | [Shelf 01](https://polyhaven.com/a/Shelf_01) | Gabriel Radić |
+| trashbag.glb | rubbish bags | [Trashbag](https://polyhaven.com/a/trashbag) | Benny Weimer |
+| metal_trash_can.glb | rows of bins | [Metal Trash Can](https://polyhaven.com/a/metal_trash_can) | GurJas Studios |
+| propane_tank.glb | gas bottles by the houses | [Propane Tank](https://polyhaven.com/a/propane_tank) | Slinc |
+| old_tyre.glb | old tyres | [Old Tyre](https://polyhaven.com/a/old_tyre) | MP |
+| Barrel_01.glb | barrels | [Barrel 01](https://polyhaven.com/a/Barrel_01) | Jorge Camacho |
+| cement_bag.glb | cement bags | [Cement Bag](https://polyhaven.com/a/cement_bag) | PierreB3D |
+| covered_car.glb | cars under covers | [Covered Car](https://polyhaven.com/a/covered_car) | MP |
+| painted_wooden_bench.glb | benches on the square | [Painted Wooden Bench](https://polyhaven.com/a/painted_wooden_bench) | Kirill Sannikov |
+| metal_jerrycan.glb | jerrycans | [Metal Jerrycan](https://polyhaven.com/a/metal_jerrycan) | Sean Buckley |
+| compost_bags.glb | sacks by the houses | [Compost Bags](https://polyhaven.com/a/compost_bags) | James Ray Cock |
 
 Each model was downloaded at 1k and made smaller for phones with
 [glTF Transform](https://gltf-transform.dev) (`optimize`: simplified,
-textures shrunk to 512 px WebP, meshopt compression).
+textures shrunk to 512 px WebP (256 px for the outdoor props, but the covered car), meshopt compression).

@@ -1,17 +1,19 @@
 import { box } from '../collision';
 import { type Built, addBox, addRamp, addWall } from './built';
+import { CAR_PAINT, type CarKind, addCar } from './cars';
 import type { BuildingSpec } from './layout';
 
-/** Garage colours (the cars are plain colours; everything else is concrete). */
+/** Garage colours (all concrete; the cars are the village's cars, cars.ts). */
 export const GARAGE_COLOURS = {
   concrete: 0xaaa69f,
   column: 0xbab6ae,
   parapet: 0xbab6ae, // same as the columns: their faces meet the parapets
   ramp: 0x9e9a93,
   floor: 0x8f8b85,
-  cars: [0x9b2f2f, 0x2f4f7f, 0xd8d8d2, 0x333638, 0x6b7a3a],
 };
-const { concrete: CONCRETE, column: COLUMN, parapet: PARAPET, ramp: RAMP, floor: FLOOR, cars: CARS } = GARAGE_COLOURS;
+const { concrete: CONCRETE, column: COLUMN, parapet: PARAPET, ramp: RAMP, floor: FLOOR } = GARAGE_COLOURS;
+/** The cars parked in the garage, in turn (all short enough for a bay). */
+const GARAGE_CARS: CarKind[] = ['sedan', 'hatchback', 'van', 'hatchback', 'sedan'];
 
 /** Garage sizes, metres. */
 export const GARAGE = {
@@ -100,10 +102,9 @@ export function garageParts(spec: BuildingSpec, out: Built): void {
         if ((i + half + k) % 3 === 0) continue; // some empty spaces
         const w = (bx1 - bx0) / 2;
         const cx = bx0 + w * half + w / 2;
-        const colour = CARS[n++ % CARS.length];
-        // body and cabin
-        addBox(out, box(cx - 0.9, y + 0.15, z1 - 5.0, cx + 0.9, y + 0.95, z1 - 0.6), colour);
-        addBox(out, box(cx - 0.8, y + 0.95, z1 - 3.9, cx + 0.8, y + 1.45, z1 - 1.6), colour);
+        const m = n++;
+        // nose in or nose out
+        addCar(out, GARAGE_CARS[m % GARAGE_CARS.length], CAR_PAINT[(m * 7) % CAR_PAINT.length], cx, y, z1 - 2.85, m % 3 === 1 ? 0 : 2);
       }
     }
   }

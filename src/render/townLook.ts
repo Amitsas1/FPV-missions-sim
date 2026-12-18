@@ -1,6 +1,25 @@
 import * as THREE from 'three/webgpu';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
-import { abs, attribute, color, materialColor, mix, normalWorld, positionWorld, select, texture, vec2, vertexColor } from 'three/tsl';
+import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import {
+  abs,
+  attribute,
+  builtinAOContext,
+  color,
+  isBackgroundDepth,
+  materialColor,
+  mix,
+  mrt,
+  normalView,
+  normalWorld,
+  pass,
+  positionWorld,
+  screenUV,
+  select,
+  texture,
+  vec2,
+  vertexColor,
+} from 'three/tsl';
 
 import type { QualityMode } from '../core/quality';
 import { LAND_TEXTURES, SURFACES } from './surfaces';
@@ -33,11 +52,22 @@ const HAZE = { colour: 0xb9cadb, density: 0.00016 };
 /** The near scene is drawn out to here; the distant land in its own pass behind it. */
 export const NEAR_FAR = 1500;
 
-/** Shadow map size and texture size for each quality. */
+/** Shadow map size, texture size and corner shading (ambient occlusion) for each quality. */
 const QUALITY = {
-  low: { shadow: 1024, shadowHalf: 40, suffix: '-512', normals: false },
-  high: { shadow: 2048, shadowHalf: 60, suffix: '', normals: true },
+  low: { shadow: 1024, shadowHalf: 40, suffix: '-512', normals: false, ao: false },
+  high: { shadow: 2048, shadowHalf: 60, suffix: '', normals: true, ao: false },
+  ultra: { shadow: 2048, shadowHalf: 60, suffix: '', normals: true, ao: true },
 } as const;
+
+/**
+ * The light from the sky: the sky picture itself lights the town (brighter
+ * towards the sun, bluer overhead, and smooth paint reflects it), plus a
+ * soft light from all round for the warm bounce off the pale stone below.
+ */
+const SKY_LIGHT = { environment: 0.035, hemisphere: 0.65 };
+
+/** Ultra's corner shading: how far round each point it looks for walls (metres), and how dark it gets. */
+const AO = { radius: 1.5, thickness: 1.5, scale: 1.6, resolution: 0.5 };
 
 /** How strongly each weathered surface gets stains and streaks (others stay clean). */
 const WEATHERED: Partial<Record<string, number>> = { plaster: 1, sandstone: 0.8, stone: 0.7, concrete: 1, roof: 0.8 };
@@ -74,6 +104,10 @@ export class TownLook {
   private readonly landNodes = new Map<string, THREE.TextureNode[]>();
   private readonly blank: THREE.DataTexture;
   private mode: QualityMode | null = null;
+  /** Ultra: draw with corner shading (see aoPipeline). */
+  private useAO = false;
+  private pipeline: THREE.RenderPipeline | null = null;
+  private pipelineCamera: THREE.Camera | null = null;
   private pending: Promise<void> = Promise.resolve();
 
   constructor(
@@ -102,8 +136,8 @@ export class TownLook {
       if (s.name === 'glass') this.materials[i].emissiveNode = vertexColor().rgb.mul(GLASS_GLOW);
     });
 
-    // light: blue sky from above, warm bounce from the pale stone below, and the sun
-    const hemi = new THREE.HemisphereLight(0xcfe4ff, 0xc4c1ba, 1.2);
+    // light: the sky (see makeSky), blue from above and a warm bounce from the pale stone below, and the sun
+    const hemi = new THREE.HemisphereLight(0xcfe4ff, 0xc4c1ba, SKY_LIGHT.hemisphere);
     scene.add(hemi);
     this.sun = new THREE.DirectionalLight(0xfff0d8, 2.8);
     this.sun.castShadow = true;
@@ -225,6 +259,11 @@ export class TownLook {
     cubeCamera.update(this.renderer, skyScene);
     this.farScene.background = target.texture;
     this.farScene.backgroundIntensity = SKY_BRIGHTNESS;
+    // the sky lights everything, in both passes
+    for (const scene of [this.scene, this.farScene]) {
+      scene.environment = target.texture;
+      scene.environmentIntensity = SKY_LIGHT.environment;
+    }
     sky.geometry.dispose();
     (sky.material as THREE.Material).dispose();
   }
@@ -250,6 +289,7 @@ export class TownLook {
       this.mode = mode;
       this.pending = this.loadTextures(mode);
     }
+    this.useAO = QUALITY[mode].ao;
     return this.pending;
   }
 
@@ -307,6 +347,10 @@ export class TownLook {
    */
   render(camera: THREE.PerspectiveCamera): void {
     const far = this.farCamera;
+    const r = this.renderer;
+    const info = r.info;
+    info.autoReset = false;
+    info.reset();
     far.position.copy(camera.position);
     far.quaternion.copy(camera.quaternion);
     if (far.fov !== camera.fov || far.aspect !== camera.aspect) {
@@ -314,15 +358,43 @@ export class TownLook {
       far.aspect = camera.aspect;
       far.updateProjectionMatrix();
     }
-    const r = this.renderer;
-    const info = r.info;
-    info.autoReset = false;
-    info.reset();
+    if (this.useAO) {
+      this.aoPipeline(camera).render();
+      return;
+    }
     r.autoClearColor = true;
     r.render(this.farScene, far);
     r.autoClearColor = false; // keep the far picture, start a fresh depth range
     r.render(this.scene, camera);
     r.autoClearColor = true;
+  }
+
+  /**
+   * Ultra: the same two passes, plus soft shading in corners and creases.
+   * A first pass of the near scene records each pixel's depth and which way
+   * its surface faces; GTAO (ground-truth ambient occlusion) works out from
+   * those how hidden each point is from the sky, and the near scene is then
+   * drawn with its sky light (not the sun) dimmed by that. Where nothing
+   * near was drawn, the far picture shows through.
+   */
+  private aoPipeline(camera: THREE.PerspectiveCamera): THREE.RenderPipeline {
+    if (this.pipeline && this.pipelineCamera === camera) return this.pipeline;
+    this.pipeline?.dispose();
+    const farPass = pass(this.farScene, this.farCamera);
+    const prePass = pass(this.scene, camera);
+    prePass.setMRT(mrt({ output: normalView }));
+    const aoPass = ao(prePass.getTextureNode('depth'), prePass.getTextureNode(), camera);
+    aoPass.resolutionScale = AO.resolution;
+    aoPass.radius.value = AO.radius;
+    aoPass.thickness.value = AO.thickness;
+    aoPass.scale.value = AO.scale;
+    const nearPass = pass(this.scene, camera);
+    nearPass.contextNode = builtinAOContext(aoPass.getTextureNode().sample(screenUV).r);
+    const pipeline = new THREE.RenderPipeline(this.renderer);
+    pipeline.outputNode = select(isBackgroundDepth(nearPass.getTextureNode('depth').r), farPass, nearPass);
+    this.pipeline = pipeline;
+    this.pipelineCamera = camera;
+    return pipeline;
   }
 
   /**
