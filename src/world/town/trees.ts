@@ -1,6 +1,6 @@
 import { type AABB, box } from '../collision';
 import { Noise2D } from '../noise';
-import type { Terrain } from '../terrain';
+import { ROAD_LEVEL, type Terrain } from '../terrain';
 import { type Footprint, type TownLayout, footprintOf } from './layout';
 import { SQUARE_HALF } from './roads';
 
@@ -196,7 +196,8 @@ export function plantTrees(layout: TownLayout, land: Terrain): Tree[] {
         const z = a.z + ((b.z - a.z) * s) / len;
         if (Math.hypot(x, z) > 320 || rand() > 0.4) continue;
         const side = rand() < 0.5 ? 1 : -1;
-        const off = road.halfWidth + road.shoulder + 1.9;
+        // past the level strip beside the road, where the land starts to slope
+        const off = road.halfWidth + road.shoulder + ROAD_LEVEL + 1.9;
         tryPlant('cypress', x - ((b.z - a.z) / len) * off * side, z + ((b.x - a.x) / len) * off * side, between(0.8, 1.2));
       }
       s -= len;

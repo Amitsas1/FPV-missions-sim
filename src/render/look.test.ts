@@ -113,7 +113,8 @@ describe('texture coordinates', () => {
     expect(g.groups.length).toBeLessThanOrEqual(SURFACES.length);
     expect(new Set(g.groups.map((x) => x.surface)).size).toBe(g.groups.length);
     // walls and roofs (drawn twice: also into the sun's shadow map), and the small details (drawn once)
-    expect(data.triangles).toBeLessThan(60000);
+    // (step 10's market stalls and light posts: about 4k)
+    expect(data.triangles).toBeLessThan(64000);
     // (step 9d added the cars' wheels and lights, washing and satellite dishes: about 10k)
     expect(details.triangles).toBeLessThan(110000);
     (globalThis as { townTriangles?: number[] }).townTriangles = [data.triangles, details.triangles];

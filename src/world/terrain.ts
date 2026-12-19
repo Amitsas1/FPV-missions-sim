@@ -16,6 +16,9 @@ import { Noise2D } from './noise';
  * Pure maths, no Three.js, so it is unit-tested.
  */
 
+/** How far past a road's gravel the land stays exactly level with it, metres. */
+export const ROAD_LEVEL = 1;
+
 export const TERRAIN = {
   /** The detailed land covers -half..half in x and z, metres. */
   half: 1024,
@@ -212,7 +215,8 @@ export class Terrain {
           flat = m.pad.core ?? 1.2;
         } else {
           const near = nearestOnRoad(m.road, m.seg, x, z);
-          d = Math.max(0, near.d - m.road.halfWidth - m.road.shoulder);
+          // level for a metre past the gravel, so the 1 m ground grid never dips under the road's edge
+          d = Math.max(0, near.d - m.road.halfWidth - m.road.shoulder - ROAD_LEVEL);
           y = near.y;
           blend = m.road.blend;
           flat = m.road.core ?? 1.2;
@@ -465,7 +469,7 @@ function closestOnTriangle(p: number[], a: number[], b: number[], c: number[], o
 export function roadThrough(
   control: { x: number; z: number }[],
   natural: (x: number, z: number) => number,
-  opts: { startY?: number; endY?: number; spacing?: number; smooth?: number; maxGrade?: number } = {},
+  opts: { startY?: number; endY?: number; spacing?: number; smooth?: number; maxGrade?: number; pin?: (x: number, z: number) => number | undefined } = {},
 ): RoadPoint[] {
   const spacing = opts.spacing ?? 2;
   // Catmull-Rom curve through the control points, finely sampled
@@ -514,15 +518,20 @@ export function roadThrough(
     }
     return s / n;
   });
-  if (opts.startY !== undefined) y[0] = opts.startY;
-  if (opts.endY !== undefined) y[y.length - 1] = opts.endY;
+  // pinned heights: the ends, and (with `pin`) every point lying on another road it joins
+  const pinned: (number | undefined)[] = pts.map((p) => opts.pin?.(p.x, p.z));
+  if (opts.startY !== undefined) pinned[0] = opts.startY;
+  if (opts.endY !== undefined) pinned[pinned.length - 1] = opts.endY;
+  pinned.forEach((v, i) => {
+    if (v !== undefined) y[i] = v;
+  });
   const grade = (opts.maxGrade ?? TERRAIN.maxGrade) * 0.98;
   // most climb allowed from point i - 1 to point i
   const g = pts.map((p, i) => (i === 0 ? 0 : grade * Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z)));
-  // limit the climb walking forwards from the start, and backwards from a pinned end
-  for (let i = 1; i < y.length; i++) y[i] = Math.min(y[i - 1] + g[i], Math.max(y[i - 1] - g[i], y[i]));
-  if (opts.endY !== undefined) {
-    for (let i = y.length - 2; i >= 0; i--) y[i] = Math.min(y[i + 1] + g[i + 1], Math.max(y[i + 1] - g[i + 1], y[i]));
+  // limit the climb walking forwards from the start, and backwards towards pinned points further on
+  for (let i = 1; i < y.length; i++) if (pinned[i] === undefined) y[i] = Math.min(y[i - 1] + g[i], Math.max(y[i - 1] - g[i], y[i]));
+  if (pinned.slice(1).some((v) => v !== undefined)) {
+    for (let i = y.length - 2; i >= 0; i--) if (pinned[i] === undefined) y[i] = Math.min(y[i + 1] + g[i + 1], Math.max(y[i + 1] - g[i + 1], y[i]));
   }
   return pts.map((p, i) => ({ x: p.x, z: p.z, y: y[i] }));
 }

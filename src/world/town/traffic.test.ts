@@ -34,7 +34,12 @@ describe('traffic route', () => {
     for (let i = 0; i < route.n; i++) {
       const j = (i + 1) % route.n;
       const d = Math.hypot(route.x[j] - route.x[i], route.z[j] - route.z[i]);
-      expect(d, `step at ${i}`).toBeGreaterThan(0.5);
+      // (where it stops and backs up while turning round, the path folds back on itself)
+      const h = (i - 1 + route.n) % route.n;
+      const folds = (route.x[i] - route.x[h]) * (route.x[j] - route.x[i]) + (route.z[i] - route.z[h]) * (route.z[j] - route.z[i]) < 0;
+      const k = (j + 1) % route.n;
+      const foldsNext = (route.x[j] - route.x[i]) * (route.x[k] - route.x[j]) + (route.z[j] - route.z[i]) * (route.z[k] - route.z[j]) < 0;
+      if (!folds && !foldsNext) expect(d, `step at ${i}`).toBeGreaterThan(0.5);
       expect(d, `step at ${i}`).toBeLessThan(1.5);
       // it never turns sharply from one point to the next
       expect(Math.abs(((route.yaw[j] - route.yaw[i] + 3 * Math.PI) % (2 * Math.PI)) - Math.PI), `turn at ${i}`).toBeLessThan(0.35);

@@ -210,6 +210,26 @@ function nearestPoint(points: RoadPoint[], x: number, z: number): RoadPoint {
   return best;
 }
 
+/** Distance from (x, z) to a road's centre line, and the road's height there. */
+function nearestOnPath(points: RoadPoint[], x: number, z: number): { d: number; y: number } {
+  let d = Infinity;
+  let y = 0;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    const ax = b.x - a.x;
+    const az = b.z - a.z;
+    const l2 = ax * ax + az * az;
+    const t = l2 > 0 ? Math.min(1, Math.max(0, ((x - a.x) * ax + (z - a.z) * az) / l2)) : 0;
+    const e = Math.hypot(x - a.x - ax * t, z - a.z - az * t);
+    if (e < d) {
+      d = e;
+      y = a.y + (b.y - a.y) * t;
+    }
+  }
+  return { d, y };
+}
+
 /** A road from its definition, with heights fitted to the hillside (and to the roads it joins). */
 export interface Road extends RoadPath {
   name: string;
@@ -240,9 +260,18 @@ export function profileRoads(natural: Terrain): Road[] {
       control.push({ x: p.x, z: p.z });
       endY = p.y;
     }
+    // where a lane runs onto the road it joins, it is level with that road (as the land there is)
+    const joined = [def.from, def.to].filter((j) => j !== undefined).map((j) => find(j.road));
+    const pin = (x: number, z: number): number | undefined => {
+      for (const r of joined) {
+        const near = nearestOnPath(r.points, x, z);
+        if (near.d < r.halfWidth + r.shoulder + (r.core ?? 1.2) + def.halfWidth + def.shoulder) return near.y;
+      }
+      return undefined;
+    };
     done.push({
       name: def.name,
-      points: roadThrough(control, (x, z) => natural.shape(x, z), { startY, endY, maxGrade: def.maxGrade }),
+      points: roadThrough(control, (x, z) => natural.shape(x, z), { startY, endY, maxGrade: def.maxGrade, pin }),
       halfWidth: def.halfWidth,
       shoulder: def.shoulder,
       blend: def.halfWidth < 2 ? 10 : 16,
