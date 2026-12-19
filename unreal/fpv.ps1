@@ -3,7 +3,7 @@
 
     powershell -ExecutionPolicy Bypass -File unreal\fpv.ps1 build   # compile the editor target
     powershell -ExecutionPolicy Bypass -File unreal\fpv.ps1 test    # run the FPV.* automation tests, no window
-    powershell -ExecutionPolicy Bypass -File unreal\fpv.ps1 shot    # start the game, save Saved\Screenshots\FpvShot.png, quit
+    powershell -ExecutionPolicy Bypass -File unreal\fpv.ps1 shot    # start the game, save FpvShot.png under Saved\Screenshots, quit
     powershell -ExecutionPolicy Bypass -File unreal\fpv.ps1 editor  # open the project in the Unreal editor
 
   Finds Unreal 5.9 through the Epic launcher's registry entry.
@@ -29,11 +29,13 @@ switch ($Action) {
     exit $LASTEXITCODE
   }
   'shot' {
-    $shot = Join-Path $PSScriptRoot 'FPVMissions\Saved\Screenshots\FpvShot.png'
-    if (Test-Path $shot) { Remove-Item $shot -Force }
+    # Unreal puts it in a per-platform folder (Saved\Screenshots\WindowsEditor\ when run from the editor build)
+    $shots = Join-Path $PSScriptRoot 'FPVMissions\Saved\Screenshots'
+    Get-ChildItem $shots -Recurse -Filter FpvShot.png -ErrorAction SilentlyContinue | Remove-Item -Force
     $p = Start-Process $editor -ArgumentList "`"$project`" -game -windowed -ResX=1600 -ResY=900 -FpvShot -nosplash -log" -PassThru
     if (-not $p.WaitForExit(570000)) { $p.Kill(); throw 'The game did not quit within 9.5 minutes' }
-    if (Test-Path $shot) { "Saved $shot" } else { throw 'No screenshot was saved' }
+    $shot = Get-ChildItem $shots -Recurse -Filter FpvShot.png -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($shot) { "Saved $($shot.FullName)" } else { throw 'No screenshot was saved' }
   }
   'editor' {
     Start-Process $editor -ArgumentList "`"$project`""
