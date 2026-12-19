@@ -182,3 +182,27 @@ describe('village layout', () => {
     }
   });
 });
+
+describe('roads on the land', () => {
+  it('lie on the ground everywhere, edges and junctions too (never floating, never buried)', () => {
+    const { land } = createVillage();
+    for (const road of land.roads) {
+      const pts = road.points;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        const a = pts[Math.max(0, i - 1)];
+        const b = pts[Math.min(pts.length - 1, i + 1)];
+        const l = Math.hypot(b.x - a.x, b.z - a.z);
+        const sx = -(b.z - a.z) / l;
+        const sz = (b.x - a.x) / l;
+        // the drawn road's edge reaches a little past the gravel's edge
+        const edge = road.halfWidth + road.shoulder * 1.1;
+        for (const off of [-edge, -road.halfWidth, 0, road.halfWidth, edge]) {
+          const x = p.x + sx * off;
+          const z = p.z + sz * off;
+          expect(Math.abs(p.y - land.surface(x, z)), `road at ${x.toFixed(1)}, ${z.toFixed(1)}`).toBeLessThan(0.35);
+        }
+      }
+    }
+  });
+});
