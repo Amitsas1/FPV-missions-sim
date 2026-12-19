@@ -39,7 +39,7 @@ PC: Windows, folder `C:\Users\User\Projects\Unreal-FPV-Missions`, branch `Unreal
 ## D. Visual Studio 2022 Community (30–60 min, mostly download)
 
 1. Download **Visual Studio 2022 Community** from https://visualstudio.microsoft.com (version 17.14
-   or newer, the minimum for Unreal 5.8).
+   or newer, the minimum for Unreal 5.9; Visual Studio 2026 also works).
 2. In the installer, tick these **Workloads**:
    - **Game development with C++**
    - **Desktop development with C++**
@@ -51,11 +51,11 @@ PC: Windows, folder `C:\Users\User\Projects\Unreal-FPV-Missions`, branch `Unreal
    - **C++ profiling tools**
 4. Install. Visual Studio does not need to be opened afterwards.
 
-## E. Epic Games Launcher and Unreal Engine 5.8 (1–3 h, mostly download)
+## E. Epic Games Launcher and Unreal Engine 5.9 (1–3 h, mostly download)
 
 1. Download the Epic Games Launcher from https://www.unrealengine.com/download and install it.
 2. Sign in, or create a free Epic Games account.
-3. **Unreal Engine** tab → **Library** → the **+** next to *Engine Versions* → choose **5.8.x** →
+3. **Unreal Engine** tab → **Library** → the **+** next to *Engine Versions* → choose **5.9.x** →
    **Install**, onto the SSD.
 4. Before it starts, open the install **Options**:
    - keep **Core Components**, **Starter Content**, **Templates and Feature Packs**
