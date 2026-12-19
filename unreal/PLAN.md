@@ -17,6 +17,8 @@ and how the village is laid out.
 
 ## Set up once on the PC
 
+Step by step, with exact settings: [`SETUP.md`](SETUP.md).
+
 1. Epic Games Launcher → Unreal Engine 5.8 (Windows target only).
 2. Visual Studio 2022 Community with the "Game development with C++" workload.
 3. Git for Windows and Node.js LTS (Node runs the village exporter and the web tests).
