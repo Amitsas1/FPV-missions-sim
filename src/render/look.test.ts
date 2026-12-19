@@ -6,7 +6,7 @@ import { placeDir, placePoint } from '../world/town/place';
 import { MeshData, worldUV } from '../world/town/meshData';
 import { AutoExposure, EXPOSURE, INDOOR_SHADE, faceShade, interiorZones, isInside } from '../world/zones';
 import { createClutter } from '../world/town/clutter';
-import { LAND_TEXTURES, SURFACES, SURFACE_OF_COLOUR, surfaceIndex, surfaceOf } from './surfaces';
+import { LAND_TEXTURES, SURFACES, SURFACE_ENTRIES, SURFACE_OF_COLOUR, surfaceIndex, surfaceOf } from './surfaces';
 
 const layout = createTownLayout();
 const pieces = [...townPieces(layout), ...createClutter().pieces];
@@ -25,6 +25,11 @@ describe('surfaces', () => {
     for (const q of town.polys) used.add(q.colour);
     const missing = [...used].filter((c) => !SURFACE_OF_COLOUR.has(c)).map((c) => c.toString(16));
     expect(missing).toEqual([]);
+  });
+
+  it('never gives one colour two different surfaces', () => {
+    const clash = SURFACE_ENTRIES.filter(([c, name]) => SURFACE_OF_COLOUR.get(c) !== name).map(([c]) => c.toString(16));
+    expect(clash).toEqual([]);
   });
 
   it('gives house walls plaster, roofs tiles, the square paving and the main road asphalt', () => {

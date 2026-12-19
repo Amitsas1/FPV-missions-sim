@@ -2,7 +2,8 @@ import { BELL, CHURCH_DOME, FLOOR_TILES, FLOOR_TILES_UP, LANDING_WOOD, PAVING_CO
 import { HOUSE_COLOURS as H } from '../world/town/houses';
 import { GARAGE_COLOURS } from '../world/town/garage';
 import { CAR_PAINT, CAR_TRIM } from '../world/town/cars';
-import { CLUTTER_COLOURS as K } from '../world/town/clutter';
+import { CLUTTER_COLOURS as K, STALL_COLOURS as M } from '../world/town/clutter';
+import { MOPED_COLOURS } from '../world/town/moped';
 import { LEAD, STAINED_GLASS, STAINED_OUTSIDE } from '../world/town/arches';
 import { CEILING_PAINT, INTERIOR_COLOURS as C, INTERIOR_PAINTS, RUG_COLOURS } from '../world/town/interiors';
 import { ROOF_PALE, ROOF_TERRACOTTA, SPECIAL_COLOURS, WALL_COLOURS } from '../world/town/layout';
@@ -51,7 +52,7 @@ export const surfaceIndex = (name: SurfaceName): number => SURFACES.findIndex((s
  * Every colour the town draws, and what it is made of. A colour missing from
  * this table is drawn plain (and the unit test fails, so it gets added here).
  */
-export const SURFACE_OF_COLOUR: ReadonlyMap<number, SurfaceName> = new Map<number, SurfaceName>([
+export const SURFACE_ENTRIES: [number, SurfaceName][] = [
   // house walls, the bridge, inside walls and ceilings
   ...WALL_COLOURS.map((c) => [c, 'plaster'] as [number, SurfaceName]),
   [SPECIAL_COLOURS.bridge, 'plaster'],
@@ -147,7 +148,20 @@ export const SURFACE_OF_COLOUR: ReadonlyMap<number, SurfaceName> = new Map<numbe
   [K.rubble[1], 'sandstone'],
   [K.rubble[2], 'plain'],
   [K.rubble[3], 'concrete'],
-]);
+  // step 10: string lights, market stalls, mopeds and their riders
+  [K.bulb, 'plain'],
+  [M.wood, 'wood'],
+  [M.crate, 'wood'],
+  ...M.cloth.map((c) => [c, 'plain'] as [number, SurfaceName]),
+  ...M.stripes.flat().map((c) => [c, 'plain'] as [number, SurfaceName]),
+  ...M.fruit.map((c) => [c, 'plain'] as [number, SurfaceName]),
+  ...MOPED_COLOURS.paint.map((c) => [c, 'carpaint'] as [number, SurfaceName]),
+  ...[...MOPED_COLOURS.jacket, ...MOPED_COLOURS.helmet].map((c) => [c, 'plain'] as [number, SurfaceName]),
+  ...[MOPED_COLOURS.trousers, MOPED_COLOURS.skin, MOPED_COLOURS.dark, MOPED_COLOURS.light].map((c) => [c, 'plain'] as [number, SurfaceName]),
+];
+
+/** The surface each colour is drawn with. */
+export const SURFACE_OF_COLOUR: ReadonlyMap<number, SurfaceName> = new Map<number, SurfaceName>(SURFACE_ENTRIES);
 
 /** The surface a colour is drawn with. */
 export function surfaceOf(colour: number): Surface {

@@ -4,6 +4,7 @@ import { farLandGeometry, roadGeometry } from '../../render/landscape';
 import { surfaceIndex, surfaceOf } from '../../render/surfaces';
 import { TerrainView } from '../../render/terrainView';
 import { TREE_DETAIL, TreeView } from '../../render/trees';
+import { TrafficView } from '../../render/trafficView';
 import type { TownLook } from '../../render/townLook';
 import { CollisionWorld, Foliage, type SoftZone } from '../collision';
 import type { Level } from '../level';
@@ -15,6 +16,7 @@ import { canopyOf, trunkOf } from './trees';
 import { MeshData } from './meshData';
 import { createVillage } from './layout';
 import { placeBox, placePoint } from './place';
+import { Traffic, villageRoute } from './traffic';
 
 /**
  * The town: one geometry, drawn with one material per surface (plaster,
@@ -24,7 +26,7 @@ import { placeBox, placePoint } from './place';
 /** Kept off the clearance for slopes and for what stands beside the spot below, metres. */
 const CLEARANCE_MARGIN = 10;
 
-export function createTown(look: TownLook, opts: { landDetail: number } = { landDetail: 1 }): Level & { terrain: TerrainView } {
+export function createTown(look: TownLook, opts: { landDetail: number } = { landDetail: 1 }): Level & { terrain: TerrainView; traffic: Traffic } {
   const { layout, land, trees } = createVillage();
   const zones = interiorZones(layout);
   const scene = look.scene;
@@ -136,19 +138,32 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   }
   const world = new CollisionWorld(solids, 0, 8, land);
   world.foliage = new Foliage(soft);
+
+  // the traffic: solid boxes that move, drawn as one mesh moved every frame
+  const traffic = new Traffic(villageRoute());
+  world.movers = traffic.movers;
+  const trafficView = new TrafficView(traffic, look.materials, rgb, (hex) => {
+    const s = surfaceOf(hex);
+    return { surface: surfaceIndex(s.name), tile: s.tile };
+  });
+  scene.add(trafficView.mesh);
   return {
     scene,
     world,
     spawn: layout.spawn,
     zones,
     terrain,
+    traffic,
     ground: (x, z) => land.height(x, z),
     clearance: (p) => p.y - land.height(p.x, p.z) - tallest - CLEARANCE_MARGIN,
     update: (camera) => {
       terrain.update(camera);
       treeView.update(camera);
       furnitureView.update(camera);
+      trafficView.update();
     },
+    step: (dt) => traffic.step(dt),
+    droneDown: (p) => traffic.setObstacle(p),
   };
 }
 

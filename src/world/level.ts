@@ -18,4 +18,8 @@ export interface Level {
   ground(x: number, z: number): number;
   /** Call every frame with the camera position (e.g. to pick the land's detail). */
   update(camera: THREE.Vector3): void;
+  /** Move what moves by itself (the traffic) on by one physics step. */
+  step?(dt: number): void;
+  /** Where the drone sits when it is not flying (landed, crashed, disarmed), or null: traffic waits for it. */
+  droneDown?(p: { x: number; y: number; z: number } | null): void;
 }

@@ -113,7 +113,7 @@ async function start(): Promise<void> {
 
   // The overlay is on by default while the project is young; ?debug=0 hides it.
   const overlay = params.get('debug') === '0' ? null : new DebugOverlay(ui, ctx.backend, ctx.renderer);
-  if (params.has('debug')) Object.assign(window, { fpv: { config, drone, rig, input, settings, look, renderer: ctx.renderer } });
+  if (params.has('debug')) Object.assign(window, { fpv: { config, drone, rig, input, settings, look, renderer: ctx.renderer, level } });
 
   const onResize = (): void => {
     ctx.resize();
@@ -169,7 +169,14 @@ async function start(): Promise<void> {
     let alpha = 1;
     if (!panel.isOpen && !wizard.isOpen) {
       const t0 = performance.now();
-      alpha = physics.advance(dt, (step) => drone.step(step, sticks, sticks.arm, level.world));
+      // the traffic waits for a drone sitting in its lane (not for one flying)
+      const p = drone.state.p;
+      const landed = Math.hypot(drone.state.v.x, drone.state.v.y, drone.state.v.z) < 0.5 && p.y - level.ground(p.x, p.z) < 0.5;
+      level.droneDown?.(!drone.armed || drone.down || landed ? p : null);
+      alpha = physics.advance(dt, (step) => {
+        level.step?.(step);
+        drone.step(step, sticks, sticks.arm, level.world);
+      });
       // disarming after a crash (radio switch, Enter, A, ARM) also continues from the crash spot
       if (drone.wantsContinue) {
         continueHere();

@@ -4,7 +4,7 @@ import { Drone } from '../../game/drone';
 import { CollisionWorld, type Contact, Foliage } from '../collision';
 import { buildBuilding, townParts } from './buildingGen';
 import { carSize } from './cars';
-import { WIRE_CLEAR, WIRE_RADIUS, createClutter, placeClutter } from './clutter';
+import { CLUTTER_COLOURS, STALL_COLOURS, WIRE_CLEAR, WIRE_RADIUS, createClutter, placeClutter } from './clutter';
 import { Frame } from './frame';
 import { SQUARE_HALF, createVillage, footprintOf } from './layout';
 import { placeBox } from './place';
@@ -31,6 +31,32 @@ describe('village clutter', () => {
     expect(count('rubble')).toBeGreaterThan(30);
     expect(count('terrace')).toBeGreaterThan(3);
     expect(count('bench')).toBeGreaterThan(2);
+  });
+
+  it('has a market up Market street: stalls on its edges, under striped awnings', () => {
+    const street = layout.roads.find((r) => r.name === 'Market street')!;
+    expect(count('stall')).toBeGreaterThan(10);
+    for (const s of clutter.spots.filter((x) => x.what === 'stall')) {
+      // beside the street, never in its middle
+      const d = Math.min(...street.points.map((p) => Math.hypot(p.x - s.x, p.z - s.z)));
+      expect(d, `stall at ${s.x}, ${s.z}`).toBeGreaterThan(street.halfWidth - 0.6);
+      expect(d, `stall at ${s.x}, ${s.z}`).toBeLessThan(street.halfWidth + street.shoulder);
+    }
+    const awnings = clutter.pieces.flatMap((p) => p.built.polys).filter((q) => STALL_COLOURS.stripes.some(([a, b]) => q.colour === a || q.colour === b));
+    expect(awnings.length).toBeGreaterThan(10 * 24);
+  });
+
+  it('hangs strings of (switched off) bulbs over the café terrace and the square, high enough to fly under', () => {
+    expect(count('lightPost')).toBeGreaterThanOrEqual(7);
+    const bulbs = clutter.pieces.flatMap((p) => p.built.parts).filter((q) => q.colour === CLUTTER_COLOURS.bulb);
+    expect(bulbs.length).toBeGreaterThan(150);
+    for (const b of bulbs) {
+      expect(b.detail).toBe(true);
+      expect(b.solid).toBe(false);
+      expect(b.b.min.y - land.surface(b.b.min.x, b.b.min.z), 'bulb height').toBeGreaterThan(3);
+      // on the square or by the café, nowhere near the start
+      expect(Math.abs(b.b.min.x) < SQUARE_HALF + 5 && Math.abs(b.b.min.z) < SQUARE_HALF + 5).toBe(true);
+    }
   });
 
   it('puts washing lines and satellite dishes on the flat roofs', () => {

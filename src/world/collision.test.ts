@@ -4,7 +4,7 @@ import { quatFromAxisAngle, rotateVec, vec3 } from '../flight/math';
 import { Drone } from '../game/drone';
 import { CollisionWorld, box, sphereVsBox, type Contact } from './collision';
 
-const contact = (): Contact => ({ nx: 0, ny: 0, nz: 0, depth: 0 });
+const contact = (): Contact => ({ nx: 0, ny: 0, nz: 0, vx: 0, vy: 0, vz: 0, depth: 0 });
 
 describe('sphere vs box', () => {
   const b = box(0, 0, 0, 2, 2, 2);
