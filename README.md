@@ -61,12 +61,21 @@ You start on the south side of the square, facing north. Around you:
   three open decks on a grid of columns, parked cars, and a ramp up to each level. Climb all the ramps
   and fly off the open roof.
 - **The mess of a real village:** small boxy cars (hatchbacks, saloons, pickups, vans, now and then one
-  under a cover) parked half on the road edge; concrete power poles along the roads with sagging wires from
+  under a cover) parked on the gravel at the road edge; concrete power poles along the roads with sagging wires from
   pole to pole and down to the houses; green dumpsters with rubbish bags, rows of bins; gas bottles,
   barrels, old tyres, cement bags and sacks against the house walls; rubble at the road edges; satellite
   dishes and washing lines on the flat roofs; café tables and plastic chairs on the square, and benches.
   **Wires and washing are like branches:** flying into them slows and shakes the quad, and it only
   crashes if it hits them fast. Everything else is solid.
+- **Street life:** five cars and two mopeds (riders in helmets) drive slowly (25–40 km/h) round a loop:
+  in along the Main road, round the fountain on the square, out along the Valley road and back, keeping
+  to the right-hand lane. They slow for bends, keep their distance, and turn round at each far end with
+  a three-point turn. **A car is like a wall that moves:** only a hard hit crashes, and the car's own
+  speed counts as well as yours (a car at 36 km/h driving into a hovering quad is a crash on Normal; a
+  slow one just pushes it along). They don't swerve for a flying quad, but they wait behind one sitting
+  in their lane (landed, crashed or disarmed). Market stalls with striped awnings and crates of fruit line
+  Market street, and strings of light bulbs (switched off: it's day) hang over the café terrace and the
+  north half of the square.
 
 **The look.** Photo textures (free CC0 ones from ambientCG, see `public/textures/CREDITS.md`) on every
 surface: plaster and sandstone on the houses, stone on the church and tower, clay roof tiles, cobbles on the square and
@@ -156,8 +165,10 @@ are saved in the browser.
   `buildingGen.ts` (buildings → walls with door and window holes, floors, roofs), `houses.ts` (the
   village houses' styles: walls, windows, hip roofs, balconies, the roof clutter, the church dome),
   `trees.ts` (where the trees grow, their trunks and canopies), `clutter.ts` (where the parked cars,
-  power poles and wires, bins, junk, rubble, café terrace and benches go), `cars.ts` (the cars, built
-  in code),
+  power poles and wires, bins, junk, rubble, café terrace, benches, market stalls and string lights
+  go), `cars.ts` and `moped.ts` (the cars and mopeds, built in code), `traffic.ts` (the traffic's loop,
+  its three-point turns, and how the vehicles drive: speed limits, keeping their distance, waiting for a
+  landed quad; the cars are moving solid boxes in the collision world),
   `interiors.ts` (rooms, arches, stairs, painted ceilings, rugs and where the furniture goes),
   `furniture.ts` (the furniture and outdoor prop models and their sizes), `arches.ts` (round-topped openings and the
   church's coloured glass), `garage.ts` (the parking garage),
@@ -172,6 +183,7 @@ are saved in the browser.
   `src/render/landscape.ts`: the far mountains and the road surfaces. `src/render/trees.ts`: the trees'
   shapes, drawn instanced (one draw call per kind), detailed near you and simple far away.
   `src/render/furniture.ts`: loads the furniture and prop models and draws the pieces near you, instanced.
+  `src/render/trafficView.ts`: all the vehicles as one mesh, moved to where they are every frame.
 - `public/textures/` — the baked textures and their credits; `tools/bake-textures.sh` made them, and
   `tools/make-tiles.py` drew the floor tiles. `public/models/` — the furniture and prop models and their credits.
 - `src/render/`, `src/ui/`, `src/input/` — drawing, on-screen display, controls.

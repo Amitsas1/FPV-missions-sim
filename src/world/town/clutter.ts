@@ -20,6 +20,9 @@ import { Buildings, TREE_SHAPES, type Tree, random, trunkOf } from './trees';
  *  - junk by the houses: gas bottles, barrels, old tyres, cement bags
  *  - rubble at the road edges
  *  - a café terrace and benches on the square
+ *  - market stalls along Market street (step 10)
+ *  - strings of light bulbs over the café terrace and the square (step 10;
+ *    switched off: it is day)
  * Roof dishes and washing lines are on the roofs (houses.ts).
  *
  * Wires and washing are soft, like leaves: flying into them slows and
@@ -37,6 +40,8 @@ export const CLUTTER_COLOURS = {
   dumpster: 0x3e5a3b,
   dumpsterLid: 0x334b31,
   rubble: [0xa9a49a, 0xc6b597, 0xa4694d, 0x7a766f] as const,
+  /** String lights' bulbs (switched off). */
+  bulb: 0xf2ead0,
   /** Stand-in boxes for 3D models, until they have loaded. */
   standIn: 0x8a8580,
 };
@@ -47,10 +52,12 @@ export const POLE = { h: 7.8, wireY: 7.45, topY: 7.68, dropY: 6.9, arm: 0.65 };
 export const WIRE_CLEAR = { road: 4.5, ground: 2.5 };
 /** How far round a wire it is soft, metres (the wire plus the quad's size). */
 export const WIRE_RADIUS = 0.22;
+/** How far past the shoulder's outer edge a parked car's side stands, metres. */
+export const PARK_OUT = 0.25;
 
 /** Something placed, for the tests: what it is, where, and how much room it takes. */
 export interface Spot {
-  what: 'car' | 'coveredCar' | 'pole' | 'dumpster' | 'bins' | 'junk' | 'rubble' | 'terrace' | 'bench';
+  what: 'car' | 'coveredCar' | 'pole' | 'dumpster' | 'bins' | 'junk' | 'rubble' | 'terrace' | 'bench' | 'stall' | 'lightPost';
   x: number;
   z: number;
   r: number;
@@ -221,8 +228,8 @@ export function placeClutter(layout: TownLayout, land: Terrain, trees: Tree[]): 
       const kind: CarKind | 'covered' = rand() < 0.1 ? 'covered' : CAR_KINDS[Math.floor(rand() * rand() * 4)];
       const [L, W] = kind === 'covered' ? [FURNITURE.coveredCar.size[2], FURNITURE.coveredCar.size[0]] : carSize(kind);
       const side = rand() < 0.5 ? 1 : -1;
-      // half on the gravel shoulder, half on the paving's edge
-      const off = road.halfWidth + road.shoulder - W / 2 - 0.15;
+      // on the gravel shoulder, a little past it: out of the way of the traffic
+      const off = road.halfWidth + road.shoulder - W / 2 + PARK_OUT;
       const cx = x - dz * off * side;
       const cz = z + dx * off * side;
       const r = L / 2 + 0.2;
@@ -249,7 +256,7 @@ export function placeClutter(layout: TownLayout, land: Terrain, trees: Tree[]): 
   /** Does a wire through these points stay clear of the ground, roads, buildings and trunks (but near its ends)? */
   const wireClear = (pts: number[][], skipEnd: number): boolean => {
     for (let i = 0; i + 1 < pts.length; i++) {
-      for (const t of [0, 0.5]) {
+      for (const t of i + 2 < pts.length ? [0, 0.5] : [0, 0.5, 1]) {
         const p = pts[i].map((v, k) => v + (pts[i + 1][k] - v) * t);
         const fromEnd = Math.min(Math.hypot(p[0] - pts[0][0], p[2] - pts[0][2]), Math.hypot(p[0] - pts[pts.length - 1][0], p[2] - pts[pts.length - 1][2]));
         const ground = land.surface(p[0], p[2]);
@@ -458,7 +465,156 @@ export function placeClutter(layout: TownLayout, land: Terrain, trees: Tree[]): 
     spots.push({ what: 'bench', x, z, r: 0.7 });
   }
 
+  // ------------------------------------------------- market stalls up Market street
+  const market = layout.roads.findIndex((r) => r.name === 'Market street');
+  if (market >= 0) {
+    const road = layout.roads[market];
+    const pts = road.points;
+    for (const side of [1, -1]) {
+      let s = 0;
+      let next = STALL.from + rand() * 2;
+      for (let i = 1; i < pts.length && s < STALL.to; i++) {
+        const a = pts[i - 1];
+        const b = pts[i];
+        const len = Math.hypot(b.x - a.x, b.z - a.z);
+        s += len;
+        if (s < next) continue;
+        next = s + 1;
+        const dx = (b.x - a.x) / len;
+        const dz = (b.z - a.z) / len;
+        // on the street's edge (its back at the gravel's outer edge), its front to the street
+        const off = road.halfWidth + road.shoulder - STALL.d / 2;
+        const x = b.x - dz * off * side;
+        const z = b.z + dx * off * side;
+        const fx = dz * side;
+        const fz = -dx * side;
+        if (!free(x, z, STALL.r) || !offOtherRoads(market, x, z) || !level(x, z, fx, fz, STALL.w / 2, STALL.d / 2, 0.5)) continue;
+        if (buildings.gap(x, z) < STALL.r + 0.3) continue;
+        // on a slope: level with its middle, the posts and the table's cloth reaching down to the ground
+        const { built } = piece(x, z, fx, fz);
+        stall(built, rand);
+        spots.push({ what: 'stall', x, z, r: STALL.r });
+        next = s + between(3.5, 4.4);
+      }
+    }
+  }
+
+  // ------------------------------------------- string lights: over the café terrace and the square
+  const lights = emptyBuilt();
+  const C = CLUTTER_COLOURS;
+  /** A light post (if there is room), returning where its string is tied. */
+  const lightPost = (x: number, z: number, h: number): number[] | null => {
+    if (!free(x, z, 0.35, { square: true, byDoors: true })) return null;
+    const y = land.surface(x, z);
+    const { built } = piece(x, z, 0, 1, y);
+    addBox(built, box(-0.05, -0.2, -0.05, 0.05, h, 0.05), C.arm);
+    addBox(built, box(-0.08, -0.2, -0.08, 0.08, 0.25, 0.08), C.arm);
+    spots.push({ what: 'lightPost', x, z, r: 0.35 });
+    return [x, y + h - 0.08, z];
+  };
+  /** A string of bulbs from a to b, sagging; soft like the other wires. */
+  const string = (a: number[] | null, b: number[] | null, sag: number): void => {
+    if (!a || !b) return;
+    const pts = sagging(a, b, sag);
+    const w = { points: pts, radius: WIRE_RADIUS };
+    wires.push(w);
+    lights.wires.push(w);
+    const n = Math.max(2, Math.round(Math.hypot(b[0] - a[0], b[2] - a[2]) / LIGHT_SPACING));
+    for (let k = 1; k < n; k++) {
+      const t = k / n;
+      const x = a[0] + (b[0] - a[0]) * t;
+      const y = a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t);
+      const z = a[2] + (b[2] - a[2]) * t;
+      lights.parts.push({ b: box(x - 0.035, y - 0.17, z - 0.035, x + 0.035, y - 0.05, z + 0.035), colour: C.bulb, solid: false, drawn: true, detail: true });
+    }
+  };
+  if (cafe?.place) {
+    // zig-zag from the café's front (above its door) out to three posts and back
+    const f = footprintOf(cafe);
+    const fx = Math.sin(cafe.place.yaw);
+    const fz = Math.cos(cafe.place.yaw);
+    const at = (out: number, across: number): [number, number] => [f.x + fx * (f.hd + out) + fz * across, f.z + fz * (f.hd + out) - fx * across];
+    const wall = (across: number): number[] => {
+      const [x, z] = at(0.05, across);
+      return [x, cafe.place!.y + 4.4, z];
+    };
+    const posts = [-5, 0, 4].map((across) => {
+      const [x, z] = at(9.5, across);
+      return Math.hypot(x - spawn.x, z - spawn.z) < 8.2 ? null : lightPost(x, z, 4.1);
+    });
+    const anchors = [-5.5, -2, 2, 5.5].map(wall);
+    for (let k = 0; k < 3; k++) {
+      string(anchors[k], posts[k], 0.3);
+      string(posts[k], anchors[k + 1], 0.3);
+    }
+  }
+  {
+    // the square's north half, between the fountain and the church: two rows and a criss-cross
+    const xs = [-17, -2.5, 12];
+    const rows = [-18, -12].map((z) => xs.map((x) => lightPost(x, z, 4.6)));
+    for (const row of rows) for (let k = 0; k < 2; k++) string(row[k], row[k + 1], 0.45);
+    for (let k = 0; k < 2; k++) {
+      string(rows[0][k], rows[1][k + 1], 0.5);
+      string(rows[1][k], rows[0][k + 1], 0.5);
+    }
+  }
+  pieces.push({ built: lights, place: null, spec: null });
+
   return { pieces, spots, wires };
+}
+
+/** A market stall's size (across, deep), the circle it needs, and where along Market street they stand. */
+export const STALL = { w: 2.6, d: 1.5, r: 1.5, from: 8, to: 90 };
+/** Bulbs on the string lights: one every this many metres. */
+export const LIGHT_SPACING = 0.8;
+
+/** Colours of the market: wood, table cloths, striped awnings, crates and what is in them. */
+export const STALL_COLOURS = {
+  wood: 0x6e5a45,
+  cloth: [0xd8d0bd, 0x8f9a7c, 0xb59a74] as const,
+  stripes: [[0xb53a2e, 0xebe5d6], [0x2f6650, 0xebe5d6], [0x2c4b7e, 0xe6e0d0], [0xc28a2c, 0xebe5d6]] as const,
+  crate: 0xa5824f,
+  fruit: [0xdf7a28, 0xb5261d, 0x7ea23a, 0xe3c33b, 0x4f2a46, 0x9c3b2a] as const,
+};
+
+/** A market stall in its own frame: front (+z) to the street, standing on y = 0. */
+function stall(out: Built, rand: () => number): void {
+  const K = STALL_COLOURS;
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(rand() * list.length)];
+  const hw = STALL.w / 2;
+  const hd = STALL.d / 2;
+  // four posts, the front ones lower so the awning slopes towards the street
+  for (const [x, z, h] of [[-hw + 0.05, -hd + 0.05, 2.45], [hw - 0.05, -hd + 0.05, 2.45], [-hw + 0.05, hd - 0.05, 2.25], [hw - 0.05, hd - 0.05, 2.25]]) {
+    addBox(out, box(x - 0.04, -0.4, z - 0.04, x + 0.04, h, z + 0.04), K.wood);
+  }
+  // the table under its cloth, crates of fruit and vegetables on it
+  addBox(out, box(-hw + 0.15, -0.3, -0.3, hw - 0.15, 0.82, hd - 0.1), pick(K.cloth));
+  for (const cx of [-0.88, -0.29, 0.3, 0.89]) {
+    out.parts.push({ b: box(cx - 0.26, 0.82, -0.05, cx + 0.26, 0.99, 0.6), colour: K.crate, solid: false, drawn: true, detail: true });
+    out.parts.push({ b: box(cx - 0.23, 0.99, -0.02, cx + 0.23, 1.04, 0.57), colour: pick(K.fruit), solid: false, drawn: true, detail: true });
+  }
+  // a stack of crates behind
+  const stack = 1 + Math.floor(rand() * 3);
+  for (let k = 0; k < stack; k++) addBox(out, box(hw - 0.75, k * 0.3 - (k ? 0 : 0.25), -hd + 0.05, hw - 0.2, k * 0.3 + 0.29, -hd + 0.45), K.crate);
+  // the striped awning, top and underside, with a flap along the front
+  const [a, b] = pick(K.stripes);
+  const back = { y: 2.47, z: -hd - 0.05 };
+  const front = { y: 2.12, z: hd + 0.4 };
+  const n = 6;
+  const aw = hw + 0.1;
+  for (let k = 0; k < n; k++) {
+    const x0 = -aw + (2 * aw * k) / n;
+    const x1 = -aw + (2 * aw * (k + 1)) / n;
+    const colour = k % 2 ? b : a;
+    const top = [[x0, back.y, back.z], [x1, back.y, back.z], [x1, front.y, front.z], [x0, front.y, front.z]];
+    addPoly(out, top, [0, 1, 0], colour);
+    addPoly(out, top.map(([x, y, z]) => [x, y - 0.01, z]), [0, -1, 0], colour);
+    const flap = [[x0, front.y, front.z], [x1, front.y, front.z], [x1, front.y - 0.24, front.z], [x0, front.y - 0.24, front.z]];
+    addPoly(out, flap, [0, 0, 1], colour);
+    addPoly(out, flap.map(([x, y, z]) => [x, y, z - 0.01]), [0, 0, -1], colour);
+  }
+  // solid like a thin roof
+  out.parts.push({ b: box(-aw, front.y - 0.05, back.z, aw, back.y + 0.03, front.z), colour: a, solid: true, drawn: false });
 }
 
 /** The point on a footprint's wall nearest (x, z), `out` metres outside it; null if (x, z) is inside. */

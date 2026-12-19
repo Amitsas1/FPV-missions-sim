@@ -71,6 +71,10 @@ export interface Contact {
   nx: number;
   ny: number;
   nz: number;
+  /** How fast the thing touched is moving (0 for the town; a moving car's speed). */
+  vx: number;
+  vy: number;
+  vz: number;
   /** How far the sphere is inside the surface, metres. */
   depth: number;
 }
@@ -140,6 +144,8 @@ export class CollisionWorld {
   private readonly cells = new Map<number, AABB[]>();
   /** Trees' leaves: soft places that slow you down (none in a level without trees). */
   foliage: Foliage | null = null;
+  /** Things that move (the traffic): their boxes and speed, updated as they go. */
+  movers: Mover[] = [];
 
   constructor(
     readonly boxes: AABB[],
@@ -176,7 +182,8 @@ export class CollisionWorld {
     const groundY = this.groundAt(p.x, p.z);
     const q = { x: p.x, y: Math.max(p.y, groundY + r), z: p.z };
     for (; q.y > groundY + r - step; q.y -= step) {
-      const n = this.sphereContacts(q, r, out);
+      // not onto a passing car's roof
+      const n = this.sphereContacts(q, r, out, false);
       let lift = -1;
       for (let i = 0; i < n; i++) if (out[i].ny > 0.7) lift = Math.max(lift, out[i].depth);
       if (lift >= 0) return q.y + lift;
@@ -195,14 +202,17 @@ export class CollisionWorld {
   }
 
   /**
-   * All surfaces a sphere at p touches. Fills `out` from the start and
-   * returns how many contacts were written.
+   * All surfaces a sphere at p touches (with the moving ones, unless
+   * `movers` is false). Fills `out` from the start and returns how many
+   * contacts were written.
    */
-  sphereContacts(p: Vec3, r: number, out: Contact[]): number {
+  sphereContacts(p: Vec3, r: number, out: Contact[], movers = true): number {
     let n = 0;
     const take = (): Contact => {
-      if (!out[n]) out[n] = { nx: 0, ny: 0, nz: 0, depth: 0 };
-      return out[n];
+      if (!out[n]) out[n] = { nx: 0, ny: 0, nz: 0, vx: 0, vy: 0, vz: 0, depth: 0 };
+      const c = out[n];
+      c.vx = c.vy = c.vz = 0;
+      return c;
     };
     if (this.ground) {
       if (this.ground.contact(p, r, take()) > 0) n++;
@@ -233,8 +243,34 @@ export class CollisionWorld {
         }
       }
     }
+    if (movers) for (const m of this.movers) {
+      if (Math.abs(p.x - m.x) > m.reach + r || Math.abs(p.z - m.z) > m.reach + r) continue;
+      for (const b of m.boxes) {
+        const c = take();
+        if (!sphereVsBox(p, r, b, c)) continue;
+        c.vx = m.vx;
+        c.vy = m.vy;
+        c.vz = m.vz;
+        n++;
+      }
+    }
     return n;
   }
+}
+
+/**
+ * Something solid that moves (a car in the traffic): its boxes where it is
+ * now, roughly where it is and how far its boxes reach from there, and its
+ * speed (a hit counts the speed of both).
+ */
+export interface Mover {
+  boxes: AABB[];
+  x: number;
+  z: number;
+  reach: number;
+  vx: number;
+  vy: number;
+  vz: number;
 }
 
 /**

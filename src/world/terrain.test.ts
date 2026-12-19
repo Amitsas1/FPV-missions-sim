@@ -6,7 +6,7 @@ import { TERRAIN, Terrain, roadThrough } from './terrain';
 import { createLand } from './town/layout';
 import { ROADS, SQUARE_HALF, SQUARE_PAD } from './town/roads';
 
-const contact = (): Contact => ({ nx: 0, ny: 0, nz: 0, depth: 0 });
+const contact = (): Contact => ({ nx: 0, ny: 0, nz: 0, vx: 0, vy: 0, vz: 0, depth: 0 });
 const land = createLand();
 
 describe('terrain', () => {

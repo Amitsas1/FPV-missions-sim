@@ -244,6 +244,10 @@ export class Drone {
     let onBack = false;
     for (let i = 0; i < n; i++) {
       const c = this.contacts[i];
+      // speeds measured against what it touches (a moving car's own speed counts too)
+      s.v.x -= c.vx;
+      s.v.y -= c.vy;
+      s.v.z -= c.vz;
       const into = s.v.x * c.nx + s.v.y * c.ny + s.v.z * c.nz; // < 0 means moving into it
       const isFloor = c.ny > 0.7;
       // only the speed straight into the surface counts: scrapes and skids never crash.
@@ -262,7 +266,12 @@ export class Drone {
       }
       // friction along the surface: only on the floor, or while pushing into a wall
       // (otherwise a crashed quad would stick to walls instead of dropping)
-      if (!isFloor && into >= 0) continue;
+      if (!isFloor && into >= 0) {
+        s.v.x += c.vx;
+        s.v.y += c.vy;
+        s.v.z += c.vz;
+        continue;
+      }
       const grip = this.crashed || (isFloor && !this.armed) ? 10 : 2;
       const f = Math.exp(-grip * dt);
       const vn = s.v.x * c.nx + s.v.y * c.ny + s.v.z * c.nz;
@@ -275,6 +284,9 @@ export class Drone {
         s.w.y *= k;
         s.w.z *= k;
       }
+      s.v.x += c.vx;
+      s.v.y += c.vy;
+      s.v.z += c.vz;
     }
 
     // lying on its back with the motors armed: after a moment that is the end of the flight

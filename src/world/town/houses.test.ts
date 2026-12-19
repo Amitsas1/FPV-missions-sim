@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CollisionWorld, box, toLocal } from '../collision';
+import { CollisionWorld, type Contact, box, toLocal } from '../collision';
 import { buildBuilding } from './buildingGen';
 import { HOUSE_COLOURS, type HouseStyle, hipRoof, houseStyle } from './houses';
 import { type BuildingSpec, createTownLayout } from './layout';
@@ -101,7 +101,7 @@ describe('flying into a house', () => {
     const world = local(s);
     // straight at the front, at the height of the first floor's balcony railing
     const y = s.floorHeight + 0.5;
-    const out: { nx: number; ny: number; nz: number; depth: number }[] = [];
+    const out: Contact[] = [];
     let z = s.z1 + 4;
     while (z > s.z1 && world.sphereContacts({ x: (s.x0 + s.x1) / 2, y, z }, 0.15, out) === 0) z -= 0.02;
     expect(z).toBeGreaterThan(s.z1 + 1); // hit the railing, a metre out from the wall
