@@ -1,0 +1,12 @@
+# Unreal build output and caches (regenerated on every machine)
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+.vs/
+.vsconfig
+*.sln
+*.slnx
+*.suo
+*.VC.db
+*.VC.opendb
