@@ -37,7 +37,7 @@ struct FFpvSticks
  * own arm switch (so changing device never arms by surprise).
  *
  *   W/S throttle (stays) · A/D yaw · arrows pitch/roll · Enter/Space arm
- *   R back to the start · Shift+R continue from the crash · M Acro/Angle · C camera · H help
+ *   R continue · Shift+R start · M Acro/Angle · C camera · H help
  *   Gamepad (Mode 2): left stick throttle + yaw, right stick pitch + roll;
  *   A arm · B continue (hold: start) · X mode · Y camera
  *   RC radio over USB (FFpvRadio): its sticks, its arm switch (or Enter) · K radio setup

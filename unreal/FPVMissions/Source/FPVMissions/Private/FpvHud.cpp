@@ -237,8 +237,8 @@ void AFpvHud::DrawHUD()
 	TArray<FFpvKeyHint> Hint;
 	if (D.crashed || D.upsideDown || (!D.armed && D.armBlock == fpv::ArmBlock::Battery))
 	{
-		Hint.Add({ bPad ? TEXT("Hold B") : TEXT("R"), TEXT("Back to the start") });
-		Hint.Add({ bPad ? TEXT("B") : TEXT("Shift + R"), TEXT("Continue from here") });
+		Hint.Add({ bPad ? TEXT("B") : TEXT("R"), TEXT("Continue from here") });
+		Hint.Add({ bPad ? TEXT("Hold B") : TEXT("Shift + R"), TEXT("Back to the start") });
 	}
 	else if (!D.armed && D.armBlock == fpv::ArmBlock::Throttle)
 		Hint.Add({ bPad ? TEXT("Left stick") : bRadio ? TEXT("Throttle stick") : TEXT("S"), TEXT("Throttle down to arm") });
@@ -435,8 +435,8 @@ void AFpvHud::DrawHelp(const AFpvDronePawn& Pawn)
 		{ TEXT("A / D"), TEXT("Yaw left / right") },
 		{ TEXT("Arrows"), TEXT("Pitch and roll") },
 		{ TEXT("Enter"), TEXT("Arm / disarm") },
-		{ TEXT("R"), TEXT("Back to the start") },
-		{ TEXT("Shift + R"), TEXT("Continue from the crash") },
+		{ TEXT("R"), TEXT("Continue after a crash") },
+		{ TEXT("Shift + R"), TEXT("Back to the start") },
 		{ TEXT("M"), TEXT("Angle / Acro mode") },
 		{ TEXT("C"), TEXT("FPV / chase camera") },
 	};
@@ -464,8 +464,8 @@ void AFpvHud::DrawHelp(const AFpvDronePawn& Pawn)
 		{ TEXT("Left stick"), TEXT("Throttle and yaw") },
 		{ TEXT("Right stick"), TEXT("Pitch and roll") },
 		{ Radio.HasArmSwitch() ? FString::Printf(TEXT("CH%d"), Radio.ArmChannel() + 1) : FString(TEXT("Enter")), TEXT("Arm switch") },
-		{ TEXT("R"), TEXT("Back to the start") },
-		{ TEXT("Shift + R"), TEXT("Continue from the crash") },
+		{ TEXT("R"), TEXT("Continue after a crash") },
+		{ TEXT("Shift + R"), TEXT("Back to the start") },
 		{ TEXT("M"), TEXT("Angle / Acro mode") },
 		{ TEXT("C"), TEXT("FPV / chase camera") },
 		{ TEXT("K"), Radio.IsCalibrated() ? TEXT("Radio setup") : TEXT("Radio setup (not done yet)") },
