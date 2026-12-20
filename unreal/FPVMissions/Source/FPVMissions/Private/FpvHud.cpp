@@ -284,7 +284,7 @@ void AFpvHud::DrawRadioSetup(const FFpvRadio& Radio)
 		break;
 	case EFpvRadioStep::Throttle:
 		Title = TEXT("Throttle all the way up");
-		Detail = TEXT("Hold it at the top.");
+		Detail = TEXT("Hold it at the top for a moment.");
 		break;
 	case EFpvRadioStep::Yaw:
 		Title = TEXT("Yaw all the way right");
@@ -313,9 +313,9 @@ void AFpvHud::DrawRadioSetup(const FFpvRadio& Radio)
 	}
 	if (bRelease)
 	{
-		Title = TEXT("Got it");
+		Title = Step == EFpvRadioStep::Throttle ? TEXT("Now all the way down") : TEXT("Got it");
 		Detail = Step == EFpvRadioStep::Arm ? TEXT("Now flip the switch back to disarmed.")
-			: Step == EFpvRadioStep::Throttle ? TEXT("Now throttle back down and let go.")
+			: Step == EFpvRadioStep::Throttle ? TEXT("And leave it there.")
 			: TEXT("Now let go: back to the centre.");
 	}
 	const int32 Num = FMath::Clamp(int32(Step), 1, 7);
@@ -343,15 +343,16 @@ void AFpvHud::DrawRadioSetup(const FFpvRadio& Radio)
 		const float V = Radio.RawChannel(i);
 		DrawRect(FLinearColor(1, 1, 1, 0.08f), TrackX, RowY + 4 * Px, TrackW, 16 * Px);
 		DrawRect(FLinearColor(1, 1, 1, 0.3f), Mid, RowY + 1 * Px, Px, 22 * Px);
-		const FString Role = Radio.ChannelRole(i);
-		const FLinearColor Fill = Role.IsEmpty() ? FLinearColor(1, 1, 1, 0.45f) : Accent;
+		const FString Found = Radio.ChannelRole(i);
+		const FLinearColor Fill = Found.IsEmpty() ? FLinearColor(1, 1, 1, 0.45f) : Accent;
 		const float Len = V * TrackW / 2;
 		DrawRect(Fill, Len >= 0 ? Mid : Mid + Len, RowY + 4 * Px, FMath::Abs(Len), 16 * Px);
-		DrawString(Role.IsEmpty() ? FString(TEXT("-")) : Role, X + CardW - 40 * Px, RowY, RoleFont, Role.IsEmpty() ? Muted : White, 1);
+		DrawString(Found.IsEmpty() ? FString(TEXT("-")) : Found, X + CardW - 40 * Px, RowY, RoleFont, Found.IsEmpty() ? Muted : White, 1);
 	}
 
 	DrawRect(PanelLine, X + 40 * Px, Y + CardH - 72 * Px, CardW - 80 * Px, Px);
 	TArray<FFpvKeyHint> Keys = { { TEXT("K"), TEXT("Cancel") } };
+	if (Step > EFpvRadioStep::Rest && Step < EFpvRadioStep::Done) Keys.Add({ TEXT("K K"), TEXT("Start again") });
 	if (Step == EFpvRadioStep::Arm && !bRelease) Keys.Insert({ TEXT("Enter"), TEXT("No arm switch") }, 0);
 	if (Step == EFpvRadioStep::Ends) Keys.Insert({ TEXT("Enter"), TEXT("Finish (sticks can't reach the ends)") }, 0);
 	if (Step != EFpvRadioStep::Done) HintRow(Keys, X + CardW / 2, Y + CardH - 52 * Px, 16);

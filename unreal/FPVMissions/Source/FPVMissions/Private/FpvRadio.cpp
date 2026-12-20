@@ -31,6 +31,8 @@ constexpr float BackAtRest = 0.15f;
 /** Ends step: travel from rest (raw units, a full stick is about 1) that counts as reaching an end; Enter accepts less. */
 constexpr float EndTravel = 0.7f;
 constexpr float EndTravelMin = 0.25f;
+/** Throttle step: how far from the top it must come down to count as the bottom. */
+constexpr float ThrottleTravel = 1.0f;
 } // namespace
 
 // ---------------------------------------------------------------- reading
@@ -63,6 +65,7 @@ void FFpvRadio::Find()
 		DeviceName = FString::Printf(TEXT("USB radio %04X:%04X"), Vendor, Product);
 		bFirstRead = true;
 		bJustFound = true;
+		SinceFound = 0;
 		Load();
 		UE_LOG(LogFpv, Display, TEXT("Radio found: %s, joystick %u, %u axes, %s. Roll CH%d, pitch CH%d, throttle CH%d, yaw CH%d, arm %s"),
 			*DeviceName, Id, Caps.wNumAxes, bCalibrated ? TEXT("calibrated") : TEXT("not calibrated yet"),
@@ -112,6 +115,7 @@ bool FFpvRadio::Poll(float Dt)
 		Raw[i] = V;
 	}
 	bFirstRead = false;
+	SinceFound += Dt;
 	if (IsInSetup()) UpdateSetup(Dt, FrameMotion);
 	return true;
 #else
@@ -337,12 +341,13 @@ void FFpvRadio::UpdateSetup(float Dt, float FrameMotion)
 	switch (Step)
 	{
 	case EFpvRadioStep::Rest:
-		// hands off: everything must sit still for a moment
-		Timer = FrameMotion < 0.01f ? Timer + Dt : 0;
+		// hands off: everything must sit still for a moment (not counting a just-found radio's first reads)
+		Timer = FrameMotion < 0.01f && SinceFound > 0.5f ? Timer + Dt : 0;
 		Progress = FMath::Min(1.f, Timer / RestTime);
 		if (Timer >= RestTime)
 		{
 			for (int32 i = 0; i < NumChannels; i++) Rest[i] = SeenMin[i] = SeenMax[i] = Raw[i];
+			UE_LOG(LogFpv, Display, TEXT("Radio setup: at rest %.2f %.2f %.2f %.2f %.2f %.2f"), Rest[0], Rest[1], Rest[2], Rest[3], Rest[4], Rest[5]);
 			Step = EFpvRadioStep::Throttle;
 			Timer = 0;
 			Candidate = -1;
@@ -356,6 +361,30 @@ void FFpvRadio::UpdateSetup(float Dt, float FrameMotion)
 	case EFpvRadioStep::Arm:
 	{
 		const bool bArmStep = Step == EFpvRadioStep::Arm;
+		if (bWaitRelease && Step == EFpvRadioStep::Throttle)
+		{
+			// the throttle has no spring, so where it sat at rest says nothing: after the top, the bottom
+			// is wherever it is brought all the way down to, and that sets its direction
+			const int32 C = NewThrottle.Ch;
+			bool bOthersAtRest = true;
+			for (int32 i = 0; i < NumChannels; i++)
+				if (i != C && FMath::Abs(Raw[i] - Rest[i]) > BackAtRest) bOthersAtRest = false;
+			const float Travel = FMath::Abs(Raw[C] - ThrottleTop);
+			Timer = Travel > ThrottleTravel && bOthersAtRest && FrameMotion < 0.01f ? Timer + Dt : 0;
+			Progress = 0.8f * FMath::Min(1.f, Travel / ThrottleTravel) + 0.2f * FMath::Min(1.f, Timer / 0.4f);
+			if (Timer >= 0.4f)
+			{
+				NewThrottle.bInvert = Raw[C] > ThrottleTop;
+				Rest[C] = Raw[C];
+				UE_LOG(LogFpv, Display, TEXT("Radio setup: throttle CH%d, top %.2f, bottom %.2f%s"), C + 1, ThrottleTop, Raw[C], NewThrottle.bInvert ? TEXT(", reversed") : TEXT(""));
+				Step = EFpvRadioStep::Yaw;
+				bWaitRelease = false;
+				Timer = 0;
+				Progress = 0;
+				Candidate = -1;
+			}
+			break;
+		}
 		if (bWaitRelease)
 		{
 			// back to rest before the next step, so one stick is never taken for two
@@ -391,13 +420,20 @@ void FFpvRadio::UpdateSetup(float Dt, float FrameMotion)
 			NewArmCh = C;
 			NewArmMid = (Rest[C] + Raw[C]) / 2;
 			bNewArmHigh = Raw[C] > Rest[C];
+			UE_LOG(LogFpv, Display, TEXT("Radio setup: arm switch CH%d, armed %s"), C + 1, bNewArmHigh ? TEXT("high") : TEXT("low"));
+		}
+		else if (Step == EFpvRadioStep::Throttle)
+		{
+			NewThrottle.Ch = C;
+			ThrottleTop = Raw[C];
 		}
 		else
 		{
-			// throttle up, yaw right, pitch forward and roll right are all positive
-			FAxis& A = Step == EFpvRadioStep::Throttle ? NewThrottle : Step == EFpvRadioStep::Yaw ? NewYaw : Step == EFpvRadioStep::Pitch ? NewPitch : NewRoll;
+			// yaw right, pitch forward and roll right are all positive
+			FAxis& A = Step == EFpvRadioStep::Yaw ? NewYaw : Step == EFpvRadioStep::Pitch ? NewPitch : NewRoll;
 			A.Ch = C;
 			A.bInvert = Sign < 0;
+			UE_LOG(LogFpv, Display, TEXT("Radio setup: %s CH%d%s"), Step == EFpvRadioStep::Yaw ? TEXT("yaw") : Step == EFpvRadioStep::Pitch ? TEXT("pitch") : TEXT("roll"), C + 1, A.bInvert ? TEXT(", reversed") : TEXT(""));
 		}
 		bWaitRelease = true;
 		Timer = 0;

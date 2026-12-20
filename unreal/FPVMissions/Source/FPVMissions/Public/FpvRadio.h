@@ -7,7 +7,7 @@ enum class EFpvRadioStep : uint8
 {
 	Off,
 	Rest,     // let go of the sticks, throttle down, arm switch off
-	Throttle, // throttle all the way up
+	Throttle, // throttle all the way up, then all the way down
 	Yaw,      // yaw all the way right
 	Pitch,    // pitch all the way forward
 	Roll,     // roll all the way right
@@ -102,6 +102,8 @@ private:
 	float SinceSearch = 1000;
 	bool bFirstRead = true;
 	bool bJustFound = false;
+	/** Seconds since the radio was found: its first reads may not be its sticks yet. */
+	float SinceFound = 0;
 	bool bCalibrated = false;
 
 	FAxis Roll_{ 0 }, Pitch_{ 1 }, Throttle_{ 2 }, Yaw_{ 3 };
@@ -121,5 +123,7 @@ private:
 	FAxis NewRoll, NewPitch, NewThrottle, NewYaw;
 	int32 NewArmCh = -1;
 	float NewArmMid = 0;
+	/** Throttle step: where the throttle stick was held at the top. */
+	float ThrottleTop = 0;
 	bool bNewArmHigh = true;
 };
