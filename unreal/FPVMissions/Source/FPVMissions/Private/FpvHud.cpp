@@ -263,7 +263,7 @@ void AFpvHud::DrawRadioSetup(const FFpvRadio& Radio)
 	const float W = Canvas->ClipX;
 	const float H = Canvas->ClipY;
 	const float CardW = 900 * Px;
-	const float CardH = 640 * Px;
+	const float CardH = 720 * Px;
 	const float X = (W - CardW) / 2;
 	const float Y = (H - CardH) / 2;
 	DrawRect(FLinearColor(0, 0, 0, 0.45f), 0, 0, W, H);
@@ -333,9 +333,9 @@ void AFpvHud::DrawRadioSetup(const FFpvRadio& Radio)
 	// the channels live, as the radio sends them, with what each was found to be
 	const FSlateFontInfo Label = FontInfo(true, 18, true, false);
 	const FSlateFontInfo RoleFont = FontInfo(true, 18, false, false);
-	for (int32 i = 0; i < FFpvRadio::NumChannels; i++)
+	for (int32 i = 0; i < FFpvRadio::NumAxes; i++)
 	{
-		const float RowY = Y + (262 + i * 46) * Px;
+		const float RowY = Y + (256 + i * 40) * Px;
 		DrawString(FString::Printf(TEXT("CH%d"), i + 1), BarX, RowY, Label, Muted);
 		const float TrackX = BarX + 70 * Px;
 		const float TrackW = BarW - 70 * Px - 140 * Px;
@@ -348,6 +348,22 @@ void AFpvHud::DrawRadioSetup(const FFpvRadio& Radio)
 		const float Len = V * TrackW / 2;
 		DrawRect(Fill, Len >= 0 ? Mid : Mid + Len, RowY + 4 * Px, FMath::Abs(Len), 16 * Px);
 		DrawString(Found.IsEmpty() ? FString(TEXT("-")) : Found, X + CardW - 40 * Px, RowY, RoleFont, Found.IsEmpty() ? Muted : White, 1);
+	}
+	// switches the radio sends as buttons: the ones on now, and the arm switch if it is one
+	if (Radio.ButtonCount() > 0)
+	{
+		const float RowY = Y + (256 + FFpvRadio::NumAxes * 40) * Px;
+		FString On;
+		FString Arm;
+		for (int32 b = 0; b < Radio.ButtonCount(); b++)
+		{
+			const int32 i = FFpvRadio::NumAxes + b;
+			if (Radio.RawChannel(i) > 0) On += FString::Printf(TEXT("%s%d"), On.IsEmpty() ? TEXT("") : TEXT("  "), b + 1);
+			if (!Radio.ChannelRole(i).IsEmpty()) Arm = FFpvRadio::ChannelLabel(i);
+		}
+		DrawString(TEXT("BTN"), BarX, RowY, Label, Muted);
+		DrawString(On.IsEmpty() ? FString(TEXT("none on")) : TEXT("on: ") + On, BarX + 70 * Px, RowY, RoleFont, On.IsEmpty() ? Muted : White);
+		DrawString(Arm.IsEmpty() ? FString(TEXT("-")) : Arm + TEXT(": Arm"), X + CardW - 40 * Px, RowY, RoleFont, Arm.IsEmpty() ? Muted : White, 1);
 	}
 
 	DrawRect(PanelLine, X + 40 * Px, Y + CardH - 72 * Px, CardW - 80 * Px, Px);
@@ -463,7 +479,7 @@ void AFpvHud::DrawHelp(const AFpvDronePawn& Pawn)
 	const TArray<FRow> RadioRows = {
 		{ TEXT("Left stick"), TEXT("Throttle and yaw") },
 		{ TEXT("Right stick"), TEXT("Pitch and roll") },
-		{ Radio.HasArmSwitch() ? FString::Printf(TEXT("CH%d"), Radio.ArmChannel() + 1) : FString(TEXT("Enter")), TEXT("Arm switch") },
+		{ Radio.HasArmSwitch() ? FFpvRadio::ChannelLabel(Radio.ArmChannel()) : FString(TEXT("Enter")), TEXT("Arm switch") },
 		{ TEXT("R"), TEXT("Continue after a crash") },
 		{ TEXT("Shift + R"), TEXT("Back to the start") },
 		{ TEXT("M"), TEXT("Angle / Acro mode") },

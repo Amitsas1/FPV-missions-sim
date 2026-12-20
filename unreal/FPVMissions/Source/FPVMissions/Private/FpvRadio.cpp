@@ -7,7 +7,10 @@
 #include "Windows/WindowsHWrapper.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
-#include <mmsystem.h>
+#ifndef DIRECTINPUT_VERSION
+#define DIRECTINPUT_VERSION 0x0800
+#endif
+#include <dinput.h>
 THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
 #endif
@@ -35,56 +38,124 @@ constexpr float EndTravelMin = 0.25f;
 constexpr float ThrottleTravel = 1.0f;
 
 #if PLATFORM_WINDOWS
-/** The name the radio gives itself over USB ("Radiomaster Boxer Joystick"), as Windows keeps it; else its USB id. */
-FString ProductName(uint32 Vendor, uint32 Product)
+/** A game controller DirectInput lists. */
+struct FFoundPad
 {
-	const FString Key = FString::Printf(TEXT("System\\CurrentControlSet\\Control\\MediaProperties\\PrivateProperties\\Joystick\\OEM\\VID_%04X&PID_%04X"), Vendor, Product);
+	GUID Instance;
+	uint32 Vendor = 0, Product = 0;
 	FString Name;
-	if (!FWindowsPlatformMisc::QueryRegKey(HKEY_CURRENT_USER, *Key, TEXT("OEMName"), Name) || Name.IsEmpty())
-		FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, *Key, TEXT("OEMName"), Name);
-	Name.TrimStartAndEndInline();
-	Name.RemoveFromEnd(TEXT(" Joystick"));
-	return Name.IsEmpty() ? FString::Printf(TEXT("USB radio %04X:%04X"), Vendor, Product) : Name;
+};
+
+BOOL CALLBACK OnPad(LPCDIDEVICEINSTANCEW Inst, LPVOID Ctx)
+{
+	FFoundPad Pad;
+	Pad.Instance = Inst->guidInstance;
+	// DirectInput's product GUID holds the USB ids: vendor in the low word, product in the high one
+	Pad.Vendor = LOWORD(Inst->guidProduct.Data1);
+	Pad.Product = HIWORD(Inst->guidProduct.Data1);
+	Pad.Name = Inst->tszProductName;
+	Pad.Name.TrimStartAndEndInline();
+	Pad.Name.RemoveFromEnd(TEXT(" Joystick"));
+	if (Pad.Name.IsEmpty()) Pad.Name = FString::Printf(TEXT("USB radio %04X:%04X"), Pad.Vendor, Pad.Product);
+	static_cast<TArray<FFoundPad>*>(Ctx)->Add(Pad);
+	return DIENUM_CONTINUE;
 }
 #endif
 } // namespace
 
 // ---------------------------------------------------------------- reading
 
+FString FFpvRadio::ChannelLabel(int32 i)
+{
+	return i < NumAxes ? FString::Printf(TEXT("CH%d"), i + 1) : FString::Printf(TEXT("Button %d"), i - NumAxes + 1);
+}
+
+FFpvRadio::~FFpvRadio()
+{
+	Release();
+#if PLATFORM_WINDOWS
+	if (DirectInput) static_cast<IDirectInput8W*>(DirectInput)->Release();
+	DirectInput = nullptr;
+#endif
+}
+
+void FFpvRadio::Release()
+{
+#if PLATFORM_WINDOWS
+	if (IDirectInputDevice8W* Dev = static_cast<IDirectInputDevice8W*>(Pad))
+	{
+		Dev->Unacquire();
+		Dev->Release();
+	}
+#endif
+	Pad = nullptr;
+	Device = -1;
+}
+
 void FFpvRadio::Find()
 {
-	Device = -1;
+	Release();
 #if PLATFORM_WINDOWS
+	if (!DirectInput)
+	{
+		IDirectInput8W* DI = nullptr;
+		const HRESULT Hr = DirectInput8Create(GetModuleHandleW(nullptr), DIRECTINPUT_VERSION, IID_IDirectInput8W, reinterpret_cast<void**>(&DI), nullptr);
+		if (FAILED(Hr) || !DI)
+		{
+			UE_LOG(LogFpv, Warning, TEXT("DirectInput is not available (0x%08X): no RC radio"), uint32(Hr));
+			return;
+		}
+		DirectInput = DI;
+	}
+	IDirectInput8W* DI = static_cast<IDirectInput8W*>(DirectInput);
 	bool bAnyJoystick = false;
 	GConfig->GetBool(TEXT("FpvRadio"), TEXT("AnyJoystick"), bAnyJoystick, GGameIni);
-	const UINT Count = FMath::Min<UINT>(joyGetNumDevs(), 16);
-	for (UINT Id = 0; Id < Count; Id++)
+	TArray<FFoundPad> Pads;
+	DI->EnumDevices(DI8DEVCLASS_GAMECTRL, OnPad, &Pads, DIEDFL_ATTACHEDONLY);
+	for (int32 Index = 0; Index < Pads.Num(); Index++)
 	{
-		JOYINFOEX Info = {};
-		Info.dwSize = sizeof(Info);
-		Info.dwFlags = JOY_RETURNALL;
-		if (joyGetPosEx(Id, &Info) != JOYERR_NOERROR) continue;
-		JOYCAPSW Caps = {};
-		if (joyGetDevCapsW(Id, &Caps, sizeof(Caps)) != JOYERR_NOERROR) continue;
-		if (Caps.wNumAxes < 4 || (!bAnyJoystick && !IsRadioVendor(Caps.wMid))) continue;
+		const FFoundPad& Found = Pads[Index];
+		if (!bAnyJoystick && !IsRadioVendor(Found.Vendor)) continue;
+		IDirectInputDevice8W* Dev = nullptr;
+		if (FAILED(DI->CreateDevice(Found.Instance, &Dev, nullptr)) || !Dev) continue;
+		DIDEVCAPS Caps = {};
+		Caps.dwSize = sizeof(Caps);
+		if (FAILED(Dev->SetDataFormat(&c_dfDIJoystick2)) || FAILED(Dev->GetCapabilities(&Caps)) || Caps.dwAxes < 4)
+		{
+			Dev->Release();
+			continue;
+		}
+		// every axis reads -1000..1000, with no dead zone (the game keeps its own)
+		DIPROPRANGE R = {};
+		R.diph.dwSize = sizeof(R);
+		R.diph.dwHeaderSize = sizeof(DIPROPHEADER);
+		R.diph.dwHow = DIPH_DEVICE;
+		R.lMin = -1000;
+		R.lMax = 1000;
+		Dev->SetProperty(DIPROP_RANGE, &R.diph);
+		DIPROPDWORD Dz = {};
+		Dz.diph.dwSize = sizeof(Dz);
+		Dz.diph.dwHeaderSize = sizeof(DIPROPHEADER);
+		Dz.diph.dwHow = DIPH_DEVICE;
+		Dz.dwData = 0;
+		Dev->SetProperty(DIPROP_DEADZONE, &Dz.diph);
+		const HRESULT Acq = Dev->Acquire();
 
-		Device = int32(Id);
-		Vendor = Caps.wMid;
-		Product = Caps.wPid;
-		const uint32 R[NumChannels][2] = {
-			{ Caps.wXmin, Caps.wXmax }, { Caps.wYmin, Caps.wYmax }, { Caps.wZmin, Caps.wZmax },
-			{ Caps.wRmin, Caps.wRmax }, { Caps.wUmin, Caps.wUmax }, { Caps.wVmin, Caps.wVmax },
-		};
-		FMemory::Memcpy(Range, R, sizeof(Range));
-		DeviceName = ProductName(Vendor, Product);
+		Pad = Dev;
+		Device = Index;
+		Buttons = FMath::Min<int32>(int32(Caps.dwButtons), NumButtons);
+		Vendor = Found.Vendor;
+		Product = Found.Product;
+		DeviceName = Found.Name;
 		bFirstRead = true;
 		bJustFound = true;
 		SinceFound = 0;
 		Load();
-		UE_LOG(LogFpv, Display, TEXT("Radio found: %s, joystick %u, %u axes, %s. Roll CH%d, pitch CH%d, throttle CH%d, yaw CH%d, arm %s"),
-			*DeviceName, Id, Caps.wNumAxes, bCalibrated ? TEXT("calibrated") : TEXT("not calibrated yet"),
-			Roll_.Ch + 1, Pitch_.Ch + 1, Throttle_.Ch + 1, Yaw_.Ch + 1,
-			ArmCh >= 0 ? *FString::Printf(TEXT("CH%d"), ArmCh + 1) : TEXT("Enter key"));
+		UE_LOG(LogFpv, Display, TEXT("Radio found: %s (%04X:%04X), %u axes, %u buttons%s, %s. Roll %s, pitch %s, throttle %s, yaw %s, arm %s"),
+			*DeviceName, Vendor, Product, Caps.dwAxes, Caps.dwButtons, FAILED(Acq) ? *FString::Printf(TEXT(" (acquire 0x%08X)"), uint32(Acq)) : TEXT(""),
+			bCalibrated ? TEXT("calibrated") : TEXT("not calibrated yet"),
+			*ChannelLabel(Roll_.Ch), *ChannelLabel(Pitch_.Ch), *ChannelLabel(Throttle_.Ch), *ChannelLabel(Yaw_.Ch),
+			ArmCh >= 0 ? *ChannelLabel(ArmCh) : TEXT("Enter key"));
 		return;
 	}
 #endif
@@ -103,23 +174,34 @@ bool FFpvRadio::Poll(float Dt)
 		Find();
 		if (Device < 0) return false;
 	}
-	JOYINFOEX Info = {};
-	Info.dwSize = sizeof(Info);
-	Info.dwFlags = JOY_RETURNALL;
-	if (joyGetPosEx(UINT(Device), &Info) != JOYERR_NOERROR)
+	IDirectInputDevice8W* Dev = static_cast<IDirectInputDevice8W*>(Pad);
+	DIJOYSTATE2 State = {};
+	HRESULT Hr = Dev->Poll();
+	if (FAILED(Hr))
 	{
-		UE_LOG(LogFpv, Display, TEXT("Radio unplugged"));
-		Device = -1;
+		Dev->Acquire();
+		Dev->Poll();
+	}
+	Hr = Dev->GetDeviceState(sizeof(State), &State);
+	if (Hr == DIERR_INPUTLOST || Hr == DIERR_NOTACQUIRED)
+	{
+		Dev->Acquire();
+		Hr = Dev->GetDeviceState(sizeof(State), &State);
+	}
+	if (FAILED(Hr))
+	{
+		UE_LOG(LogFpv, Display, TEXT("Radio unplugged (0x%08X)"), uint32(Hr));
+		Release();
 		CancelSetup();
 		return false;
 	}
-	const DWORD Value[NumChannels] = { Info.dwXpos, Info.dwYpos, Info.dwZpos, Info.dwRpos, Info.dwUpos, Info.dwVpos };
+	// CH1..CH8 in the order EdgeTX sends them: X, Y, Z, X rotation, Y rotation, Z rotation, two sliders
+	const LONG Axis[NumAxes] = { State.lX, State.lY, State.lZ, State.lRx, State.lRy, State.lRz, State.rglSlider[0], State.rglSlider[1] };
 	float FrameMotion = 0;
 	for (int32 i = 0; i < NumChannels; i++)
 	{
-		const double Lo = Range[i][0];
-		const double Hi = Range[i][1] > Range[i][0] ? Range[i][1] : 65535.0;
-		const float V = float(FMath::Clamp((double(Value[i]) - Lo) / (Hi - Lo) * 2 - 1, -1.0, 1.0));
+		const float V = i < NumAxes ? FMath::Clamp(float(Axis[i]) / 1000.f, -1.f, 1.f)
+			: (i - NumAxes < Buttons && (State.rgbButtons[i - NumAxes] & 0x80)) ? 1.f : -1.f;
 		if (!bFirstRead)
 		{
 			const float D = FMath::Abs(V - Raw[i]);
@@ -165,7 +247,8 @@ bool FFpvRadio::ArmSwitch() const
 
 FString FFpvRadio::SectionName() const
 {
-	return FString::Printf(TEXT("FpvRadio.%04X.%04X"), Vendor, Product);
+	// DirectInput numbers the channels its own way (all 8 axes, then buttons): setups from the older winmm reading do not carry over
+	return FString::Printf(TEXT("FpvRadioDI.%04X.%04X"), Vendor, Product);
 }
 
 void FFpvRadio::Load()
@@ -223,10 +306,10 @@ void FFpvRadio::Save()
 	GConfig->SetFloat(*S, TEXT("ArmMid"), ArmMid, GGameIni);
 	GConfig->SetBool(*S, TEXT("ArmHigh"), bArmHigh, GGameIni);
 	GConfig->Flush(false, GGameIni);
-	UE_LOG(LogFpv, Display, TEXT("Radio calibrated and saved (%s): roll CH%d%s, pitch CH%d%s, throttle CH%d%s, yaw CH%d%s, arm %s"),
-		*S, Roll_.Ch + 1, Roll_.bInvert ? TEXT(" reversed") : TEXT(""), Pitch_.Ch + 1, Pitch_.bInvert ? TEXT(" reversed") : TEXT(""),
-		Throttle_.Ch + 1, Throttle_.bInvert ? TEXT(" reversed") : TEXT(""), Yaw_.Ch + 1, Yaw_.bInvert ? TEXT(" reversed") : TEXT(""),
-		ArmCh >= 0 ? *FString::Printf(TEXT("CH%d"), ArmCh + 1) : TEXT("Enter key"));
+	UE_LOG(LogFpv, Display, TEXT("Radio calibrated and saved (%s): roll %s%s, pitch %s%s, throttle %s%s, yaw %s%s, arm %s"),
+		*S, *ChannelLabel(Roll_.Ch), Roll_.bInvert ? TEXT(" reversed") : TEXT(""), *ChannelLabel(Pitch_.Ch), Pitch_.bInvert ? TEXT(" reversed") : TEXT(""),
+		*ChannelLabel(Throttle_.Ch), Throttle_.bInvert ? TEXT(" reversed") : TEXT(""), *ChannelLabel(Yaw_.Ch), Yaw_.bInvert ? TEXT(" reversed") : TEXT(""),
+		ArmCh >= 0 ? *ChannelLabel(ArmCh) : TEXT("Enter key"));
 }
 
 // ---------------------------------------------------------------- the radio setup
@@ -315,12 +398,12 @@ FString FFpvRadio::ChannelRole(int32 i) const
 	return FString();
 }
 
-int32 FFpvRadio::Furthest(float& Dist, float& Sign) const
+int32 FFpvRadio::Furthest(float& Dist, float& Sign, bool bAxesOnly) const
 {
 	int32 Best = -1;
 	Dist = 0;
 	Sign = 1;
-	for (int32 i = 0; i < NumChannels; i++)
+	for (int32 i = 0; i < (bAxesOnly ? NumAxes : NumAxes + Buttons); i++)
 	{
 		if (i == NewRoll.Ch || i == NewPitch.Ch || i == NewThrottle.Ch || i == NewYaw.Ch || i == NewArmCh) continue;
 		// sticks are on the first four channels of nearly every radio, but any channel may be one
@@ -361,7 +444,7 @@ void FFpvRadio::UpdateSetup(float Dt, float FrameMotion)
 		if (Timer >= RestTime)
 		{
 			for (int32 i = 0; i < NumChannels; i++) Rest[i] = SeenMin[i] = SeenMax[i] = Raw[i];
-			UE_LOG(LogFpv, Display, TEXT("Radio setup: at rest %.2f %.2f %.2f %.2f %.2f %.2f"), Rest[0], Rest[1], Rest[2], Rest[3], Rest[4], Rest[5]);
+			UE_LOG(LogFpv, Display, TEXT("Radio setup: at rest %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f"), Rest[0], Rest[1], Rest[2], Rest[3], Rest[4], Rest[5], Rest[6], Rest[7]);
 			Step = EFpvRadioStep::Throttle;
 			Timer = 0;
 			Candidate = -1;
@@ -415,7 +498,7 @@ void FFpvRadio::UpdateSetup(float Dt, float FrameMotion)
 			break;
 		}
 		float Dist = 0, Sign = 1;
-		const int32 C = Furthest(Dist, Sign);
+		const int32 C = Furthest(Dist, Sign, !bArmStep);
 		if (C >= 0 && Dist > (bArmStep ? SwitchMoved : StickMoved))
 		{
 			Timer = C == Candidate ? Timer + Dt : 0;
@@ -434,7 +517,7 @@ void FFpvRadio::UpdateSetup(float Dt, float FrameMotion)
 			NewArmCh = C;
 			NewArmMid = (Rest[C] + Raw[C]) / 2;
 			bNewArmHigh = Raw[C] > Rest[C];
-			UE_LOG(LogFpv, Display, TEXT("Radio setup: arm switch CH%d, armed %s"), C + 1, bNewArmHigh ? TEXT("high") : TEXT("low"));
+			UE_LOG(LogFpv, Display, TEXT("Radio setup: arm switch %s, armed %s"), *ChannelLabel(C), bNewArmHigh ? TEXT("high") : TEXT("low"));
 		}
 		else if (Step == EFpvRadioStep::Throttle)
 		{

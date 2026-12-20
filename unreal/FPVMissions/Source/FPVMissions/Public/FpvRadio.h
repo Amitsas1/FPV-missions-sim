@@ -19,18 +19,32 @@ enum class EFpvRadioStep : uint8
 /**
  * A real RC radio plugged in over USB (EdgeTX or OpenTX in "USB Joystick" mode: RadioMaster,
  * Jumper, FrSky, TBS, BetaFPV...). Windows sees it as a plain HID joystick, which Unreal's own
- * input does not read, so it is polled here through the Windows joystick API (winmm).
+ * input does not read, so it is polled here through DirectInput, as other FPV sims do: all 8 of
+ * its axes (CH1..CH8) and the switches EdgeTX sends as buttons (CH9 and up in its joystick setup).
+ * (The older winmm joystick API showed only 6 axes and no buttons, so an arm switch on the
+ * others went unseen.)
  *
  * Every radio orders and scales its channels its own way, so the player calibrates it once in
  * the radio setup (K): the game watches each stick being moved and learns which channel it is,
  * which way it goes, and where its centre and ends are; then the arm switch. The result is
- * saved per radio (USB id) in the game's Game.ini on this PC, section [FpvRadio.VVVV.PPPP].
+ * saved per radio (USB id) in the game's Game.ini on this PC, section [FpvRadioDI.VVVV.PPPP].
  * Until then a radio flies on the usual EdgeTX order (AETR, arm on CH5).
  */
 class FFpvRadio
 {
 public:
-	static constexpr int32 NumChannels = 6;
+	/** Axes (CH1..CH8, the sticks and any switch on an axis), then buttons (switches), as one list of channels. */
+	static constexpr int32 NumAxes = 8;
+	static constexpr int32 NumButtons = 24;
+	static constexpr int32 NumChannels = NumAxes + NumButtons;
+
+	FFpvRadio() = default;
+	~FFpvRadio();
+	FFpvRadio(const FFpvRadio&) = delete;
+	FFpvRadio& operator=(const FFpvRadio&) = delete;
+
+	/** "CH5" for an axis, "Button 3" for a switch sent as a button. */
+	static FString ChannelLabel(int32 i);
 
 	/** Look for the radio (every 2 s while there is none), read it and run the setup. True when it was read. */
 	bool Poll(float Dt);
@@ -65,7 +79,9 @@ public:
 	float StepProgress() const { return Progress; }
 	/** The step is done and waits for the sticks (or switch) to go back to rest. */
 	bool IsWaitingRelease() const { return bWaitRelease; }
-	/** Raw channels, -1..1, for the setup screen's bars. */
+	/** How many buttons the radio has (its switches; 0 when it sends every switch as an axis). */
+	int32 ButtonCount() const { return Buttons; }
+	/** Raw channels, -1..1 (a button: -1 off, 1 on), for the setup screen's bars. */
 	float RawChannel(int32 i) const { return Raw[i]; }
 	/** What a channel was found to be: "Roll", "Arm"... or empty. */
 	FString ChannelRole(int32 i) const;
@@ -85,8 +101,10 @@ private:
 	void Save();
 	FString SectionName() const;
 	void UpdateSetup(float Dt, float FrameMotion);
-	/** The channel (not yet taken) furthest from rest, and how far. */
-	int32 Furthest(float& Dist, float& Sign) const;
+	/** The channel (not yet taken) furthest from rest, and how far: sticks are only axes, the arm switch may be a button. */
+	int32 Furthest(float& Dist, float& Sign, bool bAxesOnly) const;
+	/** Let go of the DirectInput device. */
+	void Release();
 	bool AllAtRest(float Tol) const;
 	/** Ends step: 0..1, how much of every stick's travel (each way, at least Travel from rest) has been seen. */
 	float EndsCovered(float Travel) const;
@@ -94,10 +112,13 @@ private:
 	void Finish();
 
 	int32 Device = -1;
+	/** DirectInput's interface and the radio's device (IDirectInput8W, IDirectInputDevice8W), Windows only. */
+	void* DirectInput = nullptr;
+	void* Pad = nullptr;
+	int32 Buttons = 0;
 	uint32 Vendor = 0, Product = 0;
 	FString DeviceName;
 	float Raw[NumChannels] = {};
-	uint32 Range[NumChannels][2] = {};
 	float Motion = 0;
 	float SinceSearch = 1000;
 	bool bFirstRead = true;
