@@ -4,9 +4,12 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
+#include "Fonts/FontMeasure.h"
 #include "Fonts/SlateFontInfo.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Fpv/Drone.h"
 #include "FpvDronePawn.h"
+#include "Rendering/SlateRenderer.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -15,12 +18,15 @@ const TCHAR* CraftName = TEXT("FPV MISSIONS");
 /** Artificial horizon: units (of the 320 x 260 centre box) per degree of pitch. */
 constexpr double PitchScale = 2.4;
 constexpr double HorizonLimit = 105;
+/** Seconds the "H Controls" reminder stays up after the start. */
+constexpr double ControlsReminder = 12;
 
 const FLinearColor White = FLinearColor::White;
-const FLinearColor Warn = FLinearColor::FromSRGBColor(FColor(0xff, 0xcc, 0x4d));
-const FLinearColor Bad = FLinearColor::FromSRGBColor(FColor(0xff, 0x5a, 0x64));
-const FLinearColor Cyan = FLinearColor::FromSRGBColor(FColor(0x3f, 0xd8, 0xe8));
 const FLinearColor Edge(0, 0, 0, 0.85f);
+const FLinearColor Panel(0.012f, 0.016f, 0.02f, 0.86f);
+const FLinearColor PanelLine(1, 1, 1, 0.14f);
+const FLinearColor Muted(0.72f, 0.76f, 0.8f, 1);
+const FLinearColor Accent = FLinearColor::FromSRGBColor(FColor(0xff, 0x9e, 0x2c));
 
 /** mm:ss, like the OSD timers. */
 FString Clock(double T)
@@ -34,23 +40,88 @@ AFpvHud::AFpvHud()
 {
 	static ConstructorHelpers::FObjectFinder<UFont> Mono(TEXT("/Engine/EngineFonts/DroidSansMono.DroidSansMono"));
 	if (Mono.Succeeded()) Font = Mono.Object;
+	static ConstructorHelpers::FObjectFinder<UFont> Roboto(TEXT("/Engine/EngineFonts/Roboto.Roboto"));
+	if (Roboto.Succeeded()) UiFont = Roboto.Object;
 }
 
-void AFpvHud::Text(const FString& S, float X, float Y, float Size, const FLinearColor& Colour, float Align, bool bOutline)
+FVector2D AFpvHud::Measure(const FString& S, const FSlateFontInfo& Info) const
 {
-	UFont* F = Font ? Font.Get() : (GEngine ? GEngine->GetMediumFont() : nullptr);
-	if (!F || S.IsEmpty()) return;
+	if (!FSlateApplication::IsInitialized()) return FVector2D(S.Len() * Info.Size * 0.8, Info.Size * 1.33);
+	return FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(S, Info);
+}
+
+FSlateFontInfo AFpvHud::FontInfo(bool bUi, float Size, bool bBold, bool bOutline) const
+{
+	UFont* F = bUi ? UiFont.Get() : Font.Get();
+	if (!F && GEngine) F = GEngine->GetMediumFont();
 	// Slate sizes are points at 96 dpi: 1 pt = 4/3 px
-	FSlateFontInfo Info(F, FMath::Max(1, FMath::RoundToInt32(Size * Px * 0.75f)));
+	FSlateFontInfo Info(F, FMath::Max(1, FMath::RoundToInt32(Size * Px * 0.75f)), bBold ? FName(TEXT("Bold")) : NAME_None);
 	if (bOutline)
 	{
 		Info.OutlineSettings.OutlineSize = FMath::Max(1, FMath::RoundToInt32(1.5f * Px));
 		Info.OutlineSettings.OutlineColor = Edge;
 	}
-	// a monospaced font: every character is 0.6 em wide
-	const float Width = S.Len() * Size * Px * 0.6f;
+	return Info;
+}
+
+float AFpvHud::Text(const FString& S, float X, float Y, float Size, const FLinearColor& Colour, float Align, bool bOutline)
+{
+	return DrawString(S, X, Y, FontInfo(false, Size, false, bOutline), Colour, Align);
+}
+
+float AFpvHud::DrawString(const FString& S, float X, float Y, const FSlateFontInfo& Info, const FLinearColor& Colour, float Align)
+{
+	if (S.IsEmpty() || !Info.FontObject) return 0;
+	const float Width = Measure(S, Info).X;
 	FCanvasTextItem Item(FVector2D(X - Width * Align, Y), FText::FromString(S), Info, Colour);
 	Canvas->DrawItem(Item);
+	return Width;
+}
+
+void AFpvHud::Frame(float X, float Y, float W, float H, const FLinearColor& Fill, const FLinearColor& Border)
+{
+	DrawRect(Fill, X, Y, W, H);
+	const float T = FMath::Max(1.f, Px);
+	DrawRect(Border, X, Y, W, T);
+	DrawRect(Border, X, Y + H - T, W, T);
+	DrawRect(Border, X, Y, T, H);
+	DrawRect(Border, X + W - T, Y, T, H);
+}
+
+float AFpvHud::KeyCap(const FString& Key, float X, float Y, float Size)
+{
+	const FSlateFontInfo Info = FontInfo(true, Size, true, false);
+	const FVector2D Sz = Measure(Key, Info);
+	const float Pad = 8 * Px;
+	const float W = FMath::Max(Sz.X + Pad * 2, Sz.Y + Pad);
+	const float H = Sz.Y + Pad * 0.5f;
+	Frame(X, Y, W, H, FLinearColor(1, 1, 1, 0.1f), FLinearColor(1, 1, 1, 0.55f));
+	DrawString(Key, X + W / 2, Y + Pad * 0.25f, Info, FLinearColor(1, 1, 1, 0.95f), 0.5f);
+	return W;
+}
+
+float AFpvHud::HintRowWidth(const TArray<FFpvKeyHint>& Items, float Size) const
+{
+	const FSlateFontInfo KeyInfo = FontInfo(true, Size, true, false);
+	const FSlateFontInfo LabelInfo = FontInfo(true, Size, false, false);
+	float W = 0;
+	for (const FFpvKeyHint& It : Items)
+	{
+		const FVector2D K = Measure(It.Key, KeyInfo);
+		W += FMath::Max(K.X + 16 * Px, K.Y + 8 * Px) + 10 * Px + Measure(It.Label, LabelInfo).X + 34 * Px;
+	}
+	return W - 34 * Px;
+}
+
+void AFpvHud::HintRow(const TArray<FFpvKeyHint>& Items, float CentreX, float Y, float Size)
+{
+	const FSlateFontInfo LabelInfo = FontInfo(true, Size, false, true);
+	float X = CentreX - HintRowWidth(Items, Size) / 2;
+	for (const FFpvKeyHint& It : Items)
+	{
+		X += KeyCap(It.Key, X, Y, Size) + 10 * Px;
+		X += DrawString(It.Label, X, Y + 2 * Px, LabelInfo, FLinearColor(1, 1, 1, 0.92f)) + 34 * Px;
+	}
 }
 
 void AFpvHud::OsdLine(FVector2D A, FVector2D B, float Width, const FLinearColor& Colour)
@@ -78,110 +149,102 @@ void AFpvHud::DrawHUD()
 	const float W = Canvas->ClipX;
 	const float H = Canvas->ClipY;
 	Px = H / 1080.f;
-	const float EdgeX = 40 * Px;
-	const float Top = 22 * Px;
-	const float Big = 36;
-	const float Small = 26;
-	const float Line = 36 * Px;
-	const bool bBlinkOn = FMath::Fmod(GetWorld()->GetRealTimeSeconds(), 0.8) < 0.4;
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	const bool bBlinkOn = FMath::Fmod(Now, 0.8) < 0.4;
 	const fpv::BatteryWarning Warning = B.warning();
 
-	// top left: mode, altitude, g, speed (Betaflight: AIR in acro with air mode, ACRO without, ANGL in angle)
-	const TCHAR* Mode = D.mode() == fpv::FlightMode::Angle ? TEXT("ANGL") : D.controller.airMode ? TEXT("AIR") : TEXT("ACRO");
-	Text(Mode, EdgeX, Top, Big, White);
-	Text(FString::Printf(TEXT("ALT %.1fM"), S.p.y), EdgeX, Top + Line * 1.4f, Small, White);
-	Text(FString::Printf(TEXT("%.1fG"), D.gForce), EdgeX, Top + Line * 2.4f, Small, White);
-	Text(FString::Printf(TEXT("%dKM/H"), FMath::RoundToInt32(fpv::lengthVec(S.v) * 3.6)), EdgeX, Top + Line * 3.4f, Small, White);
-
-	// top centre: craft name
-	Text(CraftName, W / 2, Top, 30, FLinearColor(1, 1, 1, 0.85f), 0.5f);
-
-	// top right: battery
-	const FLinearColor BattColour = Warning == fpv::BatteryWarning::Ok ? White : Bad;
-	if (Warning == fpv::BatteryWarning::Ok || bBlinkOn)
-		Text(FString::Printf(TEXT("%.2fV"), B.cellVoltage()), W - EdgeX, Top, Big, BattColour, 1);
-	Text(FString::Printf(TEXT("%.1fA"), B.current), W - EdgeX, Top + Line * 1.4f, Small, White, 1);
-	Text(FString::Printf(TEXT("%dMAH"), FMath::RoundToInt32(B.used)), W - EdgeX, Top + Line * 2.4f, Small, White, 1);
+	// ---- the goggles' OSD, as a Betaflight flight controller draws it
+	if (Pawn->IsChaseView())
 	{
-		// the little battery: outline, terminal, fill by charge
-		const float BX = W - EdgeX - 150 * Px;
-		const float BY = Top + 10 * Px;
-		const float BW = 14 * Px;
-		const float BH = 28 * Px;
-		DrawRect(Edge, BX - 3 * Px, BY - 3 * Px, BW + 6 * Px, BH + 6 * Px);
-		DrawRect(FLinearColor(0, 0, 0, 0.5f), BX, BY, BW, BH);
-		DrawRect(White, BX + 4 * Px, BY - 7 * Px, BW - 8 * Px, 4 * Px);
-		const float Fill = BH * FMath::Clamp(float(B.charge()), 0.f, 1.f);
-		DrawRect(BattColour, BX + 2 * Px, BY + BH - Fill, BW - 4 * Px, Fill - 2 * Px);
-		// outline on top of the fill
-		const FVector2D C0(BX, BY), C1(BX + BW, BY), C2(BX + BW, BY + BH), C3(BX, BY + BH);
-		DrawLine(C0.X, C0.Y, C1.X, C1.Y, White, 2 * Px);
-		DrawLine(C1.X, C1.Y, C2.X, C2.Y, White, 2 * Px);
-		DrawLine(C2.X, C2.Y, C3.X, C3.Y, White, 2 * Px);
-		DrawLine(C3.X, C3.Y, C0.X, C0.Y, White, 2 * Px);
+		// no goggles in the chase view: just the essentials, small, in a corner
+		Text(FString::Printf(TEXT("%.2fV  %dKM/H  %.1fM"), B.cellVoltage(), FMath::RoundToInt32(fpv::lengthVec(S.v) * 3.6), S.p.y), 40 * Px, H - 64 * Px, 22, White);
 	}
+	else
+	{
+		const float EdgeX = 40 * Px;
+		const float Top = 22 * Px;
+		const float Big = 36;
+		const float Small = 26;
+		const float Line = 36 * Px;
+		const TCHAR* Mode = D.mode() == fpv::FlightMode::Angle ? TEXT("ANGL") : D.controller.airMode ? TEXT("AIR") : TEXT("ACRO");
+		Text(Mode, EdgeX, Top, Big, White);
+		Text(FString::Printf(TEXT("ALT %.1fM"), S.p.y), EdgeX, Top + Line * 1.4f, Small, White);
+		Text(FString::Printf(TEXT("%.1fG"), D.gForce), EdgeX, Top + Line * 2.4f, Small, White);
+		Text(FString::Printf(TEXT("%dKM/H"), FMath::RoundToInt32(fpv::lengthVec(S.v) * 3.6)), EdgeX, Top + Line * 3.4f, Small, White);
+		Text(CraftName, W / 2, Top, 30, FLinearColor(1, 1, 1, 0.85f), 0.5f);
 
-	// bottom left: timers
-	const float Bottom = H - 70 * Px;
-	Text(TEXT("FLY"), EdgeX, Bottom + 4 * Px, 16, White);
-	Text(Clock(B.flyTime), EdgeX + 40 * Px, Bottom - 8 * Px, Big, White);
-	Text(TEXT("ON"), EdgeX + 190 * Px, Bottom + 4 * Px, 16, White);
-	Text(Clock(B.onTime), EdgeX + 222 * Px, Bottom - 8 * Px, Big, White);
-
-	DrawCentre(*Pawn);
-
-	// status line, like the web game's
-	const bool bPad = Pawn->GetInput().IsGamepad();
-	const FString ArmHint = bPad ? TEXT("A to arm") : TEXT("Enter to arm");
-	const FString CrashHint = bPad ? TEXT("B continue \u00B7 hold B: start") : TEXT("R continue \u00B7 Shift+R start");
-	FString Status;
-	FLinearColor StatusColour = White;
-	if (D.crashed)
-	{
-		Status = FString::Printf(TEXT("%s \u00B7 %s"), D.powerLost ? TEXT("BATTERY DEAD") : TEXT("CRASHED"), *CrashHint);
-		StatusColour = Bad;
-	}
-	else if (D.powerLost)
-	{
-		Status = TEXT("BATTERY DEAD");
-		StatusColour = Bad;
-	}
-	else if (D.upsideDown)
-	{
-		Status = TEXT("UPSIDE DOWN \u00B7 ") + CrashHint;
-		StatusColour = Warn;
-	}
-	else if (!D.armed)
-	{
-		switch (D.armBlock)
+		const bool bLow = Warning != fpv::BatteryWarning::Ok;
+		if (!bLow || bBlinkOn) Text(FString::Printf(TEXT("%.2fV"), B.cellVoltage()), W - EdgeX, Top, Big, White, 1);
+		Text(FString::Printf(TEXT("%.1fA"), B.current), W - EdgeX, Top + Line * 1.4f, Small, White, 1);
+		Text(FString::Printf(TEXT("%dMAH"), FMath::RoundToInt32(B.used)), W - EdgeX, Top + Line * 2.4f, Small, White, 1);
 		{
-		case fpv::ArmBlock::Throttle:
-			Status = TEXT("THROTTLE DOWN TO ARM");
-			StatusColour = Warn;
-			break;
-		case fpv::ArmBlock::Battery:
-			Status = TEXT("BATTERY DEAD \u00B7 ") + CrashHint;
-			StatusColour = Bad;
-			break;
-		case fpv::ArmBlock::Switch:
-			Status = TEXT("DISARM, THEN ARM AGAIN");
-			StatusColour = Warn;
-			break;
-		default: Status = TEXT("DISARMED \u00B7 ") + ArmHint; break;
+			// the battery symbol: outline, terminal, fill by charge
+			const float BX = W - EdgeX - 150 * Px;
+			const float BY = Top + 10 * Px;
+			const float BW = 14 * Px;
+			const float BH = 28 * Px;
+			DrawRect(Edge, BX - 3 * Px, BY - 3 * Px, BW + 6 * Px, BH + 6 * Px);
+			DrawRect(FLinearColor(0, 0, 0, 0.5f), BX, BY, BW, BH);
+			DrawRect(White, BX + 4 * Px, BY - 7 * Px, BW - 8 * Px, 4 * Px);
+			const float Fill = BH * FMath::Clamp(float(B.charge()), 0.f, 1.f);
+			DrawRect(White, BX + 2 * Px, BY + BH - Fill, BW - 4 * Px, FMath::Max(0.f, Fill - 2 * Px));
+			DrawLine(BX, BY, BX + BW, BY, White, 2 * Px);
+			DrawLine(BX + BW, BY, BX + BW, BY + BH, White, 2 * Px);
+			DrawLine(BX + BW, BY + BH, BX, BY + BH, White, 2 * Px);
+			DrawLine(BX, BY + BH, BX, BY, White, 2 * Px);
 		}
-	}
-	if (!Status.IsEmpty())
-	{
-		const float Width = Status.Len() * 24 * Px * 0.6f;
-		DrawRect(FLinearColor(0, 0, 0, 0.35f), W / 2 - Width / 2 - 12 * Px, H * 0.18f - 4 * Px, Width + 24 * Px, 40 * Px);
-		Text(Status, W / 2, H * 0.18f, 24, StatusColour, 0.5f);
+
+		const float Bottom = H - 70 * Px;
+		Text(TEXT("FLY"), EdgeX, Bottom + 4 * Px, 16, White);
+		Text(Clock(B.flyTime), EdgeX + 40 * Px, Bottom - 8 * Px, Big, White);
+		Text(TEXT("ON"), EdgeX + 190 * Px, Bottom + 4 * Px, 16, White);
+		Text(Clock(B.onTime), EdgeX + 222 * Px, Bottom - 8 * Px, Big, White);
+
+		DrawCentre(*Pawn);
+
+		// Betaflight-style warnings in the middle (the goggles say what, the game hint below says what to press)
+		FString Osd;
+		bool bBlink = false;
+		if (D.crashed) Osd = D.powerLost ? TEXT("BATTERY DEAD") : TEXT("CRASH");
+		else if (D.powerLost) Osd = TEXT("BATTERY DEAD"), bBlink = true;
+		else if (D.upsideDown) Osd = TEXT("UPSIDE DOWN");
+		else if (!D.armed)
+		{
+			switch (D.armBlock)
+			{
+			case fpv::ArmBlock::Throttle: Osd = TEXT("THROTTLE"), bBlink = true; break;
+			case fpv::ArmBlock::Switch: Osd = TEXT("ARM SWITCH"), bBlink = true; break;
+			case fpv::ArmBlock::Battery: Osd = TEXT("BATTERY DEAD"); break;
+			default: Osd = TEXT("DISARMED"); break;
+			}
+		}
+		else if (!B.dead && Warning == fpv::BatteryWarning::Critical) Osd = TEXT("LAND NOW"), bBlink = true;
+		else if (!B.dead && Warning == fpv::BatteryWarning::Low) Osd = TEXT("LOW BATTERY"), bBlink = true;
+		if (!Osd.IsEmpty() && (!bBlink || bBlinkOn)) Text(Osd, W / 2, H * 0.62f, 34, White, 0.5f);
 	}
 
-	// battery warning, blinking
-	if (!B.dead && Warning != fpv::BatteryWarning::Ok && bBlinkOn)
-		Text(Warning == fpv::BatteryWarning::Critical ? TEXT("LAND NOW") : TEXT("LOW BATTERY"), W / 2, H * 0.70f, 34, Warning == fpv::BatteryWarning::Critical ? Bad : Warn, 0.5f);
+	// ---- the game's own hints, outside the goggles' picture
+	const bool bPad = Pawn->GetInput().IsGamepad();
+	TArray<FFpvKeyHint> Hint;
+	if (D.crashed || D.upsideDown || (!D.armed && D.armBlock == fpv::ArmBlock::Battery))
+	{
+		Hint.Add({ bPad ? TEXT("B") : TEXT("R"), TEXT("Continue from here") });
+		Hint.Add({ bPad ? TEXT("Hold B") : TEXT("Shift + R"), TEXT("Back to the start") });
+	}
+	else if (!D.armed && D.armBlock == fpv::ArmBlock::Throttle)
+		Hint.Add({ bPad ? TEXT("Left stick") : TEXT("S"), TEXT("Throttle down to arm") });
+	else if (!D.armed && D.armBlock == fpv::ArmBlock::Switch)
+		Hint.Add({ bPad ? TEXT("A") : TEXT("Enter"), TEXT("Disarm, then arm again") });
+	else if (!D.armed)
+		Hint.Add({ bPad ? TEXT("A") : TEXT("Enter"), TEXT("Arm") });
+	if (Hint.Num() > 0) HintRow(Hint, W / 2, H - 120 * Px, 20);
 
 	if (Pawn->IsHelpVisible()) DrawHelp(*Pawn);
+	else if (Now < ControlsReminder)
+	{
+		const TArray<FFpvKeyHint> Reminder = { { TEXT("H"), TEXT("Controls") } };
+		HintRow(Reminder, W - 40 * Px - HintRowWidth(Reminder, 18) / 2, H - 64 * Px, 18);
+	}
 }
 
 void AFpvHud::DrawCentre(const AFpvDronePawn& Pawn)
@@ -239,32 +302,54 @@ void AFpvHud::DrawCentre(const AFpvDronePawn& Pawn)
 
 void AFpvHud::DrawHelp(const AFpvDronePawn& Pawn)
 {
-	struct FHelpLine
-	{
-		const TCHAR* Text;
-		bool bHeading;
-	};
-	static const FHelpLine Lines[] = {
-		{ TEXT("Keyboard"), true },
-		{ TEXT("W / S      throttle up / down"), false },
-		{ TEXT("A / D      yaw"), false },
-		{ TEXT("arrows     pitch and roll"), false },
-		{ TEXT("Enter      arm / disarm"), false },
-		{ TEXT("R continue from crash \u00B7 Shift+R start"), false },
-		{ TEXT("M Acro/Angle \u00B7 C camera \u00B7 H hide help"), false },
-		{ TEXT("Xbox / PlayStation"), true },
-		{ TEXT("A arm      B continue (hold: start)"), false },
-		{ TEXT("X mode     Y camera"), false },
-	};
-	const float Size = 17;
-	const float LineH = Size * 1.45f * Px;
-	const float BoxW = 44 * Size * 0.6f * Px + 24 * Px;
-	const float BoxH = (int32(UE_ARRAY_COUNT(Lines)) + 1) * LineH + 16 * Px;
-	const float X = Canvas->ClipX - BoxW - 16 * Px;
-	const float Y = 22 * Px + 150 * Px;
-	DrawRect(FLinearColor(0.03f, 0.04f, 0.06f, 0.6f), X, Y, BoxW, BoxH);
+	// a centred card: keyboard on the left, controller on the right
+	const float W = Canvas->ClipX;
+	const float H = Canvas->ClipY;
+	const float CardW = 1000 * Px;
+	const float CardH = 590 * Px;
+	const float X = (W - CardW) / 2;
+	const float Y = (H - CardH) / 2;
+	DrawRect(FLinearColor(0, 0, 0, 0.35f), 0, 0, W, H);
+	Frame(X, Y, CardW, CardH, Panel, PanelLine);
+	DrawRect(Accent, X, Y, CardW, 3 * Px);
+	DrawString(TEXT("CONTROLS"), X + 40 * Px, Y + 30 * Px, FontInfo(true, 30, true, false), White);
 	const bool bPad = Pawn.GetInput().IsGamepad();
-	Text(bPad ? TEXT("Flying with the controller") : TEXT("Flying with the keyboard"), X + 12 * Px, Y + 8 * Px, Size, bPad ? FLinearColor::FromSRGBColor(FColor(0x54, 0xe0, 0x8a)) : White, 0, false);
-	for (int32 i = 0; i < int32(UE_ARRAY_COUNT(Lines)); i++)
-		Text(Lines[i].Text, X + 12 * Px, Y + 8 * Px + (i + 1) * LineH, Size, Lines[i].bHeading ? Cyan : FLinearColor(0.9f, 0.92f, 0.95f), 0, false);
+	DrawString(bPad ? TEXT("Flying with the controller") : TEXT("Flying with the keyboard"), X + CardW - 40 * Px, Y + 40 * Px, FontInfo(true, 18, false, false), Muted, 1);
+
+	using FRow = FFpvKeyHint;
+	const TArray<FRow> Keys = {
+		{ TEXT("W / S"), TEXT("Throttle up / down") },
+		{ TEXT("A / D"), TEXT("Yaw left / right") },
+		{ TEXT("Arrows"), TEXT("Pitch and roll") },
+		{ TEXT("Enter"), TEXT("Arm / disarm") },
+		{ TEXT("R"), TEXT("Continue after a crash") },
+		{ TEXT("Shift + R"), TEXT("Back to the start") },
+		{ TEXT("M"), TEXT("Angle / Acro mode") },
+		{ TEXT("C"), TEXT("FPV / chase camera") },
+	};
+	const TArray<FRow> Pad = {
+		{ TEXT("Left stick"), TEXT("Throttle and yaw") },
+		{ TEXT("Right stick"), TEXT("Pitch and roll") },
+		{ TEXT("A"), TEXT("Arm / disarm") },
+		{ TEXT("B"), TEXT("Continue after a crash") },
+		{ TEXT("Hold B"), TEXT("Back to the start") },
+		{ TEXT("X"), TEXT("Angle / Acro mode") },
+		{ TEXT("Y"), TEXT("FPV / chase camera") },
+	};
+	auto Column = [&](const TCHAR* Title, const TArray<FRow>& Rows, float CX) {
+		DrawString(Title, CX, Y + 96 * Px, FontInfo(true, 16, true, false), Accent);
+		const FSlateFontInfo Label = FontInfo(true, 19, false, false);
+		for (int32 i = 0; i < Rows.Num(); i++)
+		{
+			const float RowY = Y + 132 * Px + i * 44 * Px;
+			KeyCap(Rows[i].Key, CX, RowY, 17);
+			DrawString(Rows[i].Label, CX + 160 * Px, RowY + 3 * Px, Label, FLinearColor(0.92f, 0.94f, 0.96f, 1));
+		}
+	};
+	Column(TEXT("KEYBOARD"), Keys, X + 40 * Px);
+	Column(TEXT("CONTROLLER"), Pad, X + CardW / 2 + 20 * Px);
+	DrawRect(PanelLine, X + CardW / 2, Y + 96 * Px, Px, 380 * Px);
+	DrawRect(PanelLine, X + 40 * Px, Y + CardH - 72 * Px, CardW - 80 * Px, Px);
+	const TArray<FRow> Close = { { TEXT("H"), TEXT("Close") } };
+	HintRow(Close, X + CardW / 2, Y + CardH - 52 * Px, 16);
 }

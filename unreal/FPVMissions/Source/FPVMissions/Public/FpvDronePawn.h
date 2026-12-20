@@ -50,11 +50,18 @@ public:
 	UPROPERTY(EditAnywhere, Category = "FPV")
 	float HorizontalFov = 110.f;
 
+	/** Chase view: distance behind and height above the quad (cm), and field of view. */
+	UPROPERTY(EditAnywhere, Category = "FPV")
+	float ChaseDistance = 110.f;
+	UPROPERTY(EditAnywhere, Category = "FPV")
+	float ChaseHeight = 32.f;
+	UPROPERTY(EditAnywhere, Category = "FPV")
+	float ChaseFov = 80.f;
+
 protected:
 	virtual void BeginPlay() override;
 
 private:
-	void BuildBody();
 	void BuildTestCourse();
 	void Respawn();
 	void ContinueHere();
@@ -62,7 +69,7 @@ private:
 	void UpdateDemo(float Dt);
 	/** Compare the scene's contacts with the plain-box version of the course; logs the result. */
 	bool CheckSceneCollision();
-	UStaticMeshComponent* AddPart(UStaticMesh* Mesh, const FVector& LocCm, const FRotator& Rot, const FVector& SizeM, const FLinearColor& Colour);
+	void UpdateRotors(float Dt);
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<USceneComponent> Body;
@@ -70,10 +77,19 @@ private:
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UCameraComponent> Camera;
 
+	/** The frame, stack, camera, battery and motor stators: everything that does not spin. */
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UStaticMeshComponent> BodyMesh;
+
+	/** Motor bell, prop and nut, one per motor, turned by the motor's speed. */
 	UPROPERTY()
-	TArray<TObjectPtr<UStaticMeshComponent>> Parts;
-	/** Each part's colour (the constructor runs for every drone, so this is filled for each). */
-	TArray<FLinearColor> PartColours;
+	TArray<TObjectPtr<UStaticMeshComponent>> Rotors;
+
+	/** The blur disc shown over a prop spinning too fast to see. */
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Discs;
+
+	double RotorAngle[4] = { 0, 0, 0, 0 };
 
 	// the simulation (Config must outlive Drone: the drone keeps a reference to it)
 	fpv::FlightConfig Config;
@@ -90,8 +106,9 @@ private:
 	double SpawnYaw = 0;
 
 	bool bChase = false;
-	bool bShowHelp = true;
-	FVector ChasePos = FVector::ZeroVector;
+	bool bShowHelp = false;
+	/** The chase camera's heading, smoothed (flat, unit length). */
+	FVector ChaseFwd = FVector::ForwardVector;
 	bool bChaseReady = false;
 
 	// -FpvDemo: a scripted flight that saves screenshots and quits

@@ -4,13 +4,15 @@
     powershell -ExecutionPolicy Bypass -File unreal\fpv.ps1 build   # compile the editor target
     powershell -ExecutionPolicy Bypass -File unreal\fpv.ps1 test    # run the FPV.* automation tests, no window
     powershell -ExecutionPolicy Bypass -File unreal\fpv.ps1 shot    # start the game, save FpvShot.png under Saved\Screenshots, quit
-    powershell -ExecutionPolicy Bypass -File unreal\fpv.ps1 demo    # fly the scripted test flight, save FpvShot_fpv.png and FpvShot_chase.png, quit
+    powershell -ExecutionPolicy Bypass -File unreal\fpv.ps1 demo    # fly the scripted test flight, save FpvShot_*.png (controls, ground, fpv, chase, crash), quit
+    powershell -ExecutionPolicy Bypass -File unreal\fpv.ps1 art     # build the art in Blender (unreal\art) and import it under Content\Art
     powershell -ExecutionPolicy Bypass -File unreal\fpv.ps1 core    # build and run the plain C++ core tests (CMake + Visual Studio)
     powershell -ExecutionPolicy Bypass -File unreal\fpv.ps1 editor  # open the project in the Unreal editor
 
-  Finds Unreal 5.9 through the Epic launcher's registry entry.
+  Finds Unreal 5.9 through the Epic launcher's registry entry, and Blender (art) on the PATH
+  or where its installer puts it.
 #>
-param([Parameter(Mandatory = $true)][ValidateSet('build', 'test', 'shot', 'demo', 'core', 'editor')][string]$Action)
+param([Parameter(Mandatory = $true)][ValidateSet('build', 'test', 'shot', 'demo', 'art', 'core', 'editor')][string]$Action)
 
 $ErrorActionPreference = 'Stop'
 $project = Join-Path $PSScriptRoot 'FPVMissions\FPVMissions.uproject'
@@ -48,6 +50,25 @@ switch ($Action) {
     if ($found) { $found | ForEach-Object { "Saved $($_.FullName)" } } else { throw 'No screenshot was saved' }
     $log = Join-Path $PSScriptRoot 'FPVMissions\Saved\Logs\FPVMissions.log'
     if (Test-Path $log) { Select-String -Path $log -Pattern 'LogFpv' | ForEach-Object { $_.Line } }
+  }
+  'art' {
+    # generated, not hand-made: Blender scripts build the models, Unreal's importer brings them in.
+    # Both write warnings to stderr, which Windows PowerShell would otherwise stop on: go by exit codes
+    $ErrorActionPreference = 'Continue'
+    $blender = (Get-Command blender -ErrorAction SilentlyContinue).Source
+    if (-not $blender) {
+      $blender = Get-ChildItem "$env:ProgramFiles\Blender Foundation" -Recurse -Filter blender.exe -ErrorAction SilentlyContinue |
+        Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+    }
+    if (-not $blender) { throw 'Blender not found: winget install BlenderFoundation.Blender' }
+    $out = Join-Path $PSScriptRoot 'FPVMissions\Saved\Art'
+    New-Item -ItemType Directory -Force $out | Out-Null
+    & $blender -b --factory-startup -P (Join-Path $PSScriptRoot 'art\drone\build_drone.py') -- $out
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    $env:FPV_ART_DIR = $out
+    & $editorCmd $project -run=pythonscript "-script=$(Join-Path $PSScriptRoot 'art\import_art.py')" -unattended -nosplash -nullrhi -stdout
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    if (-not (Test-Path (Join-Path $PSScriptRoot 'FPVMissions\Content\Art\Drone\Body\SM_DroneBody.uasset'))) { throw 'The import made no drone body' }
   }
   'core' {
     $src = Join-Path $PSScriptRoot 'core-tests'

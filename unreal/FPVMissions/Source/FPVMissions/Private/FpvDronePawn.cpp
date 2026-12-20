@@ -10,17 +10,35 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
-#include "UObject/ConstructorHelpers.h"
 #include "UnrealClient.h"
+#if WITH_EDITOR
+#include "StaticMeshCompiler.h"
+#endif
 #include "FPVMissions.h"
 #include "FpvUnits.h"
 
 namespace
 {
-const FLinearColor Carbon = FLinearColor::FromSRGBColor(FColor(0x1b, 0x1e, 0x23));
-const FLinearColor MotorGrey = FLinearColor::FromSRGBColor(FColor(0x8a, 0x8f, 0x98));
-const FLinearColor Accent = FLinearColor::FromSRGBColor(FColor(0xff, 0x9e, 0x2c));
-const FLinearColor PropTint = FLinearColor::FromSRGBColor(FColor(0xff, 0xc8, 0x8a));
+// The quad's model (unreal/art/drone/build_drone.py, imported by `fpv.ps1 art`), in Unreal body axes, cm.
+// Motors in the flight core's order: front-right, rear-right, rear-left, front-left.
+const FVector RotorPos[4] = { { 8, 8, -1.3 }, { -8, 8, -1.3 }, { -8, -8, -1.3 }, { 8, -8, -1.3 } };
+/** Clockwise seen from above (positive Unreal yaw). Matches the yaw torque signs in the flight core. */
+const bool RotorClockwise[4] = { true, false, true, false };
+/** Front of the camera lens. */
+const FVector LensPos(6.1, 0, 0.7);
+/** Rotor speed at full throttle, revolutions per second (about 33,000 rpm). */
+constexpr double MaxRevs = 550;
+/** Above this a prop reads as a blur, not as blades. */
+constexpr double BlurRevs = 8;
+
+/** Run from the editor (also -game), meshes build in the background: their collision is only right once they are done. */
+void FinishMeshes(TArray<UStaticMesh*> Meshes)
+{
+#if WITH_EDITOR
+	Meshes.RemoveAll([](const UStaticMesh* M) { return M == nullptr; });
+	if (Meshes.Num() > 0) FStaticMeshCompilingManager::Get().FinishCompilation(Meshes);
+#endif
+}
 
 /** A solid box of the test course, in the course's own frame (metres, forward is -z). */
 struct FCourseBox
@@ -76,42 +94,22 @@ AFpvDronePawn::AFpvDronePawn()
 	Camera->PostProcessSettings.bOverride_MotionBlurAmount = true;
 	Camera->PostProcessSettings.MotionBlurAmount = 0.f;
 
-	BuildBody();
-}
-
-UStaticMeshComponent* AFpvDronePawn::AddPart(UStaticMesh* Mesh, const FVector& LocCm, const FRotator& Rot, const FVector& SizeM, const FLinearColor& Colour)
-{
-	const FName Name(*FString::Printf(TEXT("Part%d"), Parts.Num()));
-	UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
-	Part->SetupAttachment(Body);
-	Part->SetStaticMesh(Mesh);
-	Part->SetRelativeLocation(LocCm);
-	Part->SetRelativeRotation(Rot);
-	// the basic shapes are 1 m across, so the scale is the size in metres
-	Part->SetRelativeScale3D(SizeM);
-	Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Part->SetGenerateOverlapEvents(false);
-	Part->SetCastShadow(true);
-	Parts.Add(Part);
-	PartColours.Add(Colour);
-	return Part;
-}
-
-void AFpvDronePawn::BuildBody()
-{
-	// the web game's low-poly 5-inch quad (src/render/droneMesh.ts), in Unreal's body axes (X forward, Y right, Z up)
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	if (!Cube.Succeeded() || !Cylinder.Succeeded()) return;
-	AddPart(Cube.Object, FVector(0, 0, 2), FRotator::ZeroRotator, FVector(0.13, 0.06, 0.035), Carbon); // body
-	AddPart(Cube.Object, FVector(7, 0, 3), FRotator::ZeroRotator, FVector(0.02, 0.025, 0.025), Accent); // camera
-	AddPart(Cube.Object, FVector::ZeroVector, FRotator(0, 45, 0), FVector(0.23, 0.016, 0.006), Carbon); // arms
-	AddPart(Cube.Object, FVector::ZeroVector, FRotator(0, -45, 0), FVector(0.23, 0.016, 0.006), Carbon);
-	const FVector2D Motors[4] = { { 8, 8 }, { -8, 8 }, { -8, -8 }, { 8, -8 } }; // front-right, rear-right, rear-left, front-left
-	for (const FVector2D& M : Motors)
+	BodyMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BodyMesh"));
+	BodyMesh->SetupAttachment(Body);
+	BodyMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	for (int32 i = 0; i < 4; i++)
 	{
-		AddPart(Cylinder.Object, FVector(M.X, M.Y, 1.2), FRotator::ZeroRotator, FVector(0.028, 0.028, 0.02), MotorGrey);
-		AddPart(Cylinder.Object, FVector(M.X, M.Y, 2.6), FRotator::ZeroRotator, FVector(0.126, 0.126, 0.003), PropTint);
+		UStaticMeshComponent* Rotor = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("Rotor%d"), i));
+		Rotor->SetupAttachment(Body);
+		Rotor->SetRelativeLocation(RotorPos[i]);
+		Rotor->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Rotors.Add(Rotor);
+		UStaticMeshComponent* Disc = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("PropDisc%d"), i));
+		Disc->SetupAttachment(Rotor);
+		Disc->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Disc->SetCastShadow(false);
+		Disc->SetVisibility(false);
+		Discs.Add(Disc);
 	}
 }
 
@@ -119,15 +117,19 @@ void AFpvDronePawn::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// colours: the engine's basic shape material, tinted per part
-	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
+	// the quad's model: generated art, so a fresh checkout may not have it yet
+	UStaticMesh* BodySM = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Drone/Body/SM_DroneBody.SM_DroneBody"));
+	UStaticMesh* RotorCW = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Drone/RotorCW/SM_RotorCW.SM_RotorCW"));
+	UStaticMesh* RotorCCW = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Drone/RotorCCW/SM_RotorCCW.SM_RotorCCW"));
+	UStaticMesh* DiscSM = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Art/Drone/PropDisc/SM_PropDisc.SM_PropDisc"));
+	if (!BodySM || !RotorCW || !RotorCCW || !DiscSM)
+		UE_LOG(LogFpv, Warning, TEXT("The drone's model is missing: run  unreal\\fpv.ps1 art  to build and import it"));
+	FinishMeshes({ BodySM, RotorCW, RotorCCW, DiscSM });
+	BodyMesh->SetStaticMesh(BodySM);
+	for (int32 i = 0; i < 4; i++)
 	{
-		for (int32 i = 0; i < Parts.Num() && i < PartColours.Num(); i++)
-		{
-			UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(Base, this);
-			Mat->SetVectorParameterValue(TEXT("Color"), PartColours[i]);
-			Parts[i]->SetMaterial(0, Mat);
-		}
+		Rotors[i]->SetStaticMesh(RotorClockwise[i] ? RotorCW : RotorCCW);
+		Discs[i]->SetStaticMesh(DiscSM);
 	}
 
 	// the simulation's origin: the start spot, dropped onto whatever floor the level has
@@ -157,6 +159,7 @@ void AFpvDronePawn::BuildTestCourse()
 {
 	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	FinishMeshes({ Cube });
 	std::vector<fpv::AABB> Boxes;
 	// the course is laid out ahead of the start spot, whichever way it faces
 	const fpv::Turn T = fpv::makeTurn(0, 0, SpawnYaw);
@@ -257,34 +260,54 @@ void AFpvDronePawn::Tick(float DeltaSeconds)
 	const FVector DrawPos = FpvUnits::Pos(P, Origin);
 	const FQuat DrawRot = FQuat::Slerp(FpvUnits::Rot(Drone->prevQ), FpvUnits::Rot(S.q), Alpha);
 	SetActorLocationAndRotation(DrawPos, DrawRot);
-	for (UStaticMeshComponent* Part : Parts) Part->SetVisibility(bChase);
+	UpdateRotors(Dt);
 	UpdateCamera(DrawPos, DrawRot, Dt);
+}
+
+void AFpvDronePawn::UpdateRotors(float Dt)
+{
+	// the FPV camera sits inside the quad: only the chase view shows it
+	BodyMesh->SetVisibility(bChase);
+	for (int32 i = 0; i < 4; i++)
+	{
+		const double Revs = Drone->state.motor[i] * MaxRevs;
+		const bool bBlur = Revs > BlurRevs;
+		// a spinning prop is drawn as a blur disc over blades turning at a readable speed
+		const double Step = FMath::Min(Revs * 360.0 * Dt, bBlur ? 41.0 : 360.0);
+		RotorAngle[i] = FMath::Fmod(RotorAngle[i] + (RotorClockwise[i] ? Step : -Step) + 360.0, 360.0);
+		Rotors[i]->SetRelativeRotation(FRotator(0, RotorAngle[i], 0));
+		Rotors[i]->SetVisibility(bChase);
+		Discs[i]->SetVisibility(bChase && bBlur);
+	}
 }
 
 void AFpvDronePawn::UpdateCamera(const FVector& DrawPos, const FQuat& DrawRot, float Dt)
 {
-	Camera->SetFieldOfView(HorizontalFov);
 	if (!bChase)
 	{
-		// bolted to the quad, tilted up; the lens sits a little in front of and above the centre
-		Camera->SetWorldLocationAndRotation(DrawPos + DrawRot.RotateVector(FVector(7, 0, 3)), DrawRot * FRotator(Uptilt, 0, 0).Quaternion());
+		// bolted to the quad at the lens, tilted up
+		Camera->SetFieldOfView(HorizontalFov);
+		Camera->SetWorldLocationAndRotation(DrawPos + DrawRot.RotateVector(LensPos), DrawRot * FRotator(Uptilt, 0, 0).Quaternion());
+		bChaseReady = false;
 		return;
 	}
-	// chase: behind the quad's heading (flattened), a bit above, smoothed
+	Camera->SetFieldOfView(ChaseFov);
+	// chase: a fixed distance behind the quad along its heading; only the heading is smoothed,
+	// so the quad stays the same size on screen however fast it flies
 	FVector Fwd = DrawRot.GetForwardVector();
 	Fwd.Z = 0;
-	if (Fwd.SizeSquared() < 0.01) Fwd = FVector::ForwardVector;
+	if (Fwd.SizeSquared() < 0.01) Fwd = bChaseReady ? ChaseFwd : FVector::ForwardVector;
 	Fwd.Normalize();
-	const FVector Target = DrawPos - Fwd * 320 + FVector(0, 0, 110);
 	if (!bChaseReady)
 	{
-		ChasePos = Target;
+		ChaseFwd = Fwd;
 		bChaseReady = true;
 	}
-	ChasePos = FMath::Lerp(ChasePos, Target, 1 - FMath::Exp(-Dt * 5));
-	ChasePos.Z = FMath::Max(ChasePos.Z, Origin.Z + 30);
-	const FVector Look = DrawPos + FVector(0, 0, 25) - ChasePos;
-	Camera->SetWorldLocationAndRotation(ChasePos, FRotationMatrix::MakeFromX(Look).ToQuat());
+	ChaseFwd = (ChaseFwd + (Fwd - ChaseFwd) * (1 - FMath::Exp(-Dt * 4))).GetSafeNormal2D(UE_SMALL_NUMBER, FVector::ForwardVector);
+	FVector Pos = DrawPos - ChaseFwd * ChaseDistance + FVector(0, 0, ChaseHeight);
+	Pos.Z = FMath::Max(Pos.Z, Origin.Z + 15);
+	const FVector Look = DrawPos + FVector(0, 0, 4) - Pos;
+	Camera->SetWorldLocationAndRotation(Pos, FRotationMatrix::MakeFromX(Look).ToQuat());
 }
 
 void AFpvDronePawn::UpdateDemo(float Dt)
@@ -303,14 +326,6 @@ void AFpvDronePawn::UpdateDemo(float Dt)
 		return;
 	}
 	DemoTime += Dt;
-	// arm, then a simple height hold at 1.8 m and a gentle push forward: through the gate 15 m ahead
-	FFpvSticks& S = Input.Script;
-	const fpv::QuadState& St = Drone->state;
-	S.bArm = DemoTime > 0.2f;
-	S.Sticks = fpv::Sticks{};
-	if (DemoTime > 0.4f) S.Sticks.throttle = FMath::Clamp(0.36 + 0.1 * (1.7 - St.p.y) - 0.08 * St.v.y, 0.15, 0.7);
-	if (DemoTime > 1.2f) S.Sticks.pitch = 0.4;
-
 	auto Shot = [this](const TCHAR* Name) {
 		const FString File = FPaths::ConvertRelativePathToFull(FPaths::ScreenShotDir() / Name);
 		FScreenshotRequest::RequestScreenshot(File, true, false);
@@ -318,22 +333,44 @@ void AFpvDronePawn::UpdateDemo(float Dt)
 		UE_LOG(LogFpv, Display, TEXT("Screenshot %s: height %.2f m, %.1f m ahead, speed %.1f m/s, armed %d, crashed %d, %.2f V/cell, %d steps last frame"), Name, Now.p.y, -Now.p.z, fpv::lengthVec(Now.v), int32(Drone->armed), int32(Drone->crashed), Drone->battery.cellVoltage(), int32(Physics->lastSteps));
 		DemoShots++;
 	};
-	if (DemoShots == 0 && DemoTime > 4.0f) Shot(TEXT("FpvShot_fpv.png"));
-	if (DemoShots == 1 && DemoTime > 4.2f) bChase = true;
-	if (DemoShots == 1 && DemoTime > 5.4f) Shot(TEXT("FpvShot_chase.png"));
+
+	// first, on the ground: the controls card, then the quad from behind
+	FFpvSticks& S = Input.Script;
+	S.bArm = false;
+	S.Sticks = fpv::Sticks{};
+	if (DemoTime < 1.6f)
+	{
+		bChase = true;
+		bShowHelp = DemoTime < 0.6f;
+		if (DemoShots == 0 && DemoTime > 0.4f) Shot(TEXT("FpvShot_controls.png"));
+		if (DemoShots == 1 && DemoTime > 1.2f) Shot(TEXT("FpvShot_ground.png"));
+		return;
+	}
+	if (DemoShots == 2) bChase = false, DemoShots++;
+
+	// then arm, a simple height hold at 1.8 m and a gentle push forward: through the gate 15 m ahead
+	const float T = DemoTime - 1.6f;
+	const fpv::QuadState& St = Drone->state;
+	S.bArm = T > 0.2f;
+	if (T > 0.4f) S.Sticks.throttle = FMath::Clamp(0.36 + 0.1 * (1.7 - St.p.y) - 0.08 * St.v.y, 0.15, 0.7);
+	if (T > 1.2f) S.Sticks.pitch = 0.4;
+
+	if (DemoShots == 3 && T > 4.0f) Shot(TEXT("FpvShot_fpv.png"));
+	if (DemoShots == 4 && T > 4.2f) bChase = true;
+	if (DemoShots == 4 && T > 5.4f) Shot(TEXT("FpvShot_chase.png"));
 	// then on into the first pillar: a crash against the level's collision
 	if (Drone->crashed && CrashTime < 0)
 	{
-		CrashTime = DemoTime;
-		UE_LOG(LogFpv, Display, TEXT("Crashed at %.2f s, %.1f m ahead, %.2f m right"), DemoTime, -St.p.z, St.p.x);
+		CrashTime = T;
+		UE_LOG(LogFpv, Display, TEXT("Crashed at %.2f s, %.1f m ahead, %.2f m right"), T, -St.p.z, St.p.x);
 	}
-	if (DemoShots == 2 && CrashTime >= 0 && DemoTime > CrashTime + 0.8f) Shot(TEXT("FpvShot_crash.png"));
-	if (DemoShots == 2 && CrashTime < 0 && DemoTime > 10.0f)
+	if (DemoShots == 5 && CrashTime >= 0 && T > CrashTime + 0.8f) Shot(TEXT("FpvShot_crash.png"));
+	if (DemoShots == 5 && CrashTime < 0 && T > 10.0f)
 	{
 		UE_LOG(LogFpv, Warning, TEXT("Demo: no crash by 10 s"));
 		DemoShots++;
 	}
-	if (DemoShots == 3 && DemoTime > FMath::Max(CrashTime, 0.f) + 1.5f)
+	if (DemoShots == 6 && T > FMath::Max(CrashTime, 0.f) + 1.5f)
 	{
 		DemoShots++;
 		UE_LOG(LogFpv, Display, TEXT("Scene collision: %lld overlap queries in the flight"), Scene->Queries);

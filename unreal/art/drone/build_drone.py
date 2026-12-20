@@ -129,7 +129,8 @@ def disc_texture(n=512, rgb=(0.05, 0.55, 0.95)):
 
 def material(name, color, metallic=0.0, roughness=0.5, alpha=1.0, coat=0.0, base_tex=None, normal_tex=None, alpha_tex=False):
     m = bpy.data.materials.new(name)
-    m.use_nodes = True
+    if bpy.app.version < (5, 0, 0):
+        m.use_nodes = True  # always on from Blender 5
     nt = m.node_tree
     p = nt.nodes["Principled BSDF"]
     p.inputs["Base Color"].default_value = (*color, 1)
@@ -631,7 +632,8 @@ if PREVIEW:
     cw.hide_render = ccw.hide_render = True
     world = bpy.data.worlds.new("Sky")
     scene.world = world
-    world.use_nodes = True
+    if bpy.app.version < (5, 0, 0):
+        world.use_nodes = True
     sky = world.node_tree.nodes.new("ShaderNodeTexSky")
     sky.sun_elevation = math.radians(35)
     sky.sun_rotation = math.radians(140)
