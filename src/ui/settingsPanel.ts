@@ -8,10 +8,11 @@ type Field =
 
 const FIELDS: { title: string; fields: Field[] }[] = [
   {
-    title: 'Gate race',
+    title: 'Missions',
     fields: [
       { key: 'raceLine', label: 'Line to the next gate', kind: 'toggle' },
       { key: 'raceGhost', label: 'Best-lap ghost', kind: 'toggle' },
+      { key: 'sound', label: 'Sounds', kind: 'toggle' },
     ],
   },
   {
@@ -62,12 +63,13 @@ const FIELDS: { title: string; fields: Field[] }[] = [
   },
 ];
 
-/** What the settings panel needs to start and leave gate races. */
-export interface RaceMenu {
-  tracks: readonly { id: string; name: string }[];
-  /** e.g. "Best lap 31.25 · race 1:40.12", or "" before the first race. */
+/** What the settings panel needs to start and leave missions (gate races, balloon hunts). */
+export interface MissionMenu {
+  /** Each mission, under its group's heading ("Gate race", "Balloon hunt"). */
+  missions: readonly { id: string; name: string; group: string }[];
+  /** e.g. "Best lap 31.25 · race 1:40.12", or "" before the first go. */
   best(id: string): string;
-  /** The track being raced, or null in free flight. */
+  /** The mission being flown, or null in free flight. */
   current(): string | null;
   start(id: string): void;
   leave(): void;
@@ -85,7 +87,7 @@ export class SettingsPanel {
   readonly rates: RatesEditor;
   private readonly inputs = new Map<keyof Settings, HTMLInputElement | HTMLSelectElement>();
   private readonly raceBox = document.createElement('div');
-  private race: RaceMenu | null = null;
+  private race: MissionMenu | null = null;
 
   constructor(
     parent: HTMLElement,
@@ -127,7 +129,7 @@ export class SettingsPanel {
         fs.appendChild(row);
       }
       if (group.title === 'Phone and touch') fs.appendChild(this.phoneTip);
-      if (group.title === 'Gate race') fs.prepend(lg, this.raceBox);
+      if (group.title === 'Missions') fs.prepend(lg, this.raceBox);
       panel.appendChild(fs);
       if (group.title === 'Flying') panel.appendChild(this.rates.root);
     }
@@ -151,8 +153,8 @@ export class SettingsPanel {
     this.refresh();
   }
 
-  /** Show the tracks, best times and the start / leave buttons. */
-  setRaceMenu(menu: RaceMenu): void {
+  /** Show the missions, best times and the start / leave buttons. */
+  setMissionMenu(menu: MissionMenu): void {
     this.race = menu;
     this.refreshRace();
   }
@@ -163,7 +165,15 @@ export class SettingsPanel {
     box.replaceChildren();
     if (!menu) return;
     const current = menu.current();
-    for (const t of menu.tracks) {
+    let group = '';
+    for (const t of menu.missions) {
+      if (t.group !== group) {
+        group = t.group;
+        const h = document.createElement('div');
+        h.className = 'race-group';
+        h.textContent = group;
+        box.appendChild(h);
+      }
       const row = document.createElement('div');
       row.className = 'panel-row race-row';
       const text = document.createElement('span');
@@ -174,11 +184,11 @@ export class SettingsPanel {
         b.textContent = best;
         text.append(document.createElement('br'), b);
       }
-      const go = button(current === t.id ? 'Restart' : 'Race', () => {
+      const go = button(current === t.id ? 'Restart' : 'Start', () => {
         menu.start(t.id);
         this.close();
       });
-      go.dataset.track = t.id;
+      go.dataset.mission = t.id;
       row.append(text, go);
       box.appendChild(row);
     }
@@ -186,10 +196,10 @@ export class SettingsPanel {
       const row = document.createElement('div');
       row.className = 'panel-row';
       const note = document.createElement('span');
-      note.textContent = 'Racing now';
+      note.textContent = `Now: ${menu.missions.find((m) => m.id === current)?.name ?? ''}`;
       row.append(
         note,
-        button('Leave race (free flight)', () => {
+        button('Leave (free flight)', () => {
           menu.leave();
           this.close();
         }),
@@ -197,6 +207,7 @@ export class SettingsPanel {
       box.appendChild(row);
     }
   }
+
 
   get isOpen(): boolean {
     return !this.root.hidden;

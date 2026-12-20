@@ -76,3 +76,32 @@ export function formatDelta(d: number): string {
   const c = Math.round(d * 100); // in hundredths, so a tiny loss never shows as -0.00
   return `${c >= 0 ? '+' : '-'}${(Math.abs(c) / 100).toFixed(2)}`;
 }
+
+/** The best balloon hunt per level: most popped, then the time (Easy) or the time left (Hard). */
+export interface HuntRecord {
+  popped: number;
+  time: number;
+}
+
+const HUNT_KEY = 'fpvmissions.hunt.v1.';
+
+export function loadHuntRecord(level: string, s: Store | null = store()): HuntRecord | null {
+  try {
+    const raw = s?.getItem(HUNT_KEY + level);
+    if (!raw) return null;
+    const r = JSON.parse(raw) as Partial<HuntRecord>;
+    if (typeof r.popped !== 'number' || typeof r.time !== 'number' || !Number.isFinite(r.time) || r.popped < 0) return null;
+    return { popped: Math.floor(r.popped), time: r.time };
+  } catch {
+    return null;
+  }
+}
+
+export function saveHuntRecord(level: string, r: HuntRecord, s: Store | null = store()): boolean {
+  try {
+    s?.setItem(HUNT_KEY + level, JSON.stringify(r));
+    return !!s;
+  } catch {
+    return false;
+  }
+}

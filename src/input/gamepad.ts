@@ -1,4 +1,4 @@
-import { type RadioProfile, armValue, loadProfiles, mapRadio } from './radioProfile';
+import { type RadioProfile, armValue, loadProfiles, mapRadio, spareSwitchFlipped } from './radioProfile';
 import { BTN, mapPadSticks, readPadSticks } from './standardMap';
 import { HOLD_FOR_START, type InputAction, type StickInput } from './types';
 
@@ -46,6 +46,7 @@ export class GamepadInput {
 
   private profiles: Record<string, RadioProfile> = loadProfiles();
   private prevButtons: boolean[] = [];
+  private prevAxes: number[] = [];
   private prevRadio = { throttle: 0, roll: 0, pitch: 0, yaw: 0, arm: false };
   private stickArmTime = 0;
   /** How long B has been held, and whether the hold already went back to the start. */
@@ -110,6 +111,7 @@ export class GamepadInput {
     }
     if (edge(BTN.X)) this.actions.push('mode');
     if (edge(BTN.Y)) this.actions.push('camera');
+    if (edge(BTN.LB) || edge(BTN.RB)) this.actions.push('hint');
     if (edge(BTN.MENU) || edge(BTN.VIEW)) this.actions.push('settings');
     this.prevButtons = pressed;
 
@@ -122,6 +124,10 @@ export class GamepadInput {
 
   private updateRadio(pad: RawPad, profile: RadioProfile, dt: number): StickInput {
     const s = mapRadio(pad.axes, profile, this.sticks);
+    // a spare switch flipped: the balloon hunt's hint
+    if (this.prevAxes.length && spareSwitchFlipped(this.prevAxes, pad.axes, this.prevButtons, pad.buttons, profile)) this.actions.push('hint');
+    this.prevAxes = pad.axes.slice();
+    this.prevButtons = pad.buttons.slice();
     const sw = armValue(pad.axes, pad.buttons, profile.arm);
     if (sw !== null) {
       s.arm = sw;

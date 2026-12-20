@@ -1,13 +1,12 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BANNER_DROP, type Gate, GATE_CLOTH, GATE_PAINT, WOOD } from '../game/track';
+import { DottedLine, followLine } from './dottedLine';
 
 /** The next gate glows this colour (red-orange once it has been missed); the one after, white. */
 const NEXT = 0xffd23a;
 const MISSED = 0xff5a2a;
 const AFTER = 0xffffff;
-/** The dotted line to the next gate. */
-const LINE = { colour: 0xffd23a, spacing: 1.2, max: 140, from: 2.2, reach: 160, drop: 0.6, rise: 6 };
 
 type V = { x: number; y: number; z: number };
 
@@ -23,12 +22,9 @@ export class RaceView {
   private readonly next: THREE.Mesh;
   private readonly after: THREE.Mesh;
   private readonly nextMat: THREE.MeshBasicNodeMaterial;
-  private readonly dots: THREE.InstancedMesh;
+  /** The dotted line to the next gate. */
+  readonly line = new DottedLine();
   readonly ghost: THREE.Group;
-  private readonly m = new THREE.Matrix4();
-  private readonly q = new THREE.Quaternion();
-  private readonly s = new THREE.Vector3();
-  private readonly v = new THREE.Vector3();
   private time = 0;
 
   constructor(
@@ -60,13 +56,7 @@ export class RaceView {
     this.next.frustumCulled = this.after.frustumCulled = false;
     this.group.add(this.next, this.after);
 
-    // the dotted line: small glowing balls, sized so they look the same size near and far
-    const dotMat = new THREE.MeshBasicNodeMaterial({ color: LINE.colour, transparent: true, opacity: 0.85, depthWrite: false });
-    dotMat.toneMapped = false;
-    this.dots = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), dotMat, LINE.max);
-    this.dots.count = 0;
-    this.dots.frustumCulled = false;
-    this.group.add(this.dots);
+    this.group.add(this.line.mesh);
 
     this.ghost = ghostMesh();
     this.ghost.visible = false;
@@ -95,44 +85,11 @@ export class RaceView {
    * `path` is the leg into the next gate, from the gate before.
    */
   setLine(p: V | null, gate: Gate | null, path: V[], camera: THREE.Vector3): void {
-    if (!p || !gate) {
-      this.dots.count = 0;
-      return;
-    }
-    const pts = linePoints(p, gate, path);
-    // seen from the quad, a line that starts at the quad is end-on: one dot
-    // behind the crosshair. So it runs a little below the flying line, like a
-    // runway's centre line, and rises into the middle of the gate at the end.
-    let total = 0;
-    for (let i = 0; i + 1 < pts.length; i++) total += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y, pts[i + 1].z - pts[i].z);
-    let n = 0;
-    let done = 0;
-    let carry = LINE.from;
-    for (let i = 0; i + 1 < pts.length && n < LINE.max; i++) {
-      const a = pts[i];
-      const b = pts[i + 1];
-      const len = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
-      let d = carry;
-      for (; d < len && n < LINE.max; d += LINE.spacing) {
-        const t = d / len;
-        const left = total - done - d;
-        const drop = LINE.drop * Math.min(1, left / LINE.rise);
-        this.v.set(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t - drop, a.z + (b.z - a.z) * t);
-        const dist = this.v.distanceTo(camera);
-        if (dist > LINE.reach) break;
-        const r = 0.05 + dist * 0.0065;
-        this.m.compose(this.v, this.q, this.s.set(r, r, r));
-        this.dots.setMatrixAt(n++, this.m);
-      }
-      carry = d - len;
-      done += len;
-    }
-    this.dots.count = n;
-    this.dots.instanceMatrix.needsUpdate = true;
+    this.line.set(p && gate ? linePoints(p, gate, path) : null, camera);
   }
 
   setLineVisible(visible: boolean): void {
-    this.dots.visible = visible;
+    this.line.mesh.visible = visible;
   }
 
   /** Put the ghost at a pose (null hides it). */
@@ -175,42 +132,7 @@ export function linePoints(p: V, gate: Gate, path: V[]): V[] {
     const out = along > 0.5 ? [{ x: ox, y: oy, z: oz }] : [];
     return [p, ...out, front(3), centre];
   }
-  const line = [...path, centre];
-  // the nearest point on the line
-  let best = Infinity;
-  let bi = 0;
-  let bt = 0;
-  for (let i = 0; i + 1 < line.length; i++) {
-    const a = line[i];
-    const b = line[i + 1];
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const dz = b.z - a.z;
-    const l2 = dx * dx + dy * dy + dz * dz || 1;
-    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy + (p.z - a.z) * dz) / l2));
-    const d = Math.hypot(a.x + dx * t - p.x, a.y + dy * t - p.y, a.z + dz * t - p.z);
-    if (d < best) {
-      best = d;
-      bi = i;
-      bt = t;
-    }
-  }
-  // join it a few metres ahead of there
-  let ahead = Math.min(6, 2 + best * 0.5);
-  let i = bi;
-  let t = bt;
-  for (; i + 1 < line.length; i++, t = 0) {
-    const a = line[i];
-    const b = line[i + 1];
-    const len = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
-    const left = len * (1 - t);
-    if (left >= ahead) {
-      const tt = t + ahead / len;
-      return [p, { x: a.x + (b.x - a.x) * tt, y: a.y + (b.y - a.y) * tt, z: a.z + (b.z - a.z) * tt }, ...line.slice(i + 1)];
-    }
-    ahead -= left;
-  }
-  return [p, centre];
+  return followLine(p, [...path, centre]);
 }
 
 // ------------------------------------------------------------------ geometry

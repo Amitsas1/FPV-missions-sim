@@ -16,4 +16,5 @@ export interface StickInput extends Sticks {
 /** Seconds to hold the gamepad's B (or the touch RESET button) to go back to the start. */
 export const HOLD_FOR_START = 0.8;
 
-export type InputAction = 'continue' | 'reset' | 'mode' | 'camera' | 'help' | 'settings';
+/** 'hint': in a balloon hunt, show the way to the nearest balloon (costs time). */
+export type InputAction = 'continue' | 'reset' | 'mode' | 'camera' | 'help' | 'settings' | 'hint';

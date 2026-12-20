@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS, defaultSettings, sanitize, type Settings } from '../c
 import { BTN, deadband, mapPadSticks, readPadSticks } from './standardMap';
 import { GamepadInput } from './gamepad';
 import { KeyboardInput } from './keyboard';
+import { type RadioProfile, spareSwitchFlipped } from './radioProfile';
 import { HOLD_FOR_START, type StickInput } from './types';
 
 const sticks = (): StickInput => ({ throttle: 0, roll: 0, pitch: 0, yaw: 0, arm: false });
@@ -127,5 +128,50 @@ describe('continue or start again after a crash', () => {
     const old = { ...DEFAULT_SETTINGS } as Partial<Settings>;
     delete old.crashes;
     expect(sanitize(old as Settings).crashes).toBe('normal');
+  });
+});
+
+describe('the balloon hunt hint', () => {
+  it('keyboard: G asks for a hint', () => {
+    const handlers: Record<string, (e: unknown) => void> = {};
+    const target = { addEventListener: (type: string, fn: (e: unknown) => void) => (handlers[type] = fn) };
+    const kb = new KeyboardInput(target as unknown as Window);
+    handlers.keydown({ code: 'KeyG', shiftKey: false, repeat: false, target: null, preventDefault: () => {} });
+    expect(kb.takeActions()).toEqual(['hint']);
+  });
+
+  it('gamepad: LB or RB asks for a hint', () => {
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false }));
+    const pad = { id: 'Xbox Wireless Controller', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons };
+    const nav = navigator as Navigator & { getGamepads?: () => unknown[] };
+    const had = Object.getOwnPropertyDescriptor(nav, 'getGamepads');
+    Object.defineProperty(nav, 'getGamepads', { value: () => [pad], configurable: true });
+    try {
+      const g = new GamepadInput();
+      g.update(1 / 60);
+      buttons[BTN.LB].pressed = true;
+      g.update(1 / 60);
+      g.update(1 / 60);
+      buttons[BTN.LB].pressed = false;
+      buttons[BTN.RB].pressed = true;
+      g.update(1 / 60);
+      expect(g.takeActions()).toEqual(['hint', 'hint']);
+    } finally {
+      if (had) Object.defineProperty(nav, 'getGamepads', had);
+      else delete (nav as { getGamepads?: unknown }).getGamepads;
+    }
+  });
+
+  it('radio: flipping a spare switch asks for a hint; sticks, the arm switch and a slow knob do not', () => {
+    const cal = (axis: number) => ({ axis, min: -1, center: 0, max: 1, invert: false });
+    const p: RadioProfile = { padId: 'r', throttle: cal(0), roll: cal(1), pitch: cal(2), yaw: cal(3), arm: { kind: 'axis', index: 4, threshold: 0, onAbove: true }, created: 0 };
+    const base = [0, 0, 0, 0, -1, -1, 0];
+    const flip = (i: number, v: number): number[] => base.map((x, k) => (k === i ? v : x));
+    expect(spareSwitchFlipped(base, flip(5, 1), [], [], p)).toBe(true); // switch on channel 6
+    expect(spareSwitchFlipped(base, flip(4, 1), [], [], p)).toBe(false); // the arm switch
+    expect(spareSwitchFlipped(base, flip(0, 1), [], [], p)).toBe(false); // full throttle
+    expect(spareSwitchFlipped(base, flip(6, 0.1), [], [], p)).toBe(false); // a knob turned a bit
+    expect(spareSwitchFlipped(base, base, [false], [true], p)).toBe(true); // a button
+    expect(spareSwitchFlipped(base, base, [true], [true], p)).toBe(false); // held, not pressed again
   });
 });

@@ -110,3 +110,28 @@ export function deleteProfile(padId: string): void {
     // ignore
   }
 }
+
+/**
+ * Was a spare switch flipped since the last reading? Any channel that isn't
+ * a stick or the arm switch jumping by at least half its range (a knob turned
+ * slowly doesn't count), or any button but the arm button pressed.
+ */
+export function spareSwitchFlipped(
+  prevAxes: readonly number[],
+  axes: readonly number[],
+  prevButtons: readonly boolean[],
+  buttons: readonly boolean[],
+  p: RadioProfile,
+): boolean {
+  const used = new Set([p.throttle.axis, p.roll.axis, p.pitch.axis, p.yaw.axis]);
+  if (p.arm?.kind === 'axis') used.add(p.arm.index);
+  for (let i = 0; i < axes.length; i++) {
+    if (used.has(i) || typeof prevAxes[i] !== 'number') continue;
+    if (Math.abs(axes[i] - prevAxes[i]) >= 0.9) return true;
+  }
+  for (let i = 0; i < buttons.length; i++) {
+    if (p.arm?.kind === 'button' && p.arm.index === i) continue;
+    if (buttons[i] === true && prevButtons[i] !== true) return true;
+  }
+  return false;
+}
