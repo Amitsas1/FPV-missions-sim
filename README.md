@@ -8,7 +8,7 @@ Status: early prototype, built step by step. See the build order in the project 
 ## The village and its land
 
 A Lebanese mountain village on a spring afternoon, laid out like a real one: about 320 houses clustered
-round a church square on a long green hillside, strung along winding roads and lanes, each turned at its
+round a main square on a long green hillside, strung along winding roads and lanes, each turned at its
 own angle and standing at its own height on the slope, with stone retaining walls where the ground steps.
 Further out the houses thin to a few scattered over the farm terraces (flat steps held up by dry-stone
 walls). Behind, to the north, a big snowy mountain range about 5 km away fades into blue haze. The land
@@ -38,7 +38,7 @@ never).
 
 You start on the south side of the square, facing north. Around you:
 
-- **The church square** (44 × 44 m) with a fountain, the **church** on the north side, two **arcades**
+- **The main square** (44 × 44 m) with a fountain, the **assembly hall** on the north side, two **arcades**
   to fly under on the west side, and the **bell tower** in the north-east corner: go in at the bottom
   door, zig-zag up the shaft through the holes in two wooden landings, past the bell, and out through the
   belfry.
@@ -46,7 +46,7 @@ You start on the south side of the square, facing north. Around you:
   road runs east and zig-zags up towards the mountain; the Old lane winds south down the terraces; the
   Valley road heads west and down the valley. **Lanes** branch off them through the village, between
   houses at different levels.
-- **Buildings you can fly into:** the church, the café on the square, the Market shop, the Main road
+- **Buildings you can fly into:** the assembly hall, the café on the square, the Market shop, the Main road
   shop, the Lane house and the Village house. Each has a door at the front and back and windows on every
   floor, each with a frame round it; the windows are open holes you can fly through. Inside are
   real-size rooms like the old Lebanese houses: painted walls (pale blue, cream, green, ochre or rose),
@@ -54,9 +54,10 @@ You start on the south side of the square, facing north. Around you:
   arch (1.4 m wide, 2.6 m high) between the front and back room. Stairs with a gap beside them lead to the
   next floor. The furniture is real 3D models (sofas, armchairs, rugs, kitchen tables and chairs, beds,
   café tables with plastic chairs, shop shelves, crates, plants); everything you see is solid. Upstairs,
-  fly out through a balcony door. The church has pews, a red carpet up the aisle, two rows of columns to
-  slalom, chandeliers and an altar at the back; its round-topped windows are coloured glass (solid), and
-  its doors are arched.
+  fly out through a balcony door. The assembly hall is one tall open room: carpets laid across the
+  floor from wall to wall, plants in the corners and chandeliers overhead, with nothing standing on the
+  floor between the doors; its round-topped windows are coloured glass (solid), and its doors are arched.
+  On its roof are a plain dome and, on a front corner, a tall slender spire with a gallery (about 28 m to the tip).
 - **The parking garage** on the Main road at the east edge of the village, its entrance on the road:
   three open decks on a grid of columns, parked cars, and a ramp up to each level. Climb all the ramps
   and fly off the open roof.
@@ -78,7 +79,7 @@ You start on the south side of the square, facing north. Around you:
   north half of the square.
 
 **The look.** Photo textures (free CC0 ones from ambientCG, see `public/textures/CREDITS.md`) on every
-surface: plaster and sandstone on the houses, stone on the church and tower, clay roof tiles, cobbles on the square and
+surface: plaster and sandstone on the houses, stone on the assembly hall and tower, clay roof tiles, cobbles on the square and
 streets, asphalt on the Main road, concrete in the garage and patterned tiles on the floors inside. Each house keeps its
 own plaster colour. The sun casts shadows around you, under a blue sky with a few clouds, and the sky
 itself lights everything (bluer from above, brighter towards the sun; car paint reflects it). Rooms are darker
@@ -159,9 +160,9 @@ Esc → **Missions** → **Gate race** → pick a track and press **Start**. Thr
 
 | Track | Gates | Where |
 | --- | --- | --- |
-| Easy · Square and roofs | 9 | big gates round the church square and over the roofs |
+| Easy · Square and roofs | 9 | big gates round the main square and over the roofs |
 | Medium · Streets and traffic | 22 | down the streets, under the wires, past the moving cars |
-| Hard · Through the buildings | 25 | small gates through the café, the church, the parking garage and up the bell tower |
+| Hard · Through the buildings | 25 | small gates through the café, the assembly hall, the parking garage and up the bell tower |
 
 - The quad waits at the start. **Arm** to start the 3-2-1 countdown; the clock starts at GO.
 - The next gate glows yellow (the one after it faintly white). A **dotted yellow line** runs from the
@@ -188,7 +189,7 @@ Ten balloons are hidden round the village, a different ten every time (from 35 p
 | | Easy | Hard |
 | --- | --- | --- |
 | Balloons | big (about 1 m) | small (about half that) |
-| Where | all outdoors: streets, roofs, under arches, high over the lanes | some inside the café, garage, bell tower and church |
+| Where | all outdoors: streets, roofs, under arches, high over the lanes | some inside the café, garage, bell tower and assembly hall |
 | Wind | they only bob | the outdoor ones drift on their strings |
 | Help | a marker with the distance over every balloon on screen, and an arrow to the nearest when none is | nothing, unless you take a hint |
 | Clock | counts up until all 10 are popped | 4 minutes; the score is how many you popped, then the time left |
@@ -209,13 +210,13 @@ The places are in `public/missions/balloons.json` (each with its height; those i
 - `src/game/drone.ts` — one drone: flight model + arming + crashes (player and, later, bots).
 - `src/world/terrain.ts` — the land as a height function (hillside, terraces, the mountain, the village
   shelf and the roads carved in), and the drone's sphere against its 1 m triangles. `src/world/noise.ts`:
-  the noise it is made from. `src/world/town/roads.ts`: the roads, the lanes and the church square.
+  the noise it is made from. `src/world/town/roads.ts`: the roads, the lanes and the main square.
 - `src/world/` — collision boxes (which can be turned to any angle) and the soft places: trees' leaves,
   wires and washing (`Foliage`). `src/world/town/`: `layout.ts` (the
   village as data: where every building stands, its angle, height and level plot), `place.ts` (turning
   and raising a building onto its plot),
   `buildingGen.ts` (buildings → walls with door and window holes, floors, roofs), `houses.ts` (the
-  village houses' styles: walls, windows, hip roofs, balconies, the roof clutter, the church dome),
+  village houses' styles: walls, windows, hip roofs, balconies, the roof clutter, the assembly hall's dome and spire),
   `trees.ts` (where the trees grow, their trunks and canopies), `clutter.ts` (where the parked cars,
   power poles and wires, bins, junk, rubble, café terrace, benches, market stalls and string lights
   go), `cars.ts` and `moped.ts` (the cars and mopeds, built in code), `traffic.ts` (the traffic's loop,
@@ -223,7 +224,7 @@ The places are in `public/missions/balloons.json` (each with its height; those i
   landed quad; the cars are moving solid boxes in the collision world),
   `interiors.ts` (rooms, arches, stairs, painted ceilings, rugs and where the furniture goes),
   `furniture.ts` (the furniture and outdoor prop models and their sizes), `arches.ts` (round-topped openings and the
-  church's coloured glass), `garage.ts` (the parking garage),
+  assembly hall's coloured glass), `garage.ts` (the parking garage),
   `frame.ts` (a building's own front/back coordinates), `built.ts` (boxes, walls and ramps),
   `meshData.ts` (walls, ramps and flat shapes → triangles with texture coordinates), `townScene.ts`
   (draws it all as one mesh, one draw call per surface, plus a plain mesh for the small details, and the

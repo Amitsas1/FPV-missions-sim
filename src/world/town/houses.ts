@@ -644,10 +644,10 @@ function railing(out: Built, face: Face, s0: number, s1: number, y: number, dept
 }
 
 /**
- * The church's dome: an eight-sided drum on the roof with a dome on top and
- * a small cross. Drawn as rings of flat faces, solid as a stack of boxes.
+ * The assembly hall's dome: a twelve-sided drum on the roof with a plain dome
+ * on top. Drawn as rings of flat faces, solid as a stack of boxes.
  */
-export function churchDome(out: Built, cx: number, cz: number, y: number, r: number, colour: number, roof: number): void {
+export function hallDome(out: Built, cx: number, cz: number, y: number, r: number, colour: number, roof: number): void {
   const sides = 12;
   const ring = (rad: number, h: number): number[][] =>
     Array.from({ length: sides }, (_, i) => {
@@ -681,8 +681,65 @@ export function churchDome(out: Built, cx: number, cz: number, y: number, r: num
     const y1 = y + drum + r * 0.85 * Math.sin((Math.PI / 2) * ((k + 1) / steps));
     out.parts.push({ b: box(cx - rr, y0, cz - rr, cx + rr, y1, cz + rr), colour, solid: true, drawn: false });
   }
-  // the cross on top
-  const top = y + drum + r * 0.85;
-  addBox(out, box(cx - 0.06, top, cz - 0.06, cx + 0.06, top + 1.6, cz + 0.06), HOUSE_COLOURS.iron);
-  addBox(out, box(cx - 0.45, top + 1.0, cz - 0.06, cx + 0.45, top + 1.12, cz + 0.06), HOUSE_COLOURS.iron);
+}
+
+/** The assembly hall's spire: how far it rises above the roof, and its shape (radius, height above the roof) going up. */
+export const HALL_SPIRE = {
+  height: 17.4,
+  /** Half the width of the square base it stands on, and the base's height. */
+  base: { half: 1.3, h: 1.2 },
+  /** The outline, turned round the middle: shaft, flaring gallery, thinner shaft, pointed cap. */
+  profile: [
+    [1.05, 1.2],
+    [1.05, 8.6],
+    [1.7, 9.2],
+    [1.7, 10.0],
+    [0.8, 10.0],
+    [0.8, 14.2],
+    [1.0, 14.2],
+    [0.0001, 17.4],
+  ] as const,
+  /** Where the cap (in the dome's colour) starts in `profile`. */
+  capFrom: 5,
+};
+
+/**
+ * The assembly hall's spire: a tall slender round tower standing on a corner
+ * of the roof at (cx, cz), with a gallery two thirds of the way up and a
+ * plain pointed cap. Drawn as rings of flat faces, solid as a stack of boxes.
+ */
+export function hallSpire(out: Built, cx: number, cz: number, y: number, colour: number, cap: number): void {
+  const S = HALL_SPIRE;
+  addBox(out, box(cx - S.base.half, y, cz - S.base.half, cx + S.base.half, y + S.base.h, cz + S.base.half), colour);
+  const sides = 12;
+  const ring = (rad: number, h: number): number[][] =>
+    Array.from({ length: sides }, (_, i) => {
+      const a = (2 * Math.PI * i) / sides;
+      return [cx + rad * Math.cos(a), y + h, cz + rad * Math.sin(a)];
+    });
+  for (let k = 0; k + 1 < S.profile.length; k++) {
+    const [r0, h0] = S.profile[k];
+    const [r1, h1] = S.profile[k + 1];
+    const lo = ring(r0, h0);
+    const hi = ring(r1, h1);
+    // which way this band faces: straight out for a shaft, up or down for a ledge, between for a slope
+    const len = Math.hypot(h1 - h0, r0 - r1);
+    const out0 = (h1 - h0) / len;
+    const up = (r0 - r1) / len;
+    for (let i = 0; i < sides; i++) {
+      const j = (i + 1) % sides;
+      const a = (2 * Math.PI * (i + 0.5)) / sides;
+      addPoly(out, [lo[i], lo[j], hi[j], hi[i]], [out0 * Math.cos(a), up, out0 * Math.sin(a)], k >= S.capFrom ? cap : colour);
+    }
+  }
+  // solid: one box per band (the pointed cap as shrinking steps)
+  const solid = (rad: number, h0: number, h1: number): void => {
+    const rr = rad * 0.92;
+    out.parts.push({ b: box(cx - rr, y + h0, cz - rr, cx + rr, y + h1, cz + rr), colour, solid: true, drawn: false });
+  };
+  solid(1.05, 1.2, 8.6);
+  solid(1.7, 8.6, 10.0);
+  solid(0.8, 10.0, 14.2);
+  const steps = 4;
+  for (let k = 0; k < steps; k++) solid(1.0 * (1 - (k + 0.5) / steps), 14.2 + (3.2 * k) / steps, 14.2 + (3.2 * (k + 1)) / steps);
 }

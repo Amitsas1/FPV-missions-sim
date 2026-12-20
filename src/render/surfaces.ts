@@ -1,4 +1,4 @@
-import { BELL, CHURCH_DOME, FLOOR_TILES, FLOOR_TILES_UP, LANDING_WOOD, PAVING_COLOURS, SLAB_COLOUR, STONE } from '../world/town/buildingGen';
+import { BELL, HALL_DOME, FLOOR_TILES, FLOOR_TILES_UP, LANDING_WOOD, PAVING_COLOURS, SLAB_COLOUR, STONE } from '../world/town/buildingGen';
 import { HOUSE_COLOURS as H } from '../world/town/houses';
 import { GARAGE_COLOURS } from '../world/town/garage';
 import { CAR_PAINT, CAR_TRIM } from '../world/town/cars';
@@ -39,7 +39,7 @@ export const SURFACES: readonly Surface[] = [
   { name: 'sandstone', texture: 'sandstone', tile: [2.2, 2.2], roughness: 0.92 },
   // patterned cement floor tiles: a coloured texture (made by tools/make-tiles.py), 4 x 4 tiles of 20 cm
   { name: 'tiles', texture: 'tiles', tile: [0.8, 0.8], roughness: 0.55 },
-  // the church's coloured glass, glowing from inside (see TownLook)
+  // the assembly hall's coloured glass, glowing from inside (see TownLook)
   { name: 'glass', texture: null, tile: [1, 1], roughness: 0.3 },
   // cars' paint and windows: smooth, so they catch the sky
   { name: 'carpaint', texture: null, tile: [1, 1], roughness: 0.32 },
@@ -60,8 +60,8 @@ export const SURFACE_ENTRIES: [number, SurfaceName][] = [
   [SLAB_COLOUR, 'plaster'],
   ...INTERIOR_PAINTS.map((c) => [c, 'plaster'] as [number, SurfaceName]),
   [CEILING_PAINT.cornice, 'plaster'],
-  // stone: church, tower, columns, fountain, counters, the church floor
-  [SPECIAL_COLOURS.church, 'stone'],
+  // stone: assembly hall, tower, columns, fountain, counters, the assembly hall floor
+  [SPECIAL_COLOURS.hall, 'stone'],
   [SPECIAL_COLOURS.tower, 'stone'],
   [SPECIAL_COLOURS.fountain, 'stone'],
   [STONE, 'stone'],
@@ -85,17 +85,16 @@ export const SURFACE_ENTRIES: [number, SurfaceName][] = [
   // patterned tiles on the floors of houses, shops and the café
   [FLOOR_TILES, 'tiles'],
   [FLOOR_TILES_UP, 'tiles'],
-  // wood: furniture, pews and the tower landings
+  // wood: furniture and the tower landings
   [LANDING_WOOD, 'wood'],
   [C.wood, 'wood'],
   [C.darkWood, 'wood'],
-  [C.pew, 'wood'],
   [C.crate, 'wood'],
   // the old houses' sandstone blocks; dressed stone (corners, sills, arches) and bare concrete
   ...H.sandstone.map((c) => [c, 'sandstone'] as [number, SurfaceName]),
   [H.dressed, 'concrete'],
   [H.bare, 'concrete'],
-  [CHURCH_DOME, 'concrete'],
+  [HALL_DOME, 'concrete'],
   // doors and shutters
   ...H.door.map((c) => [c, 'wood'] as [number, SurfaceName]),
   ...H.shutter.map((c) => [c, 'wood'] as [number, SurfaceName]),
@@ -118,7 +117,7 @@ export const SURFACE_ENTRIES: [number, SurfaceName][] = [
   [C.bed, 'plain'],
   [C.red, 'plain'],
   [C.plant, 'plain'],
-  // painted ceiling lines and roses, rugs, the church's lead and outside of its glass
+  // painted ceiling lines and roses, rugs, the assembly hall's lead and outside of its glass
   [CEILING_PAINT.band, 'plain'],
   [CEILING_PAINT.line, 'plain'],
   [CEILING_PAINT.rose, 'plain'],

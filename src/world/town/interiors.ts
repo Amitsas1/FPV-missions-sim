@@ -23,7 +23,6 @@ export const INTERIOR_COLOURS = {
   metal: 0x9aa0a6,
   crate: 0xa88a5c,
   counter: 0xcdbfa6,
-  pew: 0x6b4e35,
   stone: 0xd6cbb6,
   bed: 0xd9d3c7,
   red: 0xa0473c,
@@ -84,7 +83,7 @@ const overlaps = (p: LRect, q: LRect, gap = 0): boolean =>
 export interface InteriorPlan {
   /** Doors' centre across the front (front and back door line up). */
   doorA: number;
-  /** Front face of the wall between front and back rooms (no wall in the church). */
+  /** Front face of the wall between front and back rooms (no wall in the assembly hall). */
   partitionB: number | null;
   wallT: number;
   floors: number;
@@ -94,7 +93,7 @@ export interface InteriorPlan {
 }
 
 export function planInterior(f: Frame, kind: InteriorKind, doorA: number, wallT: number, floors: number, floorHeight: number, paint = C.plaster): InteriorPlan {
-  const partitionB = kind === 'church' ? null : f.D - wallT - BACK_ROOM - PARTITION;
+  const partitionB = kind === 'hall' ? null : f.D - wallT - BACK_ROOM - PARTITION;
   return { doorA, partitionB, wallT, floors, floorHeight, paint };
 }
 
@@ -118,8 +117,8 @@ export function ceilingOver(p: InteriorPlan, floor: number): number {
 
 /** Rooms, stairs and furniture for one hollow building. */
 export function buildInterior(out: Built, f: Frame, kind: InteriorKind, p: InteriorPlan): void {
-  if (kind === 'church') {
-    church(out, f, p);
+  if (kind === 'hall') {
+    assemblyHall(out, f, p);
     return;
   }
   const t = p.wallT;
@@ -591,54 +590,40 @@ function rug(out: Built, f: Frame, r: LRect, floorY: number, border: number, fie
 }
 
 /**
- * The church: pews either side of the aisle, a red carpet up the aisle,
- * columns down both sides, the altar on a step at the back with plants
- * beside it, and chandeliers down the nave.
+ * The assembly hall: one tall open room with carpets laid across the stone
+ * floor from wall to wall, plants in the corners and chandeliers down the
+ * middle. Nothing stands on the floor between the doors.
  */
-function church(out: Built, f: Frame, p: InteriorPlan): void {
+function assemblyHall(out: Built, f: Frame, p: InteriorPlan): void {
   const t = p.wallT;
   const ceiling = p.floors * p.floorHeight - 0.3;
   const d = p.doorA;
   const room: LRect = { a0: t, a1: f.W - t, b0: t, b1: f.D - t };
-  const backB = f.D - t;
 
-  // altar step across the back, and the altar on it
-  const step: LRect = { a0: Math.max(room.a0, d - 4), a1: Math.min(room.a1, d + 4), b0: backB - 3.2, b1: backB };
-  addBox(out, f.box(step.a0, step.a1, step.b0, step.b1, 0, 0.4), C.stone);
-  addBox(out, f.box(d - 1.0, d + 1.0, backB - 2.4, backB - 1.6, 0.4, 1.4), C.white);
-  // plants either side of the altar, on the step
+  // carpets: rows across the hall, front to back, red and navy by turns
+  const edge = 0.9;
+  const gap = 0.25;
+  const rows = Math.max(1, Math.round((room.b1 - room.b0 - 2 * edge + gap) / (3.1 + gap)));
+  const depth = (room.b1 - room.b0 - 2 * edge - (rows - 1) * gap) / rows;
+  for (let i = 0; i < rows; i++) {
+    const b0 = room.b0 + edge + i * (depth + gap);
+    const r: LRect = { a0: room.a0 + edge, a1: room.a1 - edge, b0, b1: b0 + depth };
+    rug(out, f, r, 0, RUG_COLOURS.gold, i % 2 === 0 ? RUG_COLOURS.red : RUG_COLOURS.navy, RUG_COLOURS.cream);
+  }
+
+  // a plant in each corner, clear of the doors
   const [pw, , pd] = size('plant');
-  for (const a of [d - 3.0, d + 3.0]) {
-    const s: LRect = { a0: a - pw / 2, a1: a + pw / 2, b0: backB - 1.0 - pd, b1: backB - 1.0 };
-    if (s.a0 < step.a0 + 0.1 || s.a1 > step.a1 - 0.1) continue;
-    out.parts.push({ b: f.box(s.a0 + 0.12, s.a1 - 0.12, s.b0 + 0.12, s.b1 - 0.12, 0.4, 1.24), colour: C.plant, solid: true, drawn: true, furniture: true });
-    placeModel(out, f, model('plant', s, 0, [0, -1]), 0.4);
+  for (const a of [room.a0 + 0.25, room.a1 - 0.25 - pw]) {
+    for (const b of [room.b0 + 0.25, room.b1 - 0.25 - pd]) {
+      const s: LRect = { a0: a, a1: a + pw, b0: b, b1: b + pd };
+      if (Math.abs((s.a0 + s.a1) / 2 - d) < 2.5) continue;
+      out.parts.push({ b: f.box(s.a0 + 0.12, s.a1 - 0.12, s.b0 + 0.12, s.b1 - 0.12, 0, 0.84), colour: C.plant, solid: true, drawn: true, furniture: true });
+      placeModel(out, f, model('plant', s, 0, [0, b < f.D / 2 ? 1 : -1]), 0);
+    }
   }
 
-  // pews: a seat and a backrest, rows from near the door to the altar step
-  let lastPew = t + 3.0;
-  for (let b = t + 3.0; b + 0.5 <= backB - 4.5; b += 1.1) {
-    lastPew = b + 0.53;
-    for (const [a0, a1] of [
-      [Math.max(room.a0 + 1.0, d - 7.2), d - 1.2],
-      [d + 1.2, Math.min(room.a1 - 1.0, d + 7.2)],
-    ]) {
-      if (a1 - a0 < 1) continue;
-      addBox(out, f.box(a0, a1, b, b + 0.45, 0, 0.45), C.pew);
-      addBox(out, f.box(a0, a1, b + 0.45, b + 0.53, 0, 0.95), C.pew);
-    }
-  }
-  // the carpet up the aisle to the altar step
-  const carpet: LRect = { a0: d - 0.7, a1: d + 0.7, b0: t + 0.6, b1: step.b0 - 0.05 };
-  floorRect(out, f, carpet, 0.026, RUG_COLOURS.gold);
-  floorRect(out, f, shrink(carpet, 0.1), 0.028, RUG_COLOURS.red);
-  // columns down both sides of the pews, floor to ceiling: a slalom
-  for (const a of [d - 7.9, d + 7.9, d - 13.5, d + 13.5]) {
-    if (a - 0.35 < room.a0 + 0.5 || a + 0.35 > room.a1 - 0.5) continue;
-    for (let b = t + 2.2; b + 0.7 <= backB - 1.0; b += 3.4) {
-      addBox(out, f.box(a - 0.35, a + 0.35, b, b + 0.7, 0, ceiling), C.stone);
-    }
-  }
-  // big chandeliers down the nave, high over the aisle
-  for (const b of [t + 4.0, (t + 4.0 + lastPew) / 2, lastPew]) chandelier(out, f, d, b, ceiling, 1.8);
+  // big chandeliers down the middle of the hall, high over the way through
+  const first = t + 4.0;
+  const last = f.D - t - 4.0;
+  for (const b of [first, (first + last) / 2, last]) chandelier(out, f, d, b, ceiling, 1.8);
 }
