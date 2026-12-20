@@ -87,7 +87,8 @@ You start on the south side of the square, facing north. Around you:
   delivery drone is a wall that moves**: a hard hit crashes (its speed counts too: one flying into you at
   full speed is a crash on Normal), a light touch pushes you away, and they don't swerve. They give way to
   each other at crossings and queue behind each other, and their loops never meet head-on. In the
-  parcel game (below) you grab their parcels.
+  parcel game (below) you grab their parcels; in "Catch the delivery" they come in one by one and you
+  catch them before they deliver.
 
 **The look.** Photo textures (free CC0 ones from ambientCG, see `public/textures/CREDITS.md`) on every
 surface: plaster and sandstone on the houses, stone on the meeting hall and tower, clay roof tiles, cobbles on the square and
@@ -236,6 +237,29 @@ parcels and fly on.
 - **Crashing** doesn't stop the clock: continue as usual. Shift+R (hold B, hold RESET) starts a new round.
 - The best score per level is saved in the browser.
 
+## Catch the delivery
+
+Esc → **Missions** → **Catch the delivery** → **Easy** or **Hard** → **Start**. Arm to start the 3-2-1
+countdown. The streets are cleared of the usual delivery drones, then **5 delivery drones come in one at a
+time, 10 s apart** (the first at GO). Each one glides in from high over the edge of the village, drops into
+a street, and flies round looking for its delivery address, which you don't know. After a secret
+**20–40 s** of searching it lands at the next good spot (a doorstep, a yard or a flat roof) to deliver,
+and once delivered it is **gone**.
+
+- **Catch** one by touching it or its parcel before it lands: a point. Touching one that still has its
+  parcel never crashes you, it just bumps you off; a caught drone lands nearby and stays there.
+- The round ends when all 5 are caught or delivered. **Score:** how many you caught, then how soon you
+  caught the last one. The best per level is saved in the browser.
+- **Easy:** an orange marker with the distance over every drone still searching, and an arrow to the
+  nearest when none is on screen. **Hard:** no markers or arrows: find them yourself.
+- "NEXT DRONE IN …" counts down to the next one; "DELIVERED: ONE GOT AWAY" tells you when you missed one.
+- They fly at the **Delivery drones' top speed** setting (Settings → Missions), so faster is harder.
+- **Crashing** doesn't stop the clock: continue as usual. Shift+R (hold B, hold RESET) starts a new round.
+
+The ways in are in `src/world/town/deliveryEntries.json` (3 for each loop, made once by a generator and
+checked by the tests): from each one the drone glides down a straight, clear slope onto its loop, then
+follows the loop like the usual delivery drones, so it never flies into a wall or meets another head-on.
+
 ## Ring tag
 
 Esc → **Missions** → **Ring tag** → pick one of the two games → **Start**. Pick the bots first, a little
@@ -343,6 +367,9 @@ over the streets and roofs, every link between them checked clear of walls, leav
   and can be reached; used by the tests).
 - Grab the parcels: `src/game/parcels.ts` (the rounds, grabbing, the clock and scores), `src/parcelMode.ts`
   (a round in the village: touches, markers, results); the drones themselves are `src/world/town/deliveries.ts`.
+- Catch the delivery: `src/game/chase.ts` (the round: 5 drones 10 s apart, caught or delivered, scores),
+  `src/chaseMode.ts` (a round in the village: sending the drones in, catches, deliveries, markers, results);
+  the drones' ways in, searching and landing are in `src/world/town/deliveries.ts`.
 - Ring tag: `src/game/ringTag.ts` (the trailing ring, flying through one, scores, dark rings, the
   round), `src/tagMode.ts` (a game in the village), `src/render/tagView.ts` (the bots' quads and the
   rings). The bots, in `src/game/bots/`: `navGraph.ts` (the waypoint map: nearest waypoint, shortest
