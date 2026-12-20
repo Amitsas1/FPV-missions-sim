@@ -489,10 +489,9 @@ def build():
     base_z = layout["base_z"]
 
     # what the last run made and only the level uses: away first, so nothing still points at it
-    for path in (MAP, f"{ROOT}/Meshes", f"{ROOT}/LandscapeLayers"):
-        if path == MAP and lib.does_asset_exist(path):
-            lib.delete_asset(path)
-        elif path != MAP and lib.does_directory_exist(path):
+    # (the map itself is emptied below: a deleted map stays in the asset registry and blocks a new one there)
+    for path in (f"{ROOT}/Meshes", f"{ROOT}/LandscapeLayers"):
+        if lib.does_directory_exist(path):
             lib.delete_directory(path)
 
     # --- textures and materials
@@ -543,8 +542,14 @@ def build():
         log(f"model {key}: height {mesh_height(mesh) / 100:.2f} m")
     lib.save_directory(f"{ROOT}/PolyHaven", only_if_is_dirty=True, recursive=True)
 
-    # --- a new level
-    if not levels.new_level(MAP, False):
+    # --- the level: made, or emptied when it is there from an earlier run
+    if lib.does_asset_exist(MAP):
+        if not levels.load_level(MAP):
+            raise RuntimeError("could not open the level")
+        old = [a for a in actors.get_all_level_actors() if not isinstance(a, (unreal.WorldSettings, unreal.Brush))]
+        actors.destroy_actors(old)
+        log(f"level emptied: {len(old)} actors")
+    elif not levels.new_level(MAP, False):
         raise RuntimeError("could not make the level")
 
     # --- the landscape
