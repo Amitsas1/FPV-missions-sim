@@ -441,6 +441,11 @@ def landscape_material(textures, layers, far_colours, far_grid):
     link(acc["col"], "", col, "A")
     link(farc, "", col, "B")
     link(edge, "", col, "Alpha")
+    edge_debug = os.environ.get("FPV_EDGE_DEBUG", "")
+    if edge_debug == "1":
+        col = farc  # the far land's colours everywhere: shows where the picture is read
+    elif edge_debug == "2":
+        col = edge  # the blend weight: white where the far colours have taken over
     to(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     to(acc["nor"], "", unreal.MaterialProperty.MP_NORMAL)
     arm = acc["arm"]
