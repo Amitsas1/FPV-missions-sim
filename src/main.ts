@@ -12,11 +12,13 @@ import { CameraRig } from './render/cameraRig';
 import { DroneMesh } from './render/droneMesh';
 import { TownLook } from './render/townLook';
 import { createRenderer, isTouchDevice } from './render/renderer';
+import { HUNTS, HuntMode } from './huntMode';
 import { RaceMode, TRACKS } from './raceMode';
 import { CalibrationWizard } from './ui/calibrationWizard';
 import { Osd } from './ui/osd';
 import { PropView } from './ui/propView';
 import { SettingsPanel } from './ui/settingsPanel';
+import { Sounds } from './ui/sound';
 import { createTown } from './world/town/townScene';
 import { AutoExposure, isInside } from './world/zones';
 
@@ -56,6 +58,7 @@ async function start(): Promise<void> {
     physics.reset();
     exposure.snap(isInside(level.zones, drone.state.p));
     race.teleported(); // the race clock keeps running, but the jump doesn't fly through gates
+    hunt.teleported(); // nor pop balloons
   };
   respawn();
 
@@ -63,12 +66,15 @@ async function start(): Promise<void> {
   level.scene.add(mesh.group);
   // a shadow under the quad in chase view helps judge height (hidden in FPV view, so no shadow there)
   mesh.group.traverse((o) => (o.castShadow = true));
-  // gate races: picked in the settings panel
-  const race = new RaceMode(level.scene, level.world, drone, () => {
+  // missions (gate races, balloon hunts): picked in the settings panel
+  const placed = (): void => {
     input.resetSticks();
     physics.reset();
     exposure.snap(isInside(level.zones, drone.state.p));
-  });
+  };
+  const sounds = new Sounds();
+  const race = new RaceMode(level.scene, level.world, drone, placed);
+  const hunt = new HuntMode(level.scene, drone, sounds, level.spawn, placed);
   const rig = new CameraRig();
   const input = new InputManager(ui, () => void toggleFullscreen());
   const props = new PropView(ui); // under the OSD
@@ -97,6 +103,7 @@ async function start(): Promise<void> {
     rig.view = s.camera;
     rig.setAspect(window.innerWidth / window.innerHeight);
     osd.setHelpVisible(s.showHelp);
+    sounds.enabled = s.sound;
     saveSettings(s);
   };
   const wizard = new CalibrationWizard(
@@ -108,15 +115,29 @@ async function start(): Promise<void> {
     panel.close();
     wizard.open();
   });
-  panel.setRaceMenu({
-    tracks: TRACKS,
-    best: (id) => race.bestText(id),
-    current: () => race.trackId,
+  panel.setMissionMenu({
+    missions: [
+      ...TRACKS.map((t) => ({ id: `race:${t.id}`, name: t.name, group: 'Gate race' })),
+      ...HUNTS.map((h) => ({ id: `hunt:${h.id}`, name: h.name, group: 'Balloon hunt' })),
+    ],
+    best: (id) => {
+      const [kind, which] = id.split(':');
+      return kind === 'race' ? race.bestText(which) : hunt.bestText(which);
+    },
+    current: () => (race.trackId ? `race:${race.trackId}` : hunt.level ? `hunt:${hunt.level}` : null),
     start: (id) => {
-      race.start(id).catch((err: unknown) => console.error(err));
+      const [kind, which] = id.split(':');
+      if (kind === 'race') {
+        hunt.leave();
+        race.start(which).catch((err: unknown) => console.error(err));
+      } else {
+        race.leave();
+        hunt.start(which === 'hard' ? 'hard' : 'easy').catch((err: unknown) => console.error(err));
+      }
     },
     leave: () => {
       race.leave();
+      hunt.leave();
       input.resetSticks();
       respawn();
       physics.reset();
@@ -135,7 +156,7 @@ async function start(): Promise<void> {
 
   // The overlay is on by default while the project is young; ?debug=0 hides it.
   const overlay = params.get('debug') === '0' ? null : new DebugOverlay(ui, ctx.backend, ctx.renderer);
-  if (params.has('debug')) Object.assign(window, { fpv: { config, drone, rig, input, settings, look, renderer: ctx.renderer, level, race } });
+  if (params.has('debug')) Object.assign(window, { fpv: { config, drone, rig, input, settings, look, renderer: ctx.renderer, level, race, hunt } });
 
   const onResize = (): void => {
     ctx.resize();
@@ -167,9 +188,10 @@ async function start(): Promise<void> {
       if (action === 'continue') {
         continueHere();
       } else if (action === 'reset') {
-        // racing: back to the start line for a new race; otherwise back to the start
+        // on a mission: start it again; otherwise back to the start
         input.resetSticks();
         if (race.trackId) race.restart();
+        else if (hunt.level) hunt.restart();
         else respawn();
         physics.reset();
       } else if (action === 'mode') {
@@ -178,6 +200,8 @@ async function start(): Promise<void> {
       } else if (action === 'camera') {
         settings.camera = rig.view === 'fpv' ? 'chase' : 'fpv';
         applySettings(settings);
+      } else if (action === 'hint') {
+        hunt.askHint();
       } else if (action === 'help') {
         settings.showHelp = !settings.showHelp;
         applySettings(settings);
@@ -201,6 +225,7 @@ async function start(): Promise<void> {
         level.step?.(step);
         drone.step(step, sticks, sticks.arm, level.world);
         race.physicsStep(step);
+        hunt.physicsStep(step);
       });
       // disarming after a crash (radio switch, Enter, A, ARM) also continues from the crash spot
       if (drone.wantsContinue) {
@@ -232,13 +257,17 @@ async function start(): Promise<void> {
 
     level.update(rig.camera.position);
     rig.camera.updateMatrixWorld();
-    const hud = race.frame(panel.isOpen || wizard.isOpen ? 0 : dt, rig.camera, { line: settings.raceLine, ghost: settings.raceGhost, startHint: raceAgainHint(input) });
+    const missionDt = panel.isOpen || wizard.isOpen ? 0 : dt;
+    const hud =
+      race.frame(missionDt, rig.camera, { line: settings.raceLine, ghost: settings.raceGhost, startHint: againHint(input) }) ??
+      hunt.frame(missionDt, rig.camera, { againHint: againHint(input) });
     look.render(rig.camera);
     props.draw(rig.view === 'fpv', s.motor, drone.armed, rig.uptilt, rig.hFov, dt);
     osd.update(drone, sticks, rig.view, armHint(input), crashHint(input));
     osd.setRace(hud);
     // touch sticks step aside while a gamepad or radio is flying (buttons stay)
     input.touch.setSticksVisible(touchScreen && input.source !== 'gamepad' && input.source !== 'radio');
+    input.touch.setHintVisible(hunt.hunting);
     awake.set(drone.armed);
     if (!panel.isOpen && !wizard.isOpen) quality.frame(frameMs);
     const pad = controllerStatus(input);
@@ -279,12 +308,12 @@ function crashHint(input: InputManager): string {
   return 'R continue · Shift+R start';
 }
 
-/** How to start the race again with the device in use. */
-function raceAgainHint(input: InputManager): string {
-  if (input.source === 'gamepad') return 'HOLD B TO RACE AGAIN';
-  if (input.source === 'touch') return 'HOLD RESET TO RACE AGAIN';
-  if (input.source === 'radio') return 'ESC → RESTART TO RACE AGAIN';
-  return 'SHIFT+R TO RACE AGAIN';
+/** How to start a mission again with the device in use. */
+function againHint(input: InputManager): string {
+  if (input.source === 'gamepad') return 'HOLD B TO GO AGAIN';
+  if (input.source === 'touch') return 'HOLD RESET TO GO AGAIN';
+  if (input.source === 'radio') return 'ESC → RESTART TO GO AGAIN';
+  return 'SHIFT+R TO GO AGAIN';
 }
 
 function controllerStatus(input: InputManager): { text: string; ok: boolean } {

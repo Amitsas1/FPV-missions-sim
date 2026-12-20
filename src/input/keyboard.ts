@@ -40,6 +40,7 @@ export class KeyboardInput {
       if (k === 'KeyM') this.actions.push('mode');
       if (k === 'KeyC') this.actions.push('camera');
       if (k === 'KeyH') this.actions.push('help');
+      if (k === 'KeyG') this.actions.push('hint');
       if (k === 'Escape' || k === 'KeyP') this.actions.push('settings');
     } else {
       this.down.delete(k);

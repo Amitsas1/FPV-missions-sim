@@ -50,6 +50,7 @@ export class TouchInput {
   private readonly layer: HTMLDivElement;
   private readonly buttons: HTMLDivElement;
   private readonly armBtn: HTMLButtonElement;
+  private readonly hintBtn: HTMLButtonElement;
   private readonly left: Stick;
   private readonly right: Stick;
   private readonly actions: InputAction[] = [];
@@ -77,6 +78,9 @@ export class TouchInput {
     this.button('MODE', () => this.actions.push('mode'));
     this.button('CAM', () => this.actions.push('camera'));
     this.resetButton();
+    // only during a balloon hunt
+    this.hintBtn = this.button('HINT', () => this.actions.push('hint'));
+    this.hintBtn.hidden = true;
     this.button('⚙', () => this.actions.push('settings')).setAttribute('aria-label', 'Settings');
     const fs = this.button('⛶', () => this.onFullscreen());
     fs.setAttribute('aria-label', 'Fullscreen');
@@ -193,6 +197,11 @@ export class TouchInput {
     b.addEventListener('pointerup', release);
     b.addEventListener('pointercancel', release);
     b.addEventListener('pointerleave', release);
+  }
+
+  /** Show the HINT button (during a balloon hunt). */
+  setHintVisible(visible: boolean): void {
+    if (this.hintBtn.hidden === visible) this.hintBtn.hidden = !visible;
   }
 
   private button(text: string, onPress: () => void, takesControl = false): HTMLButtonElement {

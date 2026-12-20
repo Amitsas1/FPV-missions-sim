@@ -123,16 +123,19 @@ pack. In FPV view the two front props show at the edges of the picture, as a blu
 | M | switch Acro / Angle mode (starts in Angle) |
 | C | FPV / chase camera |
 | Esc or P | settings (pauses the game) |
+| G | hint (balloon hunt) |
 | H | hide the help |
 
 **Xbox / PlayStation controller** (Mode 2 by default): left stick throttle + yaw, right stick pitch + roll.
-A/✕ arm, B/○ continue from the crash (hold: back to the start), X/□ Acro/Angle, Y/△ camera, Menu/Options settings.
+A/✕ arm, B/○ continue from the crash (hold: back to the start), X/□ Acro/Angle, Y/△ camera, LB/RB hint (balloon hunt),
+Menu/Options settings.
 The browser only shows a controller after you move a stick or press a button.
 
 **RC radio (EdgeTX / OpenTX over USB):** set the radio to USB Joystick mode, plug it in, move a stick,
 then Esc → **Calibrate radio**. The wizard asks you to move each stick in turn and flip your arm switch
 (or skip it and arm with the sticks: throttle down + yaw right). The calibration is saved per radio.
 Radios use Betaflight's default rates; keyboard and gamepad use softer ones (both changeable in settings).
+In a balloon hunt, flip any spare switch (not a stick or the arm switch) for a hint.
 iPhone and iPad cannot use radios over USB.
 
 **Phone (landscape):** left thumb throttle + yaw (the throttle stays where you leave it), right thumb pitch + roll.
@@ -152,7 +155,7 @@ are saved in the browser.
 
 ## Gate race
 
-Esc → **Gate race** → pick a track and press **Race**. Three tracks, each 3 laps:
+Esc → **Missions** → **Gate race** → pick a track and press **Start**. Three tracks, each 3 laps:
 
 | Track | Gates | Where |
 | --- | --- | --- |
@@ -163,7 +166,7 @@ Esc → **Gate race** → pick a track and press **Race**. Three tracks, each 3 
 - The quad waits at the start. **Arm** to start the 3-2-1 countdown; the clock starts at GO.
 - The next gate glows yellow (the one after it faintly white). A **dotted yellow line** runs from the
   quad along the track to the next gate, and a yellow arrow at the screen's edge points to it when it is
-  off screen. Settings → Gate race → *Line to the next gate* turns the line off.
+  off screen. Settings → Missions → *Line to the next gate* turns the line off.
 - Gate 1 is the start and finish line. The top of the screen shows the lap, the next gate and the lap clock;
   at each gate you see how far ahead (green, minus) or behind (red, plus) your best lap you are.
 - **Missed a gate?** If you fly past one, it turns orange and says GO BACK: fly back and through it
@@ -171,11 +174,33 @@ Esc → **Gate race** → pick a track and press **Race**. Three tracks, each 3 
 - **Crashing** doesn't stop the race: continue (R / B / RESET / arm switch) and the clock keeps running.
   Shift+R (hold B, hold RESET) starts the race again.
 - **Best-lap ghost:** your best lap is replayed by a see-through quad, so you can race yourself
-  (Settings → Gate race → *Best-lap ghost* hides it).
-- Best lap, best race and the ghost are saved in the browser, per track. *Leave race* goes back to free flight.
+  (Settings → Missions → *Best-lap ghost* hides it).
+- Best lap, best race and the ghost are saved in the browser, per track. *Leave* goes back to free flight.
 
 The tracks are JSON files in `public/missions/` (one gate per line: position, the way it faces, width,
 height and style: frame, arch, hoop or banner).
+
+## Balloon hunt
+
+Esc → **Missions** → **Balloon hunt** → **Easy** or **Hard** → **Start**. Arm to start the 3-2-1 countdown.
+Ten balloons are hidden round the village, a different ten every time (from 35 places). Fly into one to pop it.
+
+| | Easy | Hard |
+| --- | --- | --- |
+| Balloons | big (about 1 m) | small (about half that) |
+| Where | all outdoors: streets, roofs, under arches, high over the lanes | some inside the café, garage, bell tower and church |
+| Wind | they only bob | the outdoor ones drift on their strings |
+| Help | a marker with the distance over every balloon on screen, and an arrow to the nearest when none is | nothing, unless you take a hint |
+| Clock | counts up until all 10 are popped | 4 minutes; the score is how many you popped, then the time left |
+
+- **Hint:** G (keyboard), LB/RB (controller), HINT (phone) or any spare switch (radio). A dotted yellow line
+  shows the way to the nearest balloon for 5 seconds (through walls, and in through the door for one inside),
+  and costs 10 seconds.
+- **Crashing** doesn't stop the clock: continue as usual. Shift+R (hold B, hold RESET) starts a new hunt.
+- The best score per level is saved in the browser. Pops make a sound (made in code;
+  Settings → Missions → *Sounds* turns it off).
+
+The places are in `public/missions/balloons.json` (each with its height; those inside also have the way in).
 
 ## Code map
 
@@ -219,6 +244,11 @@ height and style: frame, arch, hoop or banner).
   `raceRecords.ts` (best times saved in the browser). `src/raceMode.ts` puts a race in the village;
   `src/render/raceView.ts` draws the gates, the glow, the dotted line and the ghost;
   `src/world/town/trackCheck.ts` checks a track can be flown (used by the tests).
+- Balloon hunt: `src/game/balloons.ts` (picking the 10, how they bob and drift, popping, the clock, hints and
+  scores), `src/huntMode.ts` (a hunt in the village), `src/render/balloonView.ts` (the balloons, their
+  strings, the pop), `src/render/dottedLine.ts` (the dotted guide line, shared with the gate race),
+  `src/ui/sound.ts` (the pop sound), `src/world/town/spotCheck.ts` (checks every balloon place has room
+  and can be reached; used by the tests).
 - `src/render/`, `src/ui/`, `src/input/` — drawing, on-screen display, controls.
 
 ## Run it

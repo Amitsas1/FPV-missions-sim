@@ -6,7 +6,8 @@ import { Ghost, GhostRecorder, type Pose } from './game/ghost';
 import { emptyRecord, formatDelta, formatTime, loadRecord, saveRecord, type TrackRecord } from './game/raceRecords';
 import { dirYaw, type Gate, makeGates, parseTrack, type TrackDef } from './game/track';
 import { RaceView } from './render/raceView';
-import type { RaceHud } from './ui/osd';
+import { edgeArrow } from './render/screenPoint';
+import type { MissionHud } from './ui/osd';
 import type { CollisionWorld } from './world/collision';
 import { gateFloor, trackLegs } from './world/town/trackCheck';
 
@@ -41,7 +42,6 @@ export class RaceMode {
   private split: Flash = { text: '', cls: '', until: 0 };
   private results = '';
   private laps = 0;
-  private readonly v = new THREE.Vector3();
   private loading = 0;
 
   constructor(
@@ -163,7 +163,7 @@ export class RaceMode {
    * Every frame: the gates' highlight, the line to the next gate, the ghost,
    * and what the OSD shows (null in free flight).
    */
-  frame(dt: number, camera: THREE.PerspectiveCamera, opts: { line: boolean; ghost: boolean; startHint: string }): RaceHud | null {
+  frame(dt: number, camera: THREE.PerspectiveCamera, opts: { line: boolean; ghost: boolean; startHint: string }): MissionHud | null {
     const race = this.race;
     const view = this.view;
     if (!race || !view) return null;
@@ -191,13 +191,7 @@ export class RaceMode {
     }
 
     // an arrow at the edge of the view when the next gate is off the screen
-    let arrow: number | null = null;
-    if (racing) {
-      this.v.set(next.x, next.y, next.z).applyMatrix4(camera.matrixWorldInverse);
-      const behind = this.v.z > 0;
-      const ndc = this.v.clone().applyMatrix4(camera.projectionMatrix);
-      if (behind || Math.abs(ndc.x) > 0.85 || Math.abs(ndc.y) > 0.85) arrow = Math.atan2(this.v.x, behind && Math.abs(this.v.x) < 0.01 ? -1 : this.v.y);
-    }
+    const arrow = racing ? edgeArrow(next, camera) : null;
 
     let big = this.time < this.big.until ? this.big : null;
     if (race.phase === 'waiting') big = { text: 'ARM TO START', cls: '', until: 0 };
@@ -206,18 +200,16 @@ export class RaceMode {
     const split = this.time < this.split.until ? this.split : null;
     const clock = race.phase === 'waiting' || race.phase === 'countdown' ? 0 : race.phase === 'finished' ? race.total : race.clock;
     return {
-      lap: race.lap,
-      laps: race.laps,
-      gate: race.next + 1,
-      gates: this.gates.length,
+      line: `LAP ${Math.min(race.lap, race.laps) || 1}/${race.laps}  GATE ${race.next + 1}/${this.gates.length}`,
       clock: formatTime(clock),
-      best: race.bestLap !== null ? formatTime(race.bestLap) : '',
+      best: race.bestLap !== null ? `BEST LAP ${formatTime(race.bestLap)}` : '',
       big: big?.text ?? '',
       bigClass: big?.cls ?? '',
       split: split?.text ?? '',
       splitClass: split?.cls === 'good' || split?.cls === 'bad' ? split.cls : '',
       arrow,
       results: this.results ? `${this.results}\n${opts.startHint}` : '',
+      markers: [],
     };
   }
 

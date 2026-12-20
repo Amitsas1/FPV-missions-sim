@@ -33,6 +33,8 @@ export interface Settings {
   raceLine: boolean;
   /** Gate race: fly against a ghost of your best lap. */
   raceGhost: boolean;
+  /** Game sounds (balloon pops). */
+  sound: boolean;
   /** Touch sticks: radius, and distance from the side and bottom edges (CSS px). */
   stickSize: number;
   stickInsetX: number;
@@ -56,6 +58,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   quality: 'auto',
   raceLine: true,
   raceGhost: true,
+  sound: true,
   stickSize: 70,
   stickInsetX: 40,
   stickInsetY: 30,
@@ -149,6 +152,7 @@ export function sanitize(s: Settings): Settings {
     quality: s.quality === 'low' || s.quality === 'high' || s.quality === 'ultra' ? s.quality : 'auto',
     raceLine: s.raceLine !== false,
     raceGhost: s.raceGhost !== false,
+    sound: s.sound !== false,
     stickSize: num(s.stickSize, 45, 120, DEFAULT_SETTINGS.stickSize),
     stickInsetX: num(s.stickInsetX, 0, 250, DEFAULT_SETTINGS.stickInsetX),
     stickInsetY: num(s.stickInsetY, 0, 200, DEFAULT_SETTINGS.stickInsetY),

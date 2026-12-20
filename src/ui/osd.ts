@@ -1,14 +1,19 @@
 import type { Drone } from '../game/drone';
 import type { StickInput } from '../input/types';
 
-/** What the OSD shows during a gate race. */
-export interface RaceHud {
-  lap: number;
-  laps: number;
-  /** The gate to fly through next, counted from 1. */
-  gate: number;
-  gates: number;
-  /** Race time, and the best lap on this track (null: none yet). */
+/** A marker on the screen over something to find (a balloon): where (-1..1, like the camera's view), its colour and a label. */
+export interface HudMarker {
+  x: number;
+  y: number;
+  colour: string;
+  text: string;
+}
+
+/** What the OSD shows during a mission (gate race, balloon hunt). */
+export interface MissionHud {
+  /** Top line, e.g. "LAP 1/3  GATE 4/9" or "BALLOONS 3/10". */
+  line: string;
+  /** The clock, and the best so far ('' for none). */
   clock: string;
   best: string;
   /** Big text in the middle: countdown, GO, missed gate; '' for none. */
@@ -19,8 +24,10 @@ export interface RaceHud {
   splitClass: '' | 'good' | 'bad';
   /** Which way the next gate is when it is off the screen (radians, 0 = up, clockwise), or null. */
   arrow: number | null;
-  /** The results when the race is over ('' while racing). */
+  /** The results when it is over ('' until then). */
   results: string;
+  /** Markers over things to find (Easy balloon hunt); empty for none. */
+  markers: HudMarker[];
 }
 
 /** Shown top centre, like the craft name set in Betaflight. */
@@ -66,6 +73,7 @@ export class Osd {
   private readonly raceSplit: HTMLDivElement;
   private readonly raceBig: HTMLDivElement;
   private readonly raceResults: HTMLDivElement;
+  private readonly marks: HTMLDivElement;
   private readonly arrow: SVGGElement;
   private readonly last = new Map<Element, string>();
   private lastPad = '';
@@ -129,6 +137,7 @@ export class Osd {
     this.raceBig = el('div', 'osd-race-big', this.root);
     this.raceResults = el('div', 'osd-results', this.root);
     this.raceSplit.hidden = this.raceBig.hidden = this.raceResults.hidden = true;
+    this.marks = el('div', 'osd-marks', this.root);
 
     this.status = el('div', 'osd-status', this.root);
     this.warn = el('div', 'osd-warn', this.root);
@@ -144,15 +153,17 @@ export class Osd {
       'Enter      arm / disarm\n' +
       'R continue from crash · Shift+R start\n' +
       'M Acro/Angle · C camera\n' +
-      'Esc settings and gate races · H hide help\n' +
+      'G hint (balloon hunt)\n' +
+      'Esc settings and missions · H hide help\n' +
       '<b>Xbox / PlayStation</b>\n' +
       'A ✕ arm    B ○ continue (hold: start)\n' +
       'X □ mode   Y △ camera\n' +
+      'LB / RB    hint (balloon hunt)\n' +
       'Menu       settings';
   }
 
   /** The race display, or null to hide it (free flight). */
-  setRace(h: RaceHud | null): void {
+  setRace(h: MissionHud | null): void {
     this.race.hidden = h === null;
     this.root.classList.toggle('racing', h !== null);
     this.root.classList.toggle('race-done', h !== null && h.results !== '');
@@ -160,11 +171,13 @@ export class Osd {
       this.raceSplit.hidden = this.raceBig.hidden = this.raceResults.hidden = true;
       this.arrow.setAttribute('visibility', 'hidden');
       this.last.delete(this.arrow);
+      this.setMarkers([]);
       return;
     }
-    this.text(this.raceLine, `LAP ${Math.min(h.lap, h.laps) || 1}/${h.laps}  GATE ${h.gate}/${h.gates}`);
+    this.text(this.raceLine, h.line);
     this.text(this.raceClock, h.clock);
-    this.text(this.raceBest, h.best ? `BEST LAP ${h.best}` : '');
+    this.text(this.raceBest, h.best);
+    this.setMarkers(h.markers);
     this.show(this.raceSplit, h.split, `osd-split ${h.splitClass}`);
     this.show(this.raceBig, h.big, `osd-race-big ${h.bigClass}`);
     this.show(this.raceResults, h.results, 'osd-results');
@@ -172,6 +185,25 @@ export class Osd {
     if (this.set(this.arrow, arrow)) {
       this.arrow.setAttribute('visibility', h.arrow === null ? 'hidden' : 'visible');
       if (h.arrow !== null) this.arrow.setAttribute('transform', arrow);
+    }
+  }
+
+  /** Little diamonds with the distance over each thing to find, reusing the elements. */
+  private setMarkers(list: HudMarker[]): void {
+    const kids = this.marks.children;
+    while (kids.length < list.length) el('div', 'osd-mark', this.marks);
+    for (let i = 0; i < kids.length; i++) {
+      const e = kids[i] as HTMLDivElement;
+      const m = list[i];
+      if (!m) {
+        if (!e.hidden) e.hidden = true;
+        continue;
+      }
+      e.hidden = false;
+      e.style.left = `${((m.x + 1) * 50).toFixed(2)}%`;
+      e.style.top = `${((1 - m.y) * 50).toFixed(2)}%`;
+      e.style.color = m.colour;
+      if (e.textContent !== m.text) e.textContent = m.text;
     }
   }
 
