@@ -147,7 +147,7 @@ void AFpvDronePawn::BeginPlay()
 	// keyboard and gamepad fly on the soft rates (a radio gets Betaflight's, later)
 	Config.profile = fpv::softRates();
 	Drone = MakeUnique<fpv::Drone>(Config);
-	Drone->setMode(fpv::FlightMode::Angle);
+	Drone->setMode(fpv::FlightMode::Acro);  // acro with air mode, as real FPV pilots fly; M switches to Angle
 	Drone->toughness = fpv::Toughness::Normal;
 	Physics = MakeUnique<fpv::FixedStep>(Config.physicsHz);
 	BuildTestCourse();

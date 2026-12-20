@@ -27,7 +27,7 @@ enum class EFpvRadioStep : uint8
  * Every radio orders and scales its channels its own way, so the player calibrates it once in
  * the radio setup (K): the game watches each stick being moved and learns which channel it is,
  * which way it goes, and where its centre and ends are; then the arm switch. The result is
- * saved per radio (USB id) in the game's Game.ini on this PC, section [FpvRadioDI.VVVV.PPPP].
+ * saved per radio (USB id) on this PC in %LOCALAPPDATA%\FPVMissions\Radio.ini, section [FpvRadioDI.VVVV.PPPP].
  * Until then a radio flies on the usual EdgeTX order (AETR, arm on CH5).
  */
 class FFpvRadio

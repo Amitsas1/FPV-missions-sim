@@ -1,7 +1,11 @@
 #include "FpvRadio.h"
 
 #include "FPVMissions.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
@@ -251,6 +255,52 @@ FString FFpvRadio::SectionName() const
 	return FString::Printf(TEXT("FpvRadioDI.%04X.%04X"), Vendor, Product);
 }
 
+namespace
+{
+/** The calibrations, one section per radio, in a file of their own: Game.ini is shared with the editor,
+ *  which writes it back over on its way out and can drop what the game saved there. */
+FString CalibrationFile()
+{
+	return FPaths::Combine(FPlatformProcess::UserSettingsDir(), TEXT("FPVMissions"), TEXT("Radio.ini"));
+}
+
+/** The file as sections of key=value lines, in order. */
+using FRadioFile = TArray<TPair<FString, TArray<TPair<FString, FString>>>>;
+
+FRadioFile ReadRadioFile()
+{
+	FRadioFile Out;
+	TArray<FString> Lines;
+	FFileHelper::LoadFileToStringArray(Lines, *CalibrationFile());
+	for (FString Line : Lines)
+	{
+		Line.TrimStartAndEndInline();
+		if (Line.IsEmpty() || Line.StartsWith(TEXT(";"))) continue;
+		if (Line.StartsWith(TEXT("[")) && Line.EndsWith(TEXT("]")))
+		{
+			Out.Emplace(Line.Mid(1, Line.Len() - 2), TArray<TPair<FString, FString>>());
+			continue;
+		}
+		FString Key, Value;
+		if (!Out.IsEmpty() && Line.Split(TEXT("="), &Key, &Value)) Out.Last().Value.Emplace(Key.TrimEnd(), Value.TrimStart());
+	}
+	return Out;
+}
+
+bool WriteRadioFile(const FRadioFile& File)
+{
+	FString Text = TEXT("; FPV Missions: RC radio calibrations, one section per radio (USB vendor and product id)\r\n");
+	for (const auto& Section : File)
+	{
+		Text += FString::Printf(TEXT("\r\n[%s]\r\n"), *Section.Key);
+		for (const auto& KV : Section.Value) Text += FString::Printf(TEXT("%s=%s\r\n"), *KV.Key, *KV.Value);
+	}
+	const FString Path = CalibrationFile();
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
+	return FFileHelper::SaveStringToFile(Text, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+}
+}
+
 void FFpvRadio::Load()
 {
 	// until calibrated: the usual EdgeTX order, AETR, arm on CH5 high
@@ -264,49 +314,80 @@ void FFpvRadio::Load()
 	bCalibrated = false;
 
 	const FString S = SectionName();
+	TMap<FString, FString> Values;
+	for (const auto& Section : ReadRadioFile())
+	{
+		if (Section.Key == S) for (const auto& KV : Section.Value) Values.Add(KV.Key, KV.Value);
+	}
+	if (Values.IsEmpty())
+	{
+		// a calibration from before it had its own file, if Game.ini still has it
+		TArray<FString> Lines;
+		if (GConfig->GetSection(*S, Lines, GGameIni))
+		{
+			for (const FString& Line : Lines)
+			{
+				FString Key, Value;
+				if (Line.Split(TEXT("="), &Key, &Value)) Values.Add(Key, Value);
+			}
+		}
+	}
+	auto Get = [&Values](const FString& Key) -> const FString* { return Values.Find(Key); };
+	auto GetBool = [&Get](const FString& Key, bool& Out) { if (const FString* V = Get(Key)) Out = V->ToBool(); };
+	auto GetInt = [&Get](const FString& Key, int32& Out) { if (const FString* V = Get(Key)) Out = FCString::Atoi(**V); };
+	auto GetFloat = [&Get](const FString& Key, float& Out) { if (const FString* V = Get(Key)) Out = FCString::Atof(**V); };
 	bool bSaved = false;
-	if (!GConfig->GetBool(*S, TEXT("Calibrated"), bSaved, GGameIni) || !bSaved) return;
-	auto Axis = [&S](const TCHAR* Name, FAxis& A) {
+	GetBool(TEXT("Calibrated"), bSaved);
+	if (!bSaved) return;
+	auto Axis = [&](const TCHAR* Name, FAxis& A) {
 		int32 Ch = A.Ch + 1;
-		GConfig->GetInt(*S, *FString::Printf(TEXT("%sChannel"), Name), Ch, GGameIni);
+		GetInt(FString::Printf(TEXT("%sChannel"), Name), Ch);
 		A.Ch = (Ch >= 1 && Ch <= NumChannels) ? Ch - 1 : -1;
-		GConfig->GetBool(*S, *FString::Printf(TEXT("%sInvert"), Name), A.bInvert, GGameIni);
-		GConfig->GetFloat(*S, *FString::Printf(TEXT("%sMin"), Name), A.Min, GGameIni);
-		GConfig->GetFloat(*S, *FString::Printf(TEXT("%sCentre"), Name), A.Centre, GGameIni);
-		GConfig->GetFloat(*S, *FString::Printf(TEXT("%sMax"), Name), A.Max, GGameIni);
+		GetBool(FString::Printf(TEXT("%sInvert"), Name), A.bInvert);
+		GetFloat(FString::Printf(TEXT("%sMin"), Name), A.Min);
+		GetFloat(FString::Printf(TEXT("%sCentre"), Name), A.Centre);
+		GetFloat(FString::Printf(TEXT("%sMax"), Name), A.Max);
 	};
 	Axis(TEXT("Roll"), Roll_);
 	Axis(TEXT("Pitch"), Pitch_);
 	Axis(TEXT("Throttle"), Throttle_);
 	Axis(TEXT("Yaw"), Yaw_);
 	int32 Arm = 0;
-	GConfig->GetInt(*S, TEXT("ArmChannel"), Arm, GGameIni);
+	GetInt(TEXT("ArmChannel"), Arm);
 	ArmCh = (Arm >= 1 && Arm <= NumChannels) ? Arm - 1 : -1;
-	GConfig->GetFloat(*S, TEXT("ArmMid"), ArmMid, GGameIni);
-	GConfig->GetBool(*S, TEXT("ArmHigh"), bArmHigh, GGameIni);
+	GetFloat(TEXT("ArmMid"), ArmMid);
+	GetBool(TEXT("ArmHigh"), bArmHigh);
 	bCalibrated = true;
 }
 
 void FFpvRadio::Save()
 {
 	const FString S = SectionName();
-	auto Axis = [&S](const TCHAR* Name, const FAxis& A) {
-		GConfig->SetInt(*S, *FString::Printf(TEXT("%sChannel"), Name), A.Ch + 1, GGameIni);
-		GConfig->SetBool(*S, *FString::Printf(TEXT("%sInvert"), Name), A.bInvert, GGameIni);
-		GConfig->SetFloat(*S, *FString::Printf(TEXT("%sMin"), Name), A.Min, GGameIni);
-		GConfig->SetFloat(*S, *FString::Printf(TEXT("%sCentre"), Name), A.Centre, GGameIni);
-		GConfig->SetFloat(*S, *FString::Printf(TEXT("%sMax"), Name), A.Max, GGameIni);
+	TArray<TPair<FString, FString>> Values;
+	auto Put = [&Values](const FString& Key, const FString& Value) { Values.Emplace(Key, Value); };
+	auto Axis = [&Put](const TCHAR* Name, const FAxis& A) {
+		Put(FString::Printf(TEXT("%sChannel"), Name), FString::FromInt(A.Ch + 1));
+		Put(FString::Printf(TEXT("%sInvert"), Name), A.bInvert ? TEXT("True") : TEXT("False"));
+		Put(FString::Printf(TEXT("%sMin"), Name), FString::SanitizeFloat(A.Min));
+		Put(FString::Printf(TEXT("%sCentre"), Name), FString::SanitizeFloat(A.Centre));
+		Put(FString::Printf(TEXT("%sMax"), Name), FString::SanitizeFloat(A.Max));
 	};
-	GConfig->SetBool(*S, TEXT("Calibrated"), true, GGameIni);
+	Put(TEXT("Name"), DeviceName);
+	Put(TEXT("Calibrated"), TEXT("True"));
 	Axis(TEXT("Roll"), Roll_);
 	Axis(TEXT("Pitch"), Pitch_);
 	Axis(TEXT("Throttle"), Throttle_);
 	Axis(TEXT("Yaw"), Yaw_);
-	GConfig->SetInt(*S, TEXT("ArmChannel"), ArmCh + 1, GGameIni);
-	GConfig->SetFloat(*S, TEXT("ArmMid"), ArmMid, GGameIni);
-	GConfig->SetBool(*S, TEXT("ArmHigh"), bArmHigh, GGameIni);
-	GConfig->Flush(false, GGameIni);
-	UE_LOG(LogFpv, Display, TEXT("Radio calibrated and saved (%s): roll %s%s, pitch %s%s, throttle %s%s, yaw %s%s, arm %s"),
+	Put(TEXT("ArmChannel"), FString::FromInt(ArmCh + 1));
+	Put(TEXT("ArmMid"), FString::SanitizeFloat(ArmMid));
+	Put(TEXT("ArmHigh"), bArmHigh ? TEXT("True") : TEXT("False"));
+
+	FRadioFile File = ReadRadioFile();
+	File.RemoveAll([&S](const auto& Section) { return Section.Key == S; });
+	File.Emplace(S, MoveTemp(Values));
+	const bool bWritten = WriteRadioFile(File);
+	UE_LOG(LogFpv, Display, TEXT("Radio calibrated and %s %s (%s): roll %s%s, pitch %s%s, throttle %s%s, yaw %s%s, arm %s"),
+		bWritten ? TEXT("saved to") : TEXT("COULD NOT BE SAVED to"), *CalibrationFile(),
 		*S, *ChannelLabel(Roll_.Ch), Roll_.bInvert ? TEXT(" reversed") : TEXT(""), *ChannelLabel(Pitch_.Ch), Pitch_.bInvert ? TEXT(" reversed") : TEXT(""),
 		*ChannelLabel(Throttle_.Ch), Throttle_.bInvert ? TEXT(" reversed") : TEXT(""), *ChannelLabel(Yaw_.Ch), Yaw_.bInvert ? TEXT(" reversed") : TEXT(""),
 		ArmCh >= 0 ? *ChannelLabel(ArmCh) : TEXT("Enter key"));
