@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import navRaw from '../../../public/missions/nav.json?raw';
 import { cloneConfig } from '../../flight/config';
 import type { Vec3 } from '../../flight/math';
+import { Deliveries, type DeliveryRouteData } from '../../world/town/deliveries';
+import ROUTES from '../../world/town/deliveries.json';
 import { townWorld } from '../../world/town/townWorld';
 import { PASS, PassRing } from '../passRing';
 import { BOT_LEVELS, Bot, type BotSkill, customSkill } from './bot';
@@ -17,9 +19,11 @@ function seeded(seed: number) {
 /** The ring over the fountain at GO, as the game puts it. */
 const START = { c: { x: 0, y: 5, z: 0 }, n: { x: 0, y: 0, z: -1 } };
 
-/** A game on the square: the "player" hovers out of the way, `count` bots play for `seconds`. */
-function play(skill: BotSkill, count: number, seconds: number, seed = 7) {
+/** A game on the square: the "player" hovers out of the way, `count` bots play for `seconds` (with the delivery drones flying, if asked). */
+function play(skill: BotSkill, count: number, seconds: number, seed = 7, deliveries = false) {
   const { world } = townWorld();
+  const del = deliveries ? new Deliveries(ROUTES as DeliveryRouteData[]) : null;
+  world.movers = del ? del.movers : [];
   const cfg = cloneConfig();
   const rand = seeded(seed);
   const bots = Array.from({ length: count }, () => new Bot(cfg, skill, nav, world, rand));
@@ -53,6 +57,7 @@ function play(skill: BotSkill, count: number, seconds: number, seed = 7) {
       }
       if (game.playing) brain.think(frame, pos, vel);
     }
+    del?.step(dt);
     for (const b of bots) b.physicsStep(dt);
     bots.forEach((b, k) => {
       if (b.drone.down && !wasDown[k]) crashes++;
@@ -63,10 +68,17 @@ function play(skill: BotSkill, count: number, seconds: number, seed = 7) {
     for (const e of game.takeEvents()) if (e.kind === 'take') takes++;
     if (game.playing && game.holder < 0) floating += dt;
   }
+  world.movers = [];
   return { game, crashes, takes, floating };
 }
 
 describe('bots playing pass the ring', () => {
+  it('pilots keep clear of the delivery drones flying through the village', () => {
+    const { crashes, takes } = play(BOT_LEVELS.pilot, 3, 120, 7, true);
+    expect(crashes).toBeLessThanOrEqual(1);
+    expect(takes).toBeGreaterThanOrEqual(6);
+  }, 60_000);
+
   for (const level of ['rookie', 'pilot', 'ace'] as const) {
     it(`${level}s take the ring off each other in a 2-minute game`, () => {
       const { game, crashes, takes, floating } = play(BOT_LEVELS[level], 3, 120);

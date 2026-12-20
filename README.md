@@ -77,6 +77,14 @@ You start on the south side of the square, facing north. Around you:
   in their lane (landed, crashed or disarmed). Market stalls with striped awnings and crates of fruit line
   Market street, and strings of light bulbs (switched off: it's day) hang over the café terrace and the
   north half of the square.
+- **Delivery drones:** six big, heavy quadcopters (about 1 m across, white with orange stripes, a
+  cardboard parcel hanging under each) fly slow loops through the streets and round the houses, 4–9 m up,
+  in free flight and every mission. They never change direction quickly: every bend has a speed limit
+  (no faster than about 30° of turn a second), they speed up and brake gently, and their top speed is
+  18 km/h. Now and then one stops for 3 s and sinks a little to deliver its parcel. Like the cars, **a
+  delivery drone is a wall that moves**: a hard hit crashes (its speed counts too: one flying into you at
+  full speed is a crash on Normal), a light touch pushes you away, and they don't swerve. They give way to
+  each other at crossings and queue behind each other, and their loops never meet head-on.
 
 **The look.** Photo textures (free CC0 ones from ambientCG, see `public/textures/CREDITS.md`) on every
 surface: plaster and sandstone on the houses, stone on the meeting hall and tower, clay roof tiles, cobbles on the square and
@@ -279,7 +287,9 @@ over the streets and roofs, every link between them checked clear of walls, leav
   power poles and wires, bins, junk, rubble, café terrace, benches, market stalls and string lights
   go), `cars.ts` and `moped.ts` (the cars and mopeds, built in code), `traffic.ts` (the traffic's loop,
   its three-point turns, and how the vehicles drive: speed limits, keeping their distance, waiting for a
-  landed quad; the cars are moving solid boxes in the collision world),
+  landed quad; the cars are moving solid boxes in the collision world), `deliveries.ts` (the delivery
+  drones: their slow-turning flight, stops and giving way; their loops are in `deliveries.json`, made once
+  from the bots' waypoint map and checked by the tests),
   `interiors.ts` (rooms, arches, stairs, painted ceilings, rugs and where the furniture goes),
   `furniture.ts` (the furniture and outdoor prop models and their sizes), `arches.ts` (round-topped openings and the
   meeting hall's coloured glass), `garage.ts` (the parking garage),
@@ -295,6 +305,7 @@ over the streets and roofs, every link between them checked clear of walls, leav
   shapes, drawn instanced (one draw call per kind), detailed near you and simple far away.
   `src/render/furniture.ts`: loads the furniture and prop models and draws the pieces near you, instanced.
   `src/render/trafficView.ts`: all the vehicles as one mesh, moved to where they are every frame.
+  `src/render/deliveryView.ts`: the delivery drones, instanced (one draw call for the bodies, one for the props).
 - `public/textures/` — the baked textures and their credits; `tools/bake-textures.sh` made them, and
   `tools/make-tiles.py` drew the floor tiles. `public/models/` — the furniture and prop models and their credits.
 - `src/game/` race code: `track.ts` (gates from the JSON files, their shapes and solid parts, and whether a

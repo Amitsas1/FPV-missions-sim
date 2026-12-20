@@ -4,11 +4,14 @@ import { farLandGeometry, roadGeometry } from '../../render/landscape';
 import { surfaceIndex, surfaceOf } from '../../render/surfaces';
 import { TerrainView } from '../../render/terrainView';
 import { TREE_DETAIL, TreeView } from '../../render/trees';
+import { DeliveryView } from '../../render/deliveryView';
 import { TrafficView } from '../../render/trafficView';
 import type { TownLook } from '../../render/townLook';
 import type { Level } from '../level';
 import { faceShade, interiorZones } from '../zones';
 import { CLUTTER_COLOURS } from './clutter';
+import { Deliveries, type DeliveryRouteData } from './deliveries';
+import DELIVERY_ROUTES from './deliveries.json';
 import { houseTint } from './houses';
 import { MeshData } from './meshData';
 import { placePoint } from './place';
@@ -23,7 +26,7 @@ import { Traffic, villageRoute } from './traffic';
 /** Kept off the clearance for slopes and for what stands beside the spot below, metres. */
 const CLEARANCE_MARGIN = 10;
 
-export function createTown(look: TownLook, opts: { landDetail: number } = { landDetail: 1 }): Level & { terrain: TerrainView; traffic: Traffic } {
+export function createTown(look: TownLook, opts: { landDetail: number } = { landDetail: 1 }): Level & { terrain: TerrainView; traffic: Traffic; deliveries: Deliveries } {
   const { layout, land, trees, pieces, world, tallest } = townWorld();
   const zones = interiorZones(layout);
   const scene = look.scene;
@@ -119,7 +122,11 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
 
   // the traffic: solid boxes that move, drawn as one mesh moved every frame
   const traffic = new Traffic(villageRoute());
-  world.movers = traffic.movers;
+  // and the delivery drones: slow, heavy, solid, on their loops through the streets
+  const deliveries = new Deliveries(DELIVERY_ROUTES as DeliveryRouteData[]);
+  world.movers = [...traffic.movers, ...deliveries.movers];
+  const deliveryView = new DeliveryView(deliveries);
+  scene.add(deliveryView.group);
   const trafficView = new TrafficView(traffic, look.materials, rgb, (hex) => {
     const s = surfaceOf(hex);
     return { surface: surfaceIndex(s.name), tile: s.tile };
@@ -132,6 +139,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
     zones,
     terrain,
     traffic,
+    deliveries,
     ground: (x, z) => land.height(x, z),
     clearance: (p) => p.y - land.height(p.x, p.z) - tallest - CLEARANCE_MARGIN,
     update: (camera) => {
@@ -139,8 +147,12 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
       treeView.update(camera);
       furnitureView.update(camera);
       trafficView.update();
+      deliveryView.update();
     },
-    step: (dt) => traffic.step(dt),
+    step: (dt) => {
+      traffic.step(dt);
+      deliveries.step(dt);
+    },
     droneDown: (p) => traffic.setObstacle(p),
   };
 }
