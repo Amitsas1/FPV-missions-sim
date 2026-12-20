@@ -77,14 +77,15 @@ You start on the south side of the square, facing north. Around you:
   in their lane (landed, crashed or disarmed). Market stalls with striped awnings and crates of fruit line
   Market street, and strings of light bulbs (switched off: it's day) hang over the café terrace and the
   north half of the square.
-- **Delivery drones:** six big, heavy quadcopters (about 1 m across, white with orange stripes, a
-  cardboard parcel hanging under each) fly slow loops through the streets and round the houses, 4–9 m up,
+- **Delivery drones:** six big, heavy quadcopters (about 1 m across, white with orange stripes, a small
+  cardboard parcel hanging under each) fly loops through the streets and round the houses, 4–9 m up,
   in free flight and every mission. They never change direction quickly: every bend has a speed limit
-  (no faster than about 30° of turn a second), they speed up and brake gently, and their top speed is
-  18 km/h. Now and then one stops for 3 s and sinks a little to deliver its parcel. Like the cars, **a
+  (no faster than about 37° of turn a second), they speed up and brake gently, and their top speed is
+  25 km/h. Now and then one stops for 3 s and sinks a little to deliver its parcel. Like the cars, **a
   delivery drone is a wall that moves**: a hard hit crashes (its speed counts too: one flying into you at
   full speed is a crash on Normal), a light touch pushes you away, and they don't swerve. They give way to
-  each other at crossings and queue behind each other, and their loops never meet head-on.
+  each other at crossings and queue behind each other, and their loops never meet head-on. In the
+  parcel game (below) you grab their parcels.
 
 **The look.** Photo textures (free CC0 ones from ambientCG, see `public/textures/CREDITS.md`) on every
 surface: plaster and sandstone on the houses, stone on the meeting hall and tower, clay roof tiles, cobbles on the square and
@@ -214,6 +215,25 @@ Ten balloons are hidden round the village, a different ten every time (from 35 p
 
 The places are in `public/missions/balloons.json` (each with its height; those inside also have the way in).
 
+## Grab the parcels
+
+Esc → **Missions** → **Grab the parcels** → **Easy** or **Hard** → **Start**. Arm to start the 3-2-1 countdown.
+Touch a delivery drone, or the parcel under it, to grab its parcel: a point. While it still has its parcel,
+touching it never crashes you, however fast: it just bumps you off. Without its parcel the drone flies on
+until it finds somewhere to land (flat ground or a roof, room above, away from the traffic and the start),
+lands and waits there, and a landed drone is solid again. When the round ends they all take off with new
+parcels and fly on.
+
+| | Easy | Hard |
+| --- | --- | --- |
+| Goal | as many of the 6 as you can in 3 minutes | all 6, as fast as you can |
+| Score | parcels, then how soon you got the last one | the time for all 6 |
+
+- An orange marker with the distance floats over every drone that still has a parcel; when none is on
+  screen, an arrow points to the nearest.
+- **Crashing** doesn't stop the clock: continue as usual. Shift+R (hold B, hold RESET) starts a new round.
+- The best score per level is saved in the browser.
+
 ## Ring tag
 
 Esc → **Missions** → **Ring tag** → pick one of the two games → **Start**. Pick the bots first, a little
@@ -288,8 +308,8 @@ over the streets and roofs, every link between them checked clear of walls, leav
   go), `cars.ts` and `moped.ts` (the cars and mopeds, built in code), `traffic.ts` (the traffic's loop,
   its three-point turns, and how the vehicles drive: speed limits, keeping their distance, waiting for a
   landed quad; the cars are moving solid boxes in the collision world), `deliveries.ts` (the delivery
-  drones: their slow-turning flight, stops and giving way; their loops are in `deliveries.json`, made once
-  from the bots' waypoint map and checked by the tests),
+  drones: their slow-turning flight, stops and giving way, losing their parcel and landing; their loops are
+  in `deliveries.json`, made once from the bots' waypoint map and checked by the tests),
   `interiors.ts` (rooms, arches, stairs, painted ceilings, rugs and where the furniture goes),
   `furniture.ts` (the furniture and outdoor prop models and their sizes), `arches.ts` (round-topped openings and the
   meeting hall's coloured glass), `garage.ts` (the parking garage),
@@ -305,7 +325,7 @@ over the streets and roofs, every link between them checked clear of walls, leav
   shapes, drawn instanced (one draw call per kind), detailed near you and simple far away.
   `src/render/furniture.ts`: loads the furniture and prop models and draws the pieces near you, instanced.
   `src/render/trafficView.ts`: all the vehicles as one mesh, moved to where they are every frame.
-  `src/render/deliveryView.ts`: the delivery drones, instanced (one draw call for the bodies, one for the props).
+  `src/render/deliveryView.ts`: the delivery drones, instanced (one draw call each for the bodies, parcels and props).
 - `public/textures/` — the baked textures and their credits; `tools/bake-textures.sh` made them, and
   `tools/make-tiles.py` drew the floor tiles. `public/models/` — the furniture and prop models and their credits.
 - `src/game/` race code: `track.ts` (gates from the JSON files, their shapes and solid parts, and whether a
@@ -319,6 +339,8 @@ over the streets and roofs, every link between them checked clear of walls, leav
   strings, the pop), `src/render/dottedLine.ts` (the dotted guide line, shared with the gate race),
   `src/ui/sound.ts` (the pop sound), `src/world/town/spotCheck.ts` (checks every balloon place has room
   and can be reached; used by the tests).
+- Grab the parcels: `src/game/parcels.ts` (the rounds, grabbing, the clock and scores), `src/parcelMode.ts`
+  (a round in the village: touches, markers, results); the drones themselves are `src/world/town/deliveries.ts`.
 - Ring tag: `src/game/ringTag.ts` (the trailing ring, flying through one, scores, dark rings, the
   round), `src/tagMode.ts` (a game in the village), `src/render/tagView.ts` (the bots' quads and the
   rings). The bots, in `src/game/bots/`: `navGraph.ts` (the waypoint map: nearest waypoint, shortest

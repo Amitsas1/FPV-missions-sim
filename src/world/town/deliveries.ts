@@ -1,4 +1,4 @@
-import { type AABB, type CollisionWorld, type Contact, type Mover, box } from '../collision';
+import { type AABB, type CollisionWorld, type Contact, type Mover, box, sphereVsBox } from '../collision';
 
 /**
  * Delivery drones: big, heavy quadcopters (about 1 m across, a parcel
@@ -8,23 +8,30 @@ import { type AABB, type CollisionWorld, type Contact, type Mover, box } from '.
  * and then to lower a parcel. Solid like a wall that moves (a hit counts
  * their speed too), and they don't swerve for anybody.
  *
+ * In the parcel game you grab their parcels: touching one that still has its
+ * parcel only bumps you off. A drone that has lost its parcel flies on until
+ * it finds somewhere to land (flat, clear above, away from the traffic), lands
+ * and waits; when the round ends they all take off again with new parcels.
+ *
  * Their loops are made once by a generator from the bots' waypoint map and
  * kept in deliveries.json; the tests check them against the village.
  *
  * Pure data and maths (no drawing), so it can be tested.
  */
 export const DELIVERY = {
-  /** Top speed, m/s (about 18 km/h). */
-  top: 5,
+  /** Top speed, m/s (about 25 km/h). */
+  top: 7,
   /** Sideways acceleration allowed in a bend, m/s². */
-  sideAcc: 1.2,
-  /** Fastest the heading may change, rad/s (about 30°/s). */
-  turnRate: 0.5,
-  /** Fastest climb or descent, m/s. */
-  climb: 1.2,
+  sideAcc: 1.6,
+  /** Fastest the heading may change, rad/s (about 37°/s). */
+  turnRate: 0.65,
+  /** Fastest climb or descent along the loop, m/s. */
+  climb: 1.5,
   /** Speeding up and braking, m/s². */
-  accel: 0.8,
-  brake: 1,
+  accel: 1,
+  brake: 1.2,
+  /** Landing and taking off: straight down or up, m/s. */
+  landSpeed: 1.2,
   /** Looking ahead for another delivery drone in the way, beyond the distance it needs to stop, m; and how often, s. */
   lookAhead: 5,
   look: 0.1,
@@ -48,9 +55,27 @@ export const DELIVERY_SIZE = {
   top: 0.14,
   bottom: -0.12,
   /** The parcel and its hanger. */
-  parcelHalf: 0.24,
-  parcelBottom: -0.64,
+  parcelHalf: 0.16,
+  parcelBottom: -0.5,
+  /** The bottom of its landing legs. */
+  feet: -0.24,
 };
+
+/** Where a drone may land after losing its parcel. */
+export const LANDING = {
+  /** This far from the traffic's lanes, and from the start, m. */
+  traffic: 3.2,
+  spawn: 6,
+  /** Room round the frame on the way down (a sphere), m. */
+  room: 0.95,
+  /** Flat: the ground half a metre round it within this much of the middle, m. */
+  flat: 0.15,
+  /** This far from another landed drone, m. */
+  apart: 2.5,
+};
+
+/** What a delivery drone is doing. */
+export type DeliveryState = 'fly' | 'seek' | 'down' | 'landed' | 'up';
 
 /** The room a loop keeps from walls, leaves and wires, and from the other loops. */
 export const DELIVERY_ROOM = {
@@ -228,6 +253,12 @@ export interface DeliveryDrone {
   next: number;
   /** How far along its loop it may go before another delivery drone is in the way, m (Infinity: clear). */
   clear: number;
+  /** Has it still got its parcel? */
+  parcel: boolean;
+  state: DeliveryState;
+  /** Seeking: where along its loop it will stop to land (NaN: no spot yet); landing: how high its middle ends up. */
+  landS: number;
+  landY: number;
   /** Its solid boxes, moved with it, for the collision world. */
   mover: Mover;
 }
@@ -240,16 +271,33 @@ export function deliveryBoxes(): AABB[] {
 
 const LOCAL = deliveryBoxes();
 const pose = { x: 0, y: 0, z: 0, yaw: 0 };
+/** Where a parcel box goes when there is no parcel: far out of the way. */
+const NOWHERE = -1e4;
+
+/** What the drones need to know to land: the village, and where the traffic drives. */
+export interface LandingGround {
+  world: CollisionWorld;
+  /** Points along the traffic's lanes (about a metre apart). */
+  lanes: { x: number; z: number }[];
+  spawn: { x: number; z: number };
+}
 
 export class Deliveries {
   readonly drones: DeliveryDrone[];
   private lookClock = 0;
+  /** The parcel game is on: drones with a parcel are soft to touch. */
+  private game = false;
+  private ground: LandingGround | null = null;
+  private readonly lanes = new Map<number, { x: number; z: number }[]>();
+  private readonly starts: number[];
 
   constructor(routes: DeliveryRouteData[]) {
+    this.starts = [];
     this.drones = routes.map((data, i) => {
       const route = new DeliveryRoute(data);
       // spread out along their loops, each starting somewhere different
       const s = route.wrap(route.length * ((i * 0.37) % 1));
+      this.starts.push(s);
       const d: DeliveryDrone = {
         route,
         s,
@@ -263,6 +311,10 @@ export class Deliveries {
         wait: 0,
         next: 0,
         clear: Infinity,
+        parcel: true,
+        state: 'fly',
+        landS: Number.NaN,
+        landY: 0,
         mover: {
           boxes: LOCAL.map((b) => {
             const w = box(b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z);
@@ -287,6 +339,124 @@ export class Deliveries {
 
   get movers(): Mover[] {
     return this.drones.map((d) => d.mover);
+  }
+
+  /** Tell the drones about the village, so they can find somewhere to land. */
+  setGround(ground: LandingGround): void {
+    this.ground = ground;
+    this.lanes.clear();
+    for (const p of ground.lanes) {
+      const k = laneKey(p.x, p.z);
+      let list = this.lanes.get(k);
+      if (!list) this.lanes.set(k, (list = []));
+      list.push(p);
+    }
+  }
+
+  /** A new round of the parcel game: every drone back to its start with a parcel, soft to touch. */
+  startRound(): void {
+    this.game = true;
+    this.drones.forEach((d, i) => {
+      d.s = this.starts[i];
+      d.v = d.route.limitAt(d.s) * 0.6;
+      d.wait = 0;
+      d.parcel = true;
+      d.state = 'fly';
+      d.landS = Number.NaN;
+      d.next = this.stopAfter(d);
+      d.route.pose(d.s, pose);
+      d.yaw = pose.yaw;
+      d.pitch = d.roll = 0;
+      this.place(d, pose.x, pose.y, pose.z);
+      d.mover.vx = d.mover.vy = d.mover.vz = 0;
+    });
+    this.lookClock = 0;
+  }
+
+  /** The round is over: the game's softness ends, and every drone gets a parcel and takes off again. */
+  endRound(): void {
+    this.game = false;
+    for (const d of this.drones) {
+      if (d.state === 'seek') d.state = 'fly';
+      else if (d.state === 'down' || d.state === 'landed') d.state = 'up';
+      d.parcel = true;
+      d.landS = Number.NaN;
+      if (d.state === 'fly') d.next = this.stopAfter(d);
+    }
+  }
+
+  /** Is the parcel game on? */
+  get playing(): boolean {
+    return this.game;
+  }
+
+  /** Take drone i's parcel: it goes off to find somewhere to land. Returns false if it had none. */
+  grab(i: number): boolean {
+    const d = this.drones[i];
+    if (!d.parcel) return false;
+    d.parcel = false;
+    if (d.state === 'fly') {
+      d.state = 'seek';
+      d.wait = 0;
+      d.landS = Number.NaN;
+    }
+    this.place(d, d.x, d.y, d.z);
+    return true;
+  }
+
+  /** Is a sphere at p of radius r touching drone i (its frame, or its parcel if it has one), within `margin`? */
+  touching(i: number, p: { x: number; y: number; z: number }, r: number, margin = 0): boolean {
+    const m = this.drones[i].mover;
+    if (Math.abs(p.x - m.x) > m.reach + r + margin || Math.abs(p.z - m.z) > m.reach + r + margin) return false;
+    for (const b of m.boxes) if (sphereVsBox(p, r + margin, b, touch)) return true;
+    return false;
+  }
+
+  /** Is there traffic within `d` m of (x, z)? */
+  private nearLane(x: number, z: number, d: number): boolean {
+    const c = Math.ceil(d / LANE_CELL);
+    const cx = Math.floor(x / LANE_CELL);
+    const cz = Math.floor(z / LANE_CELL);
+    for (let i = -c; i <= c; i++) {
+      for (let j = -c; j <= c; j++) {
+        const list = this.lanes.get((cx + i + 4096) * 8192 + (cz + j + 4096));
+        if (list) for (const p of list) if (Math.hypot(p.x - x, p.z - z) < d) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Could a drone land straight below (x, y, z)? The height its middle
+   * would end up at, or null: it must be away from the traffic, the start
+   * and the other landed drones, on flat ground, with room all the way down.
+   */
+  landingAt(x: number, y: number, z: number, self?: DeliveryDrone): number | null {
+    const g = this.ground;
+    if (!g) return null;
+    const L = LANDING;
+    if (Math.hypot(x - g.spawn.x, z - g.spawn.z) < L.spawn) return null;
+    if (this.nearLane(x, z, L.traffic)) return null;
+    for (const o of this.drones) {
+      if (o === self || o.parcel) continue;
+      const ox = o.state === 'seek' && !Number.isNaN(o.landS) ? landPose(o) : o;
+      if (Math.hypot(ox.x - x, ox.z - z) < L.apart) return null;
+    }
+    const w = g.world;
+    const r = 0.3;
+    const floor = w.floorBelow({ x, y, z }, r);
+    for (const [ox, oz] of [[0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) {
+      if (Math.abs(w.floorBelow({ x: x + ox, y, z: z + oz }, r) - floor) > L.flat) return null;
+    }
+    const landY = floor - r - DELIVERY_SIZE.feet;
+    // the lowest the sphere goes: just clear of the ground its feet stand on
+    const bottom = landY + DELIVERY_SIZE.feet + L.room + 0.05;
+    if (bottom > y) return null;
+    const q = { x, y, z };
+    for (q.y = y; q.y >= bottom; q.y -= 0.3) if (w.sphereContacts(q, L.room, scratch, false) > 0 || w.foliageNear(q, 0.3)) return null;
+    q.y = bottom;
+    if (w.sphereContacts(q, L.room, scratch, false) > 0 || w.foliageNear(q, 0.3)) return null;
+    return landY;
   }
 
   /** The first stop ahead of where the drone is (by index into the route's stops), or −1 for none. */
@@ -318,6 +488,7 @@ export class Deliveries {
     // each drone's way ahead: where it is now, then the points of its loop it will reach soon
     const ahead = list.map((d) => {
       const r = d.route;
+      if (d.state !== 'fly' && d.state !== 'seek') return [{ x: d.x, y: d.y, z: d.z, along: 0 }];
       const look = (d.v * d.v) / (2 * D.brake) + D.lookAhead + R.apart;
       const pts: { x: number; y: number; z: number; along: number }[] = [{ x: d.x, y: d.y, z: d.z, along: 0 }];
       for (let k = (r.index(d.s) + 1) % r.n, n = 0; n < r.n; k = (k + 1) % r.n, n++) {
@@ -357,67 +528,123 @@ export class Deliveries {
   step(dt: number): void {
     const D = DELIVERY;
     this.lookClock -= dt;
-    if (this.lookClock <= 0) {
+    const looking = this.lookClock <= 0;
+    if (looking) {
       this.lookClock = D.look;
       this.lookOut();
     }
     for (const d of this.drones) {
-      const r = d.route;
       const px = d.x;
       const py = d.y;
       const pz = d.z;
-      let sink = 0;
-      if (d.wait > 0) {
-        // hovering at a stop: sink to lower the parcel, then climb back
-        d.wait = Math.max(0, d.wait - dt);
-        sink = D.drop * Math.sin((Math.PI * (D.wait - d.wait)) / D.wait);
-        if (d.wait === 0) d.next = (d.next + 1) % r.stops.length;
-      } else {
-        let target = Math.min(r.limitAt(d.s), r.limitAt(d.s + 1));
-        let toStop = Infinity;
-        if (d.next >= 0) {
-          toStop = r.wrap(r.at[r.stops[d.next]] - d.s);
-          // just left it (the only stop on the loop): next time round
-          if (toStop < 1e-6) toStop = r.length;
-          target = Math.min(target, Math.max(0.25, Math.sqrt(2 * D.brake * toStop)));
-        }
-        // another delivery drone in the way: wait behind it
-        let brake = D.brake * 1.5;
-        if (d.clear < Infinity) {
-          const room = d.clear - D.keep;
-          const most = room > 0 ? Math.sqrt(2 * D.brake * room) : 0;
-          if (most < d.v - 0.5) brake = D.hardBrake;
-          target = Math.min(target, most);
-        }
-        const dv = target - d.v;
-        d.v = Math.max(0, d.v + Math.max(-brake * dt, Math.min(D.accel * dt, dv)));
-        const ds = d.v * dt;
-        if (ds >= toStop) {
-          d.s = r.at[r.stops[d.next]];
-          d.v = 0;
-          d.wait = D.wait;
-        } else {
-          d.s = r.wrap(d.s + ds);
-        }
-      }
-      r.pose(d.s, pose);
-      // the body turns towards where it is going, never faster than its turn rate
-      const turn = angleDiff(pose.yaw, d.yaw);
-      const most = D.turnRate * 1.3 * dt;
-      d.yaw += Math.max(-most, Math.min(most, turn));
-      this.place(d, pose.x, pose.y - sink, pose.z);
+      if (d.state === 'fly' || d.state === 'seek') this.fly(d, dt, looking);
+      else this.upDown(d, dt);
       d.mover.vx = (d.x - px) / dt;
       d.mover.vy = (d.y - py) / dt;
       d.mover.vz = (d.z - pz) / dt;
-      // tilt: forward with speed and when speeding up, sideways into a bend
-      const i = r.index(d.s);
-      const k = angleDiff(r.yaw[(i + 1) % r.n], r.yaw[i]) / Math.max(r.dist(i, (i + 1) % r.n), 0.2);
-      const wantPitch = D.lean * d.v;
-      const wantRoll = Math.atan((d.v * d.v * k) / 9.81);
-      const f = 1 - Math.exp(-dt / D.tiltEase);
-      d.pitch += (wantPitch - d.pitch) * f;
-      d.roll += (-wantRoll - d.roll) * f;
+      d.mover.gentle = this.game && d.parcel;
     }
+  }
+
+  /** Along its loop: delivering (fly), or looking for somewhere to land (seek). */
+  private fly(d: DeliveryDrone, dt: number, looking: boolean): void {
+    const D = DELIVERY;
+    const r = d.route;
+    let sink = 0;
+    if (d.wait > 0) {
+      // hovering at a stop: sink to lower the parcel, then climb back
+      d.wait = Math.max(0, d.wait - dt);
+      sink = D.drop * Math.sin((Math.PI * (D.wait - d.wait)) / D.wait);
+      if (d.wait === 0) d.next = (d.next + 1) % r.stops.length;
+    } else {
+      let target = Math.min(r.limitAt(d.s), r.limitAt(d.s + 1));
+      // where it must stop next: a delivery, or the place it is going to land
+      let toStop = Infinity;
+      if (d.state === 'seek') {
+        if (Number.isNaN(d.landS) && looking) {
+          // can it land where it would stop if it started braking now?
+          const at = r.wrap(d.s + (d.v * d.v) / (2 * D.brake) + 0.5);
+          r.pose(at, pose);
+          const y = this.landingAt(pose.x, pose.y, pose.z, d);
+          if (y !== null) {
+            d.landS = at;
+            d.landY = y;
+          }
+        }
+        if (!Number.isNaN(d.landS)) toStop = r.wrap(d.landS - d.s);
+      } else if (d.next >= 0) {
+        toStop = r.wrap(r.at[r.stops[d.next]] - d.s);
+        // just left it (the only stop on the loop): next time round
+        if (toStop < 1e-6) toStop = r.length;
+      }
+      if (toStop < Infinity) target = Math.min(target, Math.max(0.25, Math.sqrt(2 * D.brake * toStop)));
+      // another delivery drone in the way: wait behind it
+      let brake = D.brake * 1.5;
+      if (d.clear < Infinity) {
+        const room = d.clear - D.keep;
+        const most = room > 0 ? Math.sqrt(2 * D.brake * room) : 0;
+        if (most < d.v - 0.5) brake = D.hardBrake;
+        target = Math.min(target, most);
+      }
+      const dv = target - d.v;
+      d.v = Math.max(0, d.v + Math.max(-brake * dt, Math.min(D.accel * dt, dv)));
+      const ds = d.v * dt;
+      if (ds >= toStop && d.state === 'seek') {
+        // there: down it goes
+        d.s = d.landS;
+        d.v = 0;
+        d.state = 'down';
+      } else if (ds >= toStop) {
+        d.s = r.at[r.stops[d.next]];
+        d.v = 0;
+        d.wait = D.wait;
+      } else {
+        d.s = r.wrap(d.s + ds);
+      }
+    }
+    r.pose(d.s, pose);
+    // the body turns towards where it is going, never faster than its turn rate
+    const turn = angleDiff(pose.yaw, d.yaw);
+    const most = D.turnRate * 1.3 * dt;
+    d.yaw += Math.max(-most, Math.min(most, turn));
+    this.place(d, pose.x, pose.y - sink, pose.z);
+    // tilt: forward with speed and when speeding up, sideways into a bend
+    const i = r.index(d.s);
+    const k = angleDiff(r.yaw[(i + 1) % r.n], r.yaw[i]) / Math.max(r.dist(i, (i + 1) % r.n), 0.2);
+    this.tilt(d, D.lean * d.v, Math.atan((d.v * d.v * k) / 9.81), dt);
+  }
+
+  /** Straight down to land, sitting landed, or straight back up to its loop. */
+  private upDown(d: DeliveryDrone, dt: number): void {
+    const D = DELIVERY;
+    d.v = 0;
+    let y = d.y;
+    if (d.state === 'down') {
+      // slowing as it nears the ground
+      const left = y - d.landY;
+      y -= Math.min(left, Math.min(D.landSpeed, 0.25 + left * 0.8) * dt);
+      if (y - d.landY < 1e-4) {
+        y = d.landY;
+        d.state = 'landed';
+      }
+    } else if (d.state === 'up') {
+      d.route.pose(d.s, pose);
+      const left = pose.y - y;
+      y += Math.min(left, Math.min(D.landSpeed, 0.25 + left * 0.8) * dt);
+      if (pose.y - y < 1e-4) {
+        y = pose.y;
+        d.state = 'fly';
+        d.next = this.stopAfter(d);
+      }
+    }
+    this.place(d, d.x, y, d.z);
+    this.tilt(d, 0, 0, dt);
+  }
+
+  private tilt(d: DeliveryDrone, pitch: number, roll: number, dt: number): void {
+    const f = 1 - Math.exp(-dt / DELIVERY.tiltEase);
+    d.pitch += (pitch - d.pitch) * f;
+    d.roll += (-roll - d.roll) * f;
   }
 
   /** Put a drone and its boxes at (x, y, z), turned to its heading. */
@@ -431,8 +658,10 @@ export class Deliveries {
     const s = Math.sin(d.yaw);
     for (let i = 0; i < LOCAL.length; i++) {
       const b = d.mover.boxes[i];
-      b.min.y = LOCAL[i].min.y + y;
-      b.max.y = LOCAL[i].max.y + y;
+      // no parcel: its box goes far out of the way
+      const lift = i === 1 && !d.parcel ? NOWHERE : y;
+      b.min.y = LOCAL[i].min.y + lift;
+      b.max.y = LOCAL[i].max.y + lift;
       const t = b.turn!;
       t.x = x;
       t.z = z;
@@ -440,4 +669,23 @@ export class Deliveries {
       t.sin = s;
     }
   }
+}
+
+/** Grid cells for the traffic's lanes, m. */
+const LANE_CELL = 4;
+const laneKey = (x: number, z: number): number => (Math.floor(x / LANE_CELL) + 4096) * 8192 + (Math.floor(z / LANE_CELL) + 4096);
+const touch: Contact = { nx: 0, ny: 0, nz: 0, vx: 0, vy: 0, vz: 0, depth: 0 };
+
+/** Where a seeking drone will land (along its loop). */
+function landPose(d: DeliveryDrone): { x: number; z: number } {
+  d.route.pose(d.landS, pose2);
+  return pose2;
+}
+const pose2 = { x: 0, y: 0, z: 0, yaw: 0 };
+
+/** The landing info for the village: its collision world, the traffic's lanes and the start. */
+export function deliveryGround(world: CollisionWorld, lanes: { n: number; x: ArrayLike<number>; z: ArrayLike<number> }, spawn: { x: number; z: number }): LandingGround {
+  const pts: { x: number; z: number }[] = [];
+  for (let i = 0; i < lanes.n; i++) pts.push({ x: lanes.x[i], z: lanes.z[i] });
+  return { world, lanes: pts, spawn: { x: spawn.x, z: spawn.z } };
 }

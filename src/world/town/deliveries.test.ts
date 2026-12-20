@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { cloneConfig } from '../../flight/config';
 import { Drone } from '../../game/drone';
 import { CollisionWorld } from '../collision';
-import { DELIVERY, DELIVERY_ROOM, DELIVERY_SIZE, Deliveries, type DeliveryRouteData, DeliveryRoute, angleDiff, deliveryClear } from './deliveries';
+import { DELIVERY, DELIVERY_ROOM, DELIVERY_SIZE, Deliveries, type DeliveryRouteData, DeliveryRoute, LANDING, angleDiff, deliveryClear, deliveryGround } from './deliveries';
+import { createVillage } from './layout';
+import { villageRoute } from './traffic';
 import ROUTES from './deliveries.json';
 import { townWorld } from './townWorld';
 
@@ -192,8 +194,9 @@ describe('a drone and a delivery drone', () => {
     stops: [],
   };
 
-  const setup = (speed: number) => {
+  const setup = (speed: number, game = false) => {
     const del = new Deliveries([straight]);
+    if (game) del.startRound();
     const q = del.drones[0];
     q.s = 20;
     q.v = speed;
@@ -217,11 +220,25 @@ describe('a drone and a delivery drone', () => {
         d.state.v.y = 0;
       }
     };
-    return { d, step, start: d.state.p.z };
+    return { d, step, start: d.state.p.z, del: Object.assign(del, { world: w }) };
   };
 
   it('flying into you at full speed crashes you (Normal)', () => {
     const { d, step } = setup(DELIVERY.top);
+    step(1);
+    expect(d.crashed).toBe(true);
+  });
+
+  it('in the parcel game, one with its parcel flying into you at full speed only bumps you off', () => {
+    const { d, step, del } = setup(DELIVERY.top, true);
+    step(1);
+    expect(d.crashed).toBe(false);
+    // and once its parcel is taken it is a wall again
+    del.grab(0);
+    const q = del.drones[0];
+    d.reset({ x: 0, y: 4, z: q.z - DELIVERY_SIZE.half - 0.4 }, 0);
+    d.step(0.002, idle, false, del.world);
+    d.step(0.002, idle, true, del.world);
     step(1);
     expect(d.crashed).toBe(true);
   });
@@ -231,5 +248,86 @@ describe('a drone and a delivery drone', () => {
     step(2);
     expect(d.crashed).toBe(false);
     expect(start - d.state.p.z).toBeGreaterThan(0.8);
+  });
+});
+
+describe('the parcel game', () => {
+  const { layout } = createVillage();
+  const lanes = villageRoute();
+  const ground = deliveryGround(world, lanes, layout.spawn);
+  const nearTraffic = (x: number, z: number): number => {
+    let best = Infinity;
+    for (let i = 0; i < lanes.n; i++) best = Math.min(best, Math.hypot(lanes.x[i] - x, lanes.z[i] - z));
+    return best;
+  };
+
+  it('every loop passes places a drone can land, away from the traffic and the start', () => {
+    const d = new Deliveries(routes);
+    d.setGround(ground);
+    d.drones.forEach((q) => {
+      const r = q.route;
+      let spots = 0;
+      for (let i = 0; i < r.n; i += 3) {
+        const y = d.landingAt(r.x[i], r.y[i], r.z[i]);
+        if (y === null) continue;
+        spots++;
+        expect(nearTraffic(r.x[i], r.z[i])).toBeGreaterThanOrEqual(LANDING.traffic);
+        expect(Math.hypot(r.x[i] - layout.spawn.x, r.z[i] - layout.spawn.z)).toBeGreaterThanOrEqual(LANDING.spawn);
+        // its feet on the ground (or a roof, terrace or step) below
+        expect(y + DELIVERY_SIZE.feet).toBeLessThan(r.y[i] - 2);
+      }
+      expect(spots).toBeGreaterThanOrEqual(5);
+    });
+  });
+
+  it('a drone whose parcel is taken flies on, lands nearby, and takes off with a new one when the round ends', () => {
+    const d = new Deliveries(routes);
+    d.setGround(ground);
+    d.startRound();
+    const from = d.drones.map((q) => ({ x: q.x, z: q.z }));
+    for (let i = 0; i < d.drones.length; i++) expect(d.grab(i)).toBe(true);
+    expect(d.grab(0)).toBe(false);
+    let closest = Infinity;
+    for (let t = 0; t < 120 && d.drones.some((q) => q.state !== 'landed'); t += 0.01) {
+      d.step(0.01);
+      for (let i = 0; i < d.drones.length; i++) {
+        for (let j = i + 1; j < d.drones.length; j++) {
+          const a = d.drones[i];
+          const b = d.drones[j];
+          if (Math.abs(a.y - b.y) < 0.8) closest = Math.min(closest, Math.hypot(a.x - b.x, a.z - b.z));
+        }
+      }
+    }
+    expect(closest).toBeGreaterThan(2 * DELIVERY_SIZE.half * Math.SQRT2);
+    d.step(0.01);
+    d.drones.forEach((q, i) => {
+      expect(q.state).toBe('landed');
+      expect(q.parcel).toBe(false);
+      // still and standing on something: a ball just under its feet touches it
+      expect(Math.hypot(q.mover.vx, q.mover.vy, q.mover.vz)).toBe(0);
+      expect(world.sphereContacts({ x: q.x, y: q.y + DELIVERY_SIZE.feet - 0.02, z: q.z }, 0.1, [], false)).toBeGreaterThan(0);
+      expect(nearTraffic(q.x, q.z)).toBeGreaterThanOrEqual(LANDING.traffic);
+      // not far from where it lost the parcel
+      expect(Math.hypot(q.x - from[i].x, q.z - from[i].z)).toBeLessThan(150);
+    });
+    d.endRound();
+    for (let t = 0; t < 30; t += 0.01) d.step(0.01);
+    for (const q of d.drones) {
+      expect(q.state).toBe('fly');
+      expect(q.parcel).toBe(true);
+      expect(q.v).toBeGreaterThan(0);
+    }
+  });
+
+  it('knows when you touch a drone or its parcel', () => {
+    const d = new Deliveries(routes);
+    const q = d.drones[0];
+    const r = 0.11;
+    expect(d.touching(0, { x: q.x, y: q.y + DELIVERY_SIZE.parcelBottom - r - 0.05, z: q.z }, r, 0.1)).toBe(true);
+    expect(d.touching(0, { x: q.x, y: q.y + DELIVERY_SIZE.parcelBottom - r - 0.3, z: q.z }, r, 0.1)).toBe(false);
+    expect(d.touching(0, { x: q.x + 2, y: q.y, z: q.z }, r, 0.1)).toBe(false);
+    // without its parcel there is nothing under it to touch
+    d.grab(0);
+    expect(d.touching(0, { x: q.x, y: q.y + DELIVERY_SIZE.parcelBottom - r - 0.05, z: q.z }, r, 0.1)).toBe(false);
   });
 });
