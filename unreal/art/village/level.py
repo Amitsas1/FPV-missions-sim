@@ -490,9 +490,8 @@ def build():
 
     # what the last run made and only the level uses: away first, so nothing still points at it
     # (the map itself is emptied below: a deleted map stays in the asset registry and blocks a new one there)
-    for path in (f"{ROOT}/Meshes", f"{ROOT}/LandscapeLayers"):
-        if lib.does_directory_exist(path):
-            lib.delete_directory(path)
+    if lib.does_directory_exist(f"{ROOT}/Meshes"):
+        lib.delete_directory(f"{ROOT}/Meshes")
 
     # --- textures and materials
     textures = {k: import_texture(k) for k in TEXTURES}
@@ -561,8 +560,12 @@ def build():
     info_folder = f"{ROOT}/LandscapeLayers"
     existing = [str(n) for n in land.get_target_layer_names()]
     for name in layout["layers"]:
-        info = land_sub.create_target_layer_info(name, info_folder)
-        lib.save_asset(info.get_path_name())
+        # kept between runs, like the map (made again under the same name, it would be refused)
+        info = next((i for i in assets_of(info_folder, unreal.LandscapeLayerInfoObject)
+                     if str(i.get_editor_property("layer_name")) == name), None) if lib.does_directory_exist(info_folder) else None
+        if not info:
+            info = land_sub.create_target_layer_info(name, info_folder)
+            lib.save_asset(info.get_path_name())
         if name in existing:
             land.set_target_layer_info(name, info)
         else:
