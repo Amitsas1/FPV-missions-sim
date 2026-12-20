@@ -29,6 +29,10 @@ export interface Settings {
   showHelp: boolean;
   /** Graphics: 'auto' = Low on phones and tablets, High on computers. */
   quality: 'auto' | 'low' | 'high' | 'ultra';
+  /** Gate race: a dotted line from the quad to the next gate. */
+  raceLine: boolean;
+  /** Gate race: fly against a ghost of your best lap. */
+  raceGhost: boolean;
   /** Touch sticks: radius, and distance from the side and bottom edges (CSS px). */
   stickSize: number;
   stickInsetX: number;
@@ -50,6 +54,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   camera: 'fpv',
   showHelp: true,
   quality: 'auto',
+  raceLine: true,
+  raceGhost: true,
   stickSize: 70,
   stickInsetX: 40,
   stickInsetY: 30,
@@ -141,6 +147,8 @@ export function sanitize(s: Settings): Settings {
     camera: s.camera === 'chase' ? 'chase' : 'fpv',
     showHelp: s.showHelp !== false,
     quality: s.quality === 'low' || s.quality === 'high' || s.quality === 'ultra' ? s.quality : 'auto',
+    raceLine: s.raceLine !== false,
+    raceGhost: s.raceGhost !== false,
     stickSize: num(s.stickSize, 45, 120, DEFAULT_SETTINGS.stickSize),
     stickInsetX: num(s.stickInsetX, 0, 250, DEFAULT_SETTINGS.stickInsetX),
     stickInsetY: num(s.stickInsetY, 0, 200, DEFAULT_SETTINGS.stickInsetY),

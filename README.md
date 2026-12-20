@@ -150,6 +150,33 @@ keyboard, gamepad and touch share another. The graph shows the curves, and dots 
 All settings (rates, stick mode, gamepad throttle style, camera uptilt and FOV, graphics, touch sticks)
 are saved in the browser.
 
+## Gate race
+
+Esc → **Gate race** → pick a track and press **Race**. Three tracks, each 3 laps:
+
+| Track | Gates | Where |
+| --- | --- | --- |
+| Easy · Square and roofs | 9 | big gates round the church square and over the roofs |
+| Medium · Streets and traffic | 22 | down the streets, under the wires, past the moving cars |
+| Hard · Through the buildings | 25 | small gates through the café, the church, the parking garage and up the bell tower |
+
+- The quad waits at the start. **Arm** to start the 3-2-1 countdown; the clock starts at GO.
+- The next gate glows yellow (the one after it faintly white). A **dotted yellow line** runs from the
+  quad along the track to the next gate, and a yellow arrow at the screen's edge points to it when it is
+  off screen. Settings → Gate race → *Line to the next gate* turns the line off.
+- Gate 1 is the start and finish line. The top of the screen shows the lap, the next gate and the lap clock;
+  at each gate you see how far ahead (green, minus) or behind (red, plus) your best lap you are.
+- **Missed a gate?** If you fly past one, it turns orange and says GO BACK: fly back and through it
+  the right way. Later gates don't count until you do.
+- **Crashing** doesn't stop the race: continue (R / B / RESET / arm switch) and the clock keeps running.
+  Shift+R (hold B, hold RESET) starts the race again.
+- **Best-lap ghost:** your best lap is replayed by a see-through quad, so you can race yourself
+  (Settings → Gate race → *Best-lap ghost* hides it).
+- Best lap, best race and the ghost are saved in the browser, per track. *Leave race* goes back to free flight.
+
+The tracks are JSON files in `public/missions/` (one gate per line: position, the way it faces, width,
+height and style: frame, arch, hoop or banner).
+
 ## Code map
 
 - `src/flight/` — the flight model and flight controller. No Three.js, fully unit-tested.
@@ -186,6 +213,12 @@ are saved in the browser.
   `src/render/trafficView.ts`: all the vehicles as one mesh, moved to where they are every frame.
 - `public/textures/` — the baked textures and their credits; `tools/bake-textures.sh` made them, and
   `tools/make-tiles.py` drew the floor tiles. `public/models/` — the furniture and prop models and their credits.
+- `src/game/` race code: `track.ts` (gates from the JSON files, their shapes and solid parts, and whether a
+  path went through one), `gateRace.ts` (the race rules: countdown, laps, splits, missed gates),
+  `ghost.ts` (recording the best lap 50 times a second, and packing it small for saving),
+  `raceRecords.ts` (best times saved in the browser). `src/raceMode.ts` puts a race in the village;
+  `src/render/raceView.ts` draws the gates, the glow, the dotted line and the ghost;
+  `src/world/town/trackCheck.ts` checks a track can be flown (used by the tests).
 - `src/render/`, `src/ui/`, `src/input/` — drawing, on-screen display, controls.
 
 ## Run it

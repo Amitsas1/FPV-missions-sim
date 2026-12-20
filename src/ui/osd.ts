@@ -1,6 +1,28 @@
 import type { Drone } from '../game/drone';
 import type { StickInput } from '../input/types';
 
+/** What the OSD shows during a gate race. */
+export interface RaceHud {
+  lap: number;
+  laps: number;
+  /** The gate to fly through next, counted from 1. */
+  gate: number;
+  gates: number;
+  /** Race time, and the best lap on this track (null: none yet). */
+  clock: string;
+  best: string;
+  /** Big text in the middle: countdown, GO, missed gate; '' for none. */
+  big: string;
+  bigClass: '' | 'good' | 'warn' | 'bad';
+  /** Time against the best lap at the last gate, e.g. "-0.31"; '' for none. */
+  split: string;
+  splitClass: '' | 'good' | 'bad';
+  /** Which way the next gate is when it is off the screen (radians, 0 = up, clockwise), or null. */
+  arrow: number | null;
+  /** The results when the race is over ('' while racing). */
+  results: string;
+}
+
 /** Shown top centre, like the craft name set in Betaflight. */
 export const CRAFT_NAME = 'FPV MISSIONS';
 
@@ -37,6 +59,14 @@ export class Osd {
   private readonly horizon: SVGGElement;
   private readonly help: HTMLDivElement;
   private readonly padLine: HTMLDivElement;
+  private readonly race: HTMLDivElement;
+  private readonly raceLine: HTMLSpanElement;
+  private readonly raceClock: HTMLSpanElement;
+  private readonly raceBest: HTMLSpanElement;
+  private readonly raceSplit: HTMLDivElement;
+  private readonly raceBig: HTMLDivElement;
+  private readonly raceResults: HTMLDivElement;
+  private readonly arrow: SVGGElement;
   private readonly last = new Map<Element, string>();
   private lastPad = '';
 
@@ -83,9 +113,22 @@ export class Osd {
       Array.from({ length: 9 }, (_, i) => `<line x1="${-84 + i * 21}" y1="0" x2="${-76 + i * 21}" y2="0"/>`).join('') +
       '</g></g>' +
       '<g class="osd-cross"><circle r="6"/><line x1="-18" y1="0" x2="-10" y2="0"/><line x1="10" y1="0" x2="18" y2="0"/>' +
-      '<line x1="0" y1="-14" x2="0" y2="-9"/></g>';
+      '<line x1="0" y1="-14" x2="0" y2="-9"/></g>' +
+      '<g class="osd-arrow" visibility="hidden"><polyline points="-11,-96 0,-110 11,-96"/><polyline points="-11,-86 0,-100 11,-86"/></g>';
     this.root.appendChild(svg);
     this.horizon = svg.querySelector('.osd-ah') as SVGGElement;
+    this.arrow = svg.querySelector('.osd-arrow') as SVGGElement;
+
+    // gate race: lap and gate, race clock and best lap under the craft name
+    this.race = el('div', 'osd-race', this.root);
+    this.race.hidden = true;
+    this.raceLine = span('', el('div', '', this.race));
+    this.raceClock = span('osd-big', el('div', '', this.race));
+    this.raceBest = span('osd-label', el('div', '', this.race));
+    this.raceSplit = el('div', 'osd-split', this.root);
+    this.raceBig = el('div', 'osd-race-big', this.root);
+    this.raceResults = el('div', 'osd-results', this.root);
+    this.raceSplit.hidden = this.raceBig.hidden = this.raceResults.hidden = true;
 
     this.status = el('div', 'osd-status', this.root);
     this.warn = el('div', 'osd-warn', this.root);
@@ -101,11 +144,42 @@ export class Osd {
       'Enter      arm / disarm\n' +
       'R continue from crash · Shift+R start\n' +
       'M Acro/Angle · C camera\n' +
-      'Esc settings · H hide help\n' +
+      'Esc settings and gate races · H hide help\n' +
       '<b>Xbox / PlayStation</b>\n' +
       'A ✕ arm    B ○ continue (hold: start)\n' +
       'X □ mode   Y △ camera\n' +
       'Menu       settings';
+  }
+
+  /** The race display, or null to hide it (free flight). */
+  setRace(h: RaceHud | null): void {
+    this.race.hidden = h === null;
+    this.root.classList.toggle('racing', h !== null);
+    this.root.classList.toggle('race-done', h !== null && h.results !== '');
+    if (!h) {
+      this.raceSplit.hidden = this.raceBig.hidden = this.raceResults.hidden = true;
+      this.arrow.setAttribute('visibility', 'hidden');
+      this.last.delete(this.arrow);
+      return;
+    }
+    this.text(this.raceLine, `LAP ${Math.min(h.lap, h.laps) || 1}/${h.laps}  GATE ${h.gate}/${h.gates}`);
+    this.text(this.raceClock, h.clock);
+    this.text(this.raceBest, h.best ? `BEST LAP ${h.best}` : '');
+    this.show(this.raceSplit, h.split, `osd-split ${h.splitClass}`);
+    this.show(this.raceBig, h.big, `osd-race-big ${h.bigClass}`);
+    this.show(this.raceResults, h.results, 'osd-results');
+    const arrow = h.arrow === null ? 'hidden' : `rotate(${((h.arrow * 180) / Math.PI).toFixed(1)})`;
+    if (this.set(this.arrow, arrow)) {
+      this.arrow.setAttribute('visibility', h.arrow === null ? 'hidden' : 'visible');
+      if (h.arrow !== null) this.arrow.setAttribute('transform', arrow);
+    }
+  }
+
+  private show(e: HTMLDivElement, text: string, cls: string): void {
+    if (!this.set(e, text + '|' + cls)) return;
+    e.textContent = text;
+    e.className = cls;
+    e.hidden = text === '';
   }
 
   setHelpVisible(visible: boolean): void {
