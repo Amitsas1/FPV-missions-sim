@@ -352,9 +352,10 @@ def far_material(tex, colours, layout):
     elif debug == "3":
         base = node(m, unreal.MaterialExpressionVertexColor, -300, -450)  # kit.py's vertex colours
     to(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    to(const(m, 0.93, -150, 200), "", unreal.MaterialProperty.MP_ROUGHNESS)
-    # matte: scrub and woods seen from kilometres away have no sheen, even at a grazing angle
-    to(const(m, 0.12, -150, 260), "", unreal.MaterialProperty.MP_SPECULAR)
+    to(const(m, 1.0, -150, 200), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    # matte: scrub and woods seen from kilometres away have no sheen, even at a grazing angle (0 turns
+    # Unreal's specular, grazing Fresnel included, fully off)
+    to(const(m, 0.0, -150, 260), "", unreal.MaterialProperty.MP_SPECULAR)
     mel.recompile_material(m)
     return m
 
