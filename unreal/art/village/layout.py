@@ -198,15 +198,21 @@ def far_colour(X, Y, Z, step):
 
     def mix(col, c, w):
         return col * (1 - w[..., None]) + c[None, None, :] * w[..., None]
+    # the village's outskirts: oak, pine and maquis kept round it, little bare ground. Open garrigue, straw and
+    # rock there turned khaki-beige on the slopes facing the low sun, a pale ring right round the village
+    # (1 on and next to the landscape, 0 from 900 m out)
+    d = np.maximum(np.maximum(-X, X - SIZE), np.maximum(-Y, Y - SIZE))
+    near = 1 - smoothstep(150, 900, d)
     col = np.broadcast_to(maquis, Z.shape + (3,)).copy()
-    open_ = smoothstep(-0.1, 0.45, wnoise(X, Y, 260, 61) + 0.35 * wnoise(X, Y, 70, 62))
+    open_ = smoothstep(-0.1, 0.45, wnoise(X, Y, 260, 61) + 0.35 * wnoise(X, Y, 70, 62)) * (1 - 0.7 * near)
     col = mix(col, garrigue, open_ * (0.55 + 0.45 * speck))
     col *= (0.75 + 0.5 * speck)[..., None]
     wood = smoothstep(0.2, 0.55, wnoise(X, Y, 650, 77) + 0.3 * wnoise(X, Y, 120, 78)) * smoothstep(250, 600, Z)
     wood = np.maximum(wood, 0.8 * gully * smoothstep(0.0, 0.4, wnoise(X, Y, 300, 79)))
+    wood = np.maximum(wood, 0.75 * near * smoothstep(-0.25, 0.25, wnoise(X, Y, 220, 80)))
     col = mix(col, pine, wood)
-    col = mix(col, straw, 0.7 * smoothstep(0.5, 0.95, wnoise(X, Y, 140, 41)) * smoothstep(700, 300, Z) * (1 - wood))
-    rock = np.clip(smoothstep(0.3, 0.75, slope) + 0.7 * crest * smoothstep(-0.2, 0.3, wnoise(X, Y, 180, 43)), 0, 1)
+    col = mix(col, straw, 0.7 * smoothstep(0.5, 0.95, wnoise(X, Y, 140, 41)) * smoothstep(700, 300, Z) * (1 - wood) * (1 - 0.85 * near))
+    rock = np.clip(smoothstep(0.3, 0.75, slope) + 0.7 * crest * smoothstep(-0.2, 0.3, wnoise(X, Y, 180, 43)), 0, 1) * (1 - 0.6 * near)
     col = mix(col, lime, rock * (0.5 + 0.5 * speck))
     # villages: a few dozen, on gentle ground, each a loose cluster of pale houses and red roofs
     vr = np.random.default_rng(SEED + 9)
