@@ -360,14 +360,17 @@ def far_material(tex, colours, layout):
     return m
 
 
-def landscape_material(textures, layers):
+def landscape_material(textures, layers, far_colours, far_grid):
     """M_Landscape: one scanned surface per layer, blended by the painted weights, tiled in world metres,
-    each broken up by its own colour at a much larger scale so the tiling does not show from the air."""
+    each broken up by its own colour at a much larger scale so the tiling does not show from the air.
+    Over its last 150 m it turns into the far land's own colours (far_colours, kit.py's picture), so the
+    village's ground and the hills beyond meet without a line."""
     m = new_material("M_Landscape")
     wp = node(m, unreal.MaterialExpressionWorldPosition, -2600, 0)
     xy = node(m, unreal.MaterialExpressionComponentMask, -2400, 0, r=True, g=True, b=False, a=False)
     link(wp, "", xy, "")
     acc = {}
+    detail = {}
     y = -1800
     for i, name in enumerate(layers):
         tex = textures[name]
@@ -388,19 +391,65 @@ def landscape_material(textures, layers):
         link(const(m, 1.35, -1550, y + 180), "", vary, "B")
         link(cm, "G", vary, "Alpha")
         col = mul(m, c, "RGB", vary, "", -1200, y)
+        detail[name] = c
         w = node(m, unreal.MaterialExpressionLandscapeLayerSample, -1200, y + 300, parameter_name=name)
         for key, src, out in (("col", col, ""), ("nor", n, "RGB"), ("arm", a, "RGB")):
             weighted = mul(m, src, out, w, "", -950, y + {"col": 0, "nor": 150, "arm": 300}[key])
             acc[key] = weighted if key not in acc else add(m, acc[key], "", weighted, "", -700, y + {"col": 0, "nor": 150, "arm": 300}[key])
         y += 700
-    to(acc["col"], "", unreal.MaterialProperty.MP_BASE_COLOR)
+    # --- the edge: world (cm, centred on the landscape) to village metres, then to the far picture's UVs
+    # (u west to east, v south to north; one pixel per far grid point, as kit.py writes it)
+    x0, y0, step, nx, ny, half = far_grid
+    wx = node(m, unreal.MaterialExpressionComponentMask, -2400, 3600, r=True, g=False, b=False, a=False)
+    wy = node(m, unreal.MaterialExpressionComponentMask, -2400, 3700, r=False, g=True, b=False, a=False)
+    link(wp, "", wx, "")
+    link(wp, "", wy, "")
+    # village x = world Y / 100 + half, village y = world X / 100 + half
+    u = add(m, mul(m, wy, "", const(m, 1.0 / (100.0 * step * nx), -2200, 3800), "", -2000, 3700), "",
+            const(m, ((half - x0) / step + 0.5) / nx, -2000, 3800), "", -1800, 3700)
+    v = add(m, mul(m, wx, "", const(m, 1.0 / (100.0 * step * ny), -2200, 3600), "", -2000, 3600), "",
+            const(m, ((half - y0) / step + 0.5) / ny, -2000, 3650), "", -1800, 3600)
+    uv = node(m, unreal.MaterialExpressionAppendVector, -1600, 3650)
+    link(u, "", uv, "A")
+    link(v, "", uv, "B")
+    far = node(m, unreal.MaterialExpressionTextureSample, -1400, 3650, texture=far_colours)
+    link(uv, "", far, "UVs")
+    # the far material's own break-up (0.8 .. 1.2 from a ground texture), here from the scrub layer's sample
+    fv = node(m, unreal.MaterialExpressionLinearInterpolate, -1200, 3800)
+    link(const(m, 0.8, -1350, 3850), "", fv, "A")
+    link(const(m, 1.2, -1350, 3900), "", fv, "B")
+    link(detail["scrub"], "G", fv, "Alpha")
+    farc = mul(m, far, "RGB", fv, "", -1000, 3650)
+    # distance (m) to the nearest edge: half - max(|X|, |Y|) / 100; weight 1 at the edge, 0 from 150 m in
+    ax = node(m, unreal.MaterialExpressionAbs, -2200, 3400)
+    ay = node(m, unreal.MaterialExpressionAbs, -2200, 3480)
+    link(wx, "", ax, "")
+    link(wy, "", ay, "")
+    mx = node(m, unreal.MaterialExpressionMax, -2000, 3440)
+    link(ax, "", mx, "A")
+    link(ay, "", mx, "B")
+    # (max/100 - (half - 150)) / 140, clamped
+    lin = add(m, mul(m, mx, "", const(m, 1.0 / (100.0 * 140.0), -1900, 3500), "", -1800, 3440), "",
+              const(m, -(half - 150.0) / 140.0, -1800, 3500), "", -1600, 3440)
+    sat = node(m, unreal.MaterialExpressionSaturate, -1400, 3440)
+    link(lin, "", sat, "")
+    edge = mul(m, sat, "", sat, "", -1200, 3440)  # eased: most of the change near the edge
+    col = node(m, unreal.MaterialExpressionLinearInterpolate, -600, 0)
+    link(acc["col"], "", col, "A")
+    link(farc, "", col, "B")
+    link(edge, "", col, "Alpha")
+    to(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     to(acc["nor"], "", unreal.MaterialProperty.MP_NORMAL)
     arm = acc["arm"]
     for ch, prop in (("r", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION), ("g", unreal.MaterialProperty.MP_ROUGHNESS)):
         mask = node(m, unreal.MaterialExpressionComponentMask, -400, 0 if ch == "r" else 150, r=ch == "r", g=ch == "g", b=False, a=False)
         link(arm, "", mask, "")
         to(mask, "", prop)
-    to(const(m, 0.35, -400, 300), "", unreal.MaterialProperty.MP_SPECULAR)
+    spec = node(m, unreal.MaterialExpressionLinearInterpolate, -400, 300)
+    link(const(m, 0.35, -550, 300), "", spec, "A")
+    link(const(m, 0.0, -550, 350), "", spec, "B")  # matte like the far land
+    link(edge, "", spec, "Alpha")
+    to(spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mel.recompile_material(m)
     return m
 
@@ -618,7 +667,6 @@ def build():
                               textures={"Color": textures[key]["color"], "Normal": textures[key]["normal"], "ARM": textures[key]["arm"]})
     for slot, (c, r, me, sp) in FLAT.items():
         mats[slot] = instance(m_flat, f"MI_{slot}", scalars={"Roughness": r, "Metallic": me, "Specular": sp}, vectors={"Color": c})
-    m_land = landscape_material(textures, layout["layers"])
     folder = f"{ROOT}/Far"
     import_file(os.path.join(SRC, "far_color.png"), folder, "T_FarColor")
     far_colours = lib.load_asset(f"{folder}/T_FarColor")
@@ -629,6 +677,8 @@ def build():
     far_colours.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
     far_colours.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
     lib.save_asset(far_colours.get_path_name())
+    # the far grid as kit.py lays it out: first x, first y, step, columns, rows; and the landscape's half size
+    m_land = landscape_material(textures, layout["layers"], far_colours, (-7000.0, -7000.0, 25.0, 641, 601, layout["size"] / 2))
     m_far = far_material(textures["scrub"]["color"], far_colours, layout)
     mats["far"] = m_far
     log("materials ready")
