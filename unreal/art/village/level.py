@@ -477,15 +477,16 @@ def sky_and_light():
     sc = sky.get_component_by_class(unreal.SkyLightComponent)
     sc.set_mobility(unreal.ComponentMobility.MOVABLE)
     setp(sc, real_time_capture=True)
-    fog = spawn(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 45000), label="HeightFog", folder="Village/Sky")
+    # haze that is thickest down toward the coast and thin up in the village
+    fog = spawn(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 30000), label="HeightFog", folder="Village/Sky")
     fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
-    setp(fc, fog_density=0.03, fog_height_falloff=0.12, enable_volumetric_fog=True,
+    setp(fc, fog_density=0.02, fog_height_falloff=0.2, enable_volumetric_fog=True,
          volumetric_fog_scattering_distribution=0.75, volumetric_fog_extinction_scale=0.6)
     spawn(unreal.VolumetricCloud, unreal.Vector(0, 0, 0), label="Clouds", folder="Village/Sky")
     pp = spawn(unreal.PostProcessVolume, unreal.Vector(0, 0, 0), label="PostProcess", folder="Village/Sky")
     pp.set_editor_property("unbound", True)
     s = pp.get_editor_property("settings")
-    for k, v in (("auto_exposure_min_brightness", 11.0), ("auto_exposure_max_brightness", 14.0), ("auto_exposure_bias", 0.3),
+    for k, v in (("auto_exposure_min_brightness", 12.5), ("auto_exposure_max_brightness", 15.5), ("auto_exposure_bias", 0.0),
                  ("bloom_intensity", 0.35), ("vignette_intensity", 0.3), ("motion_blur_amount", 0.0),
                  ("scene_fringe_intensity", 0.25), ("film_grain_intensity", 0.08)):
         try:
@@ -494,6 +495,17 @@ def sky_and_light():
         except Exception as e:
             log(f"post process {k}: {e}")
     pp.set_editor_property("settings", s)
+
+
+def relight():
+    """FPV_VILLAGE_LOOK=1: only the sun, sky, fog and camera look again, in the saved level (seconds, not minutes)."""
+    if not levels.load_level(MAP):
+        raise RuntimeError("could not open the level: build it first")
+    old = [a for a in actors.get_all_level_actors() if str(a.get_folder_path()) == "Village/Sky"]
+    actors.destroy_actors(old)
+    sky_and_light()
+    levels.save_current_level()
+    log("done")
 
 
 def build():
@@ -663,7 +675,7 @@ def build():
 try:
     if not SRC or not PH:
         raise RuntimeError("set FPV_VILLAGE_DIR and FPV_POLYHAVEN_DIR")
-    build()
+    relight() if os.environ.get("FPV_VILLAGE_LOOK") == "1" else build()
 except Exception:
     for line in traceback.format_exc().splitlines():
         unreal.log_error(f"FPVVILLAGE {line}")
