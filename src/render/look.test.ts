@@ -35,7 +35,7 @@ describe('surfaces', () => {
   it('gives house walls plaster, roofs tiles, the square paving and the main road asphalt', () => {
     const named = (name: string) => layout.buildings.find((b) => b.name === name)!;
     expect(surfaceOf(layout.buildings.find((b) => b.kind === 'block')!.colour).name).toBe('plaster');
-    expect(surfaceOf(named('Church').roof).name).toBe('roof');
+    expect(surfaceOf(named('Meeting hall').roof).name).toBe('roof');
     expect(surfaceOf(named('Bell tower').colour).name).toBe('stone');
     expect(surfaceOf(named('Parking garage').colour).name).toBe('concrete');
     expect(surfaceOf(0x123456).name).toBe('plain');
@@ -129,8 +129,8 @@ describe('indoor zones', () => {
     return { x: f.x, y: (b.place?.y ?? 0) + y, z: f.z };
   };
 
-  it('counts the café, church, shops, houses, garage and tower shaft as indoors', () => {
-    for (const name of ['Café', 'Church', 'Market shop', 'Main road shop', 'Lane house', 'Village house', 'Parking garage', 'Bell tower']) {
+  it('counts the café, meeting hall, shops, houses, garage and tower shaft as indoors', () => {
+    for (const name of ['Café', 'Meeting hall', 'Market shop', 'Main road shop', 'Lane house', 'Village house', 'Parking garage', 'Bell tower']) {
       expect(isInside(zones, centre(name)), name).toBe(true);
     }
     expect(isInside(zones, centre('Bell tower', 20))).toBe(true);

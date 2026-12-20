@@ -12,6 +12,17 @@ const FIELDS: { title: string; fields: Field[] }[] = [
     fields: [
       { key: 'raceLine', label: 'Line to the next gate', kind: 'toggle' },
       { key: 'raceGhost', label: 'Best-lap ghost', kind: 'toggle' },
+      {
+        key: 'tagLevel',
+        label: 'Ring tag bots',
+        kind: 'choice',
+        options: [
+          ['rookie', 'Rookie: slower, often miss'],
+          ['pilot', 'Pilot'],
+          ['ace', 'Ace: fast and sharp'],
+        ],
+      },
+      { key: 'tagBots', label: 'How many bots', kind: 'range', min: 1, max: 7, step: 1, unit: '' },
       { key: 'sound', label: 'Sounds', kind: 'toggle' },
     ],
   },
@@ -38,6 +49,7 @@ const FIELDS: { title: string; fields: Field[] }[] = [
     fields: [
       { key: 'stickMode', label: 'Stick mode', kind: 'choice', options: [['2', 'Mode 2: throttle on left'], ['1', 'Mode 1: throttle on right']] },
       { key: 'throttleStyle', label: 'Gamepad throttle', kind: 'choice', options: [['stick', 'Stick position (centre = 50%)'], ['hold', 'Holds when released']] },
+      { key: 'showSticks', label: 'Show sticks on screen', kind: 'toggle' },
     ],
   },
   {

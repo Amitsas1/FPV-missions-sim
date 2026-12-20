@@ -35,7 +35,7 @@ describe('gate race tracks', () => {
     for (const t of TRACKS) expect(Math.max(...load(t.id).gates.map((g) => g.w))).toBeLessThanOrEqual(t.biggest);
   });
 
-  it('the hard track goes through the café, the garage, the bell tower and the church', () => {
+  it('the hard track goes through the café, the garage, the bell tower and the meeting hall', () => {
     const { layout } = townWorld();
     const legs = trackLegs(load('hard'));
     const inside = (name: string) => {
@@ -52,7 +52,7 @@ describe('gate race tracks', () => {
         }),
       );
     };
-    for (const name of ['Café', 'Parking garage', 'tower', 'Church']) expect(inside(name), name).toBe(true);
+    for (const name of ['Café', 'Parking garage', 'tower', 'Meeting hall']) expect(inside(name), name).toBe(true);
   });
 
   it('the start is on the ground, facing the first gate', () => {

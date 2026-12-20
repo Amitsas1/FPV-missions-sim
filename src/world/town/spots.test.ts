@@ -9,11 +9,11 @@ import raw from '../../../public/missions/balloons.json?raw';
 const spots = parseSpots(JSON.parse(raw));
 
 describe('balloon spots in the village', () => {
-  it('has enough spots: plenty outside, and inside the café, garage, bell tower and church', () => {
+  it('has enough spots: plenty outside, and inside the café, garage, bell tower and meeting hall', () => {
     const inside = spots.filter((s) => s.inside);
     expect(spots.length - inside.length).toBeGreaterThanOrEqual(24);
     expect(inside.length).toBeGreaterThanOrEqual(8);
-    for (const b of ['Café', 'Parking garage', 'Bell tower', 'Church']) expect(inside.some((s) => s.name?.includes(b))).toBe(true);
+    for (const b of ['Café', 'Parking garage', 'Bell tower', 'Meeting hall']) expect(inside.some((s) => s.name?.includes(b))).toBe(true);
   });
 
   it('every spot has room, is out of the leaves and the traffic, and can be reached', () => {

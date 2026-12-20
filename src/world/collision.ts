@@ -193,6 +193,11 @@ export class CollisionWorld {
     return groundY + r;
   }
 
+  /** Are there leaves, a wire or washing at p or within `margin` (up to 1 m) of it? */
+  foliageNear(p: Vec3, margin: number): boolean {
+    return this.foliage ? this.foliage.near(p, margin) : false;
+  }
+
   /** How thick the leaves are at p: 0 outside every tree, up to 1 at a canopy's middle. */
   foliageAt(p: Vec3): number {
     return this.foliage ? this.foliage.density(p) : 0;
@@ -312,10 +317,12 @@ export class Foliage {
     private readonly cellSize = 16,
   ) {
     for (const z of zones) {
-      const x0 = Math.min(z.x, z.to?.x ?? z.x) - z.rx;
-      const x1 = Math.max(z.x, z.to?.x ?? z.x) + z.rx;
-      const z0 = Math.min(z.z, z.to?.z ?? z.z) - z.rx;
-      const z1 = Math.max(z.z, z.to?.z ?? z.z) + z.rx;
+      // filed with room to spare, so `near` can look a little way around
+      const pad = z.rx + NEAR_MAX;
+      const x0 = Math.min(z.x, z.to?.x ?? z.x) - pad;
+      const x1 = Math.max(z.x, z.to?.x ?? z.x) + pad;
+      const z0 = Math.min(z.z, z.to?.z ?? z.z) - pad;
+      const z1 = Math.max(z.z, z.to?.z ?? z.z) + pad;
       for (let x = Math.floor(x0 / cellSize); x <= Math.floor(x1 / cellSize); x++) {
         for (let k = Math.floor(z0 / cellSize); k <= Math.floor(z1 / cellSize); k++) {
           const key = cellKey(x, k);
@@ -327,8 +334,13 @@ export class Foliage {
     }
   }
 
+  /** Is p inside any zone, or within `margin` (up to 1 m) of one? */
+  near(p: Vec3, margin: number): boolean {
+    return this.density(p, Math.min(margin, NEAR_MAX)) > 0;
+  }
+
   /** 0 outside every zone, rising to 1 at a canopy's middle (or a tube's centre line). */
-  density(p: Vec3): number {
+  density(p: Vec3, margin = 0): number {
     const list = this.cells.get(cellKey(Math.floor(p.x / this.cellSize), Math.floor(p.z / this.cellSize)));
     if (!list) return 0;
     let best = 0;
@@ -344,11 +356,11 @@ export class Foliage {
         const dx = p.x - (z.x + ax * t);
         const dy = p.y - (z.y + ay * t);
         const dz = p.z - (z.z + az * t);
-        q = (dx * dx + dy * dy + dz * dz) / (z.rx * z.rx);
+        q = (dx * dx + dy * dy + dz * dz) / ((z.rx + margin) * (z.rx + margin));
       } else {
-        const dx = (p.x - z.x) / z.rx;
-        const dy = (p.y - z.y) / z.ry;
-        const dz = (p.z - z.z) / z.rx;
+        const dx = (p.x - z.x) / (z.rx + margin);
+        const dy = (p.y - z.y) / (z.ry + margin);
+        const dz = (p.z - z.z) / (z.rx + margin);
         q = dx * dx + dy * dy + dz * dz;
       }
       if (q < 1) best = Math.max(best, 1 - q);
@@ -356,6 +368,9 @@ export class Foliage {
     return best;
   }
 }
+
+/** The most `Foliage.near` looks around a point, m. */
+const NEAR_MAX = 1;
 
 function cellKey(x: number, z: number): number {
   // pack two signed 16-bit cell indices into one number

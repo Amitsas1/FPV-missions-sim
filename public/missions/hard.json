@@ -1,7 +1,7 @@
 {
   "id":"hard",
   "name":"Through the buildings",
-  "about":"Small gates through the café, the garage, the bell tower and the church. About 25 gates.",
+  "about":"Small gates through the café, the garage, the bell tower and the meeting hall. About 25 gates.",
   "laps":3,
   "start":{"x":10.8,"y":0.2,"z":11.9,"dir":182},
   "gates": [

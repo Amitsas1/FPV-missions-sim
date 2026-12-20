@@ -75,4 +75,24 @@ export class Sounds {
     // tidy up when done
     osc.onended = () => out.disconnect();
   }
+
+  /** Ring tag: a quick rising two-note chirp when you score, a falling buzz when you're scored on. */
+  tag(good: boolean): void {
+    const ctx = this.ctx;
+    if (!this.enabled || !ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = good ? 'triangle' : 'sawtooth';
+    const notes = good ? [660, 990] : [300, 200];
+    osc.frequency.setValueAtTime(notes[0], t);
+    osc.frequency.setValueAtTime(notes[1], t + 0.08);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(good ? 0.25 : 0.15, t + 0.01);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    osc.connect(env).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.22);
+    osc.onended = () => env.disconnect();
+  }
 }

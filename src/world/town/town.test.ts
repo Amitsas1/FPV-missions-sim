@@ -93,7 +93,7 @@ describe('village layout', () => {
   it('is a real village: lots of houses and the named places', () => {
     expect(layout.buildings.length).toBeGreaterThan(150);
     const names = layout.buildings.map((b) => b.name);
-    for (const n of ['Church', 'Bell tower', 'Café', 'Market shop', 'Main road shop', 'Lane house', 'Village house', 'Parking garage']) {
+    for (const n of ['Meeting hall', 'Bell tower', 'Café', 'Market shop', 'Main road shop', 'Lane house', 'Village house', 'Parking garage']) {
       expect(names).toContain(n);
     }
   });

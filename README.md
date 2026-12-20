@@ -8,7 +8,7 @@ Status: early prototype, built step by step. See the build order in the project 
 ## The village and its land
 
 A Lebanese mountain village on a spring afternoon, laid out like a real one: about 320 houses clustered
-round a church square on a long green hillside, strung along winding roads and lanes, each turned at its
+round a village square on a long green hillside, strung along winding roads and lanes, each turned at its
 own angle and standing at its own height on the slope, with stone retaining walls where the ground steps.
 Further out the houses thin to a few scattered over the farm terraces (flat steps held up by dry-stone
 walls). Behind, to the north, a big snowy mountain range about 5 km away fades into blue haze. The land
@@ -38,7 +38,8 @@ never).
 
 You start on the south side of the square, facing north. Around you:
 
-- **The church square** (44 × 44 m) with a fountain, the **church** on the north side, two **arcades**
+- **The village square** (44 × 44 m) with a fountain, the **meeting hall** on the north side (a dome, and a tall
+  minaret, about 36 m, on its front corner: the tallest thing in the village), two **arcades**
   to fly under on the west side, and the **bell tower** in the north-east corner: go in at the bottom
   door, zig-zag up the shaft through the holes in two wooden landings, past the bell, and out through the
   belfry.
@@ -46,7 +47,7 @@ You start on the south side of the square, facing north. Around you:
   road runs east and zig-zags up towards the mountain; the Old lane winds south down the terraces; the
   Valley road heads west and down the valley. **Lanes** branch off them through the village, between
   houses at different levels.
-- **Buildings you can fly into:** the church, the café on the square, the Market shop, the Main road
+- **Buildings you can fly into:** the meeting hall, the café on the square, the Market shop, the Main road
   shop, the Lane house and the Village house. Each has a door at the front and back and windows on every
   floor, each with a frame round it; the windows are open holes you can fly through. Inside are
   real-size rooms like the old Lebanese houses: painted walls (pale blue, cream, green, ochre or rose),
@@ -54,8 +55,8 @@ You start on the south side of the square, facing north. Around you:
   arch (1.4 m wide, 2.6 m high) between the front and back room. Stairs with a gap beside them lead to the
   next floor. The furniture is real 3D models (sofas, armchairs, rugs, kitchen tables and chairs, beds,
   café tables with plastic chairs, shop shelves, crates, plants); everything you see is solid. Upstairs,
-  fly out through a balcony door. The church has pews, a red carpet up the aisle, two rows of columns to
-  slalom, chandeliers and an altar at the back; its round-topped windows are coloured glass (solid), and
+  fly out through a balcony door. The meeting hall is one big open room, its floor covered wall to wall in rows of prayer rugs
+  (burgundy, brown, green and yellow), with two rows of columns to slalom, chandeliers and a plant in each corner; its round-topped windows are coloured glass (solid), and
   its doors are arched.
 - **The parking garage** on the Main road at the east edge of the village, its entrance on the road:
   three open decks on a grid of columns, parked cars, and a ramp up to each level. Climb all the ramps
@@ -78,7 +79,7 @@ You start on the south side of the square, facing north. Around you:
   north half of the square.
 
 **The look.** Photo textures (free CC0 ones from ambientCG, see `public/textures/CREDITS.md`) on every
-surface: plaster and sandstone on the houses, stone on the church and tower, clay roof tiles, cobbles on the square and
+surface: plaster and sandstone on the houses, stone on the meeting hall and tower, clay roof tiles, cobbles on the square and
 streets, asphalt on the Main road, concrete in the garage and patterned tiles on the floors inside. Each house keeps its
 own plaster colour. The sun casts shadows around you, under a blue sky with a few clouds, and the sky
 itself lights everything (bluer from above, brighter towards the sun; car paint reflects it). Rooms are darker
@@ -100,7 +101,10 @@ and on. To go back to the start: Shift+R, hold B, or hold RESET.
 
 **The OSD** is laid out like Betaflight's: flight mode (AIR / ACRO / ANGL), height, g-force and speed top left,
 the craft name top centre, the battery top right, the FLY and ON timers bottom left, and side bars with an
-artificial horizon around the crosshair. The battery is a 1300 mAh 6S LiPo: the current comes from how fast
+artificial horizon around the crosshair. Flying with a controller or a radio, two small boxes at the bottom
+centre show where your sticks are, laid out as on the controller (Mode 2: throttle and yaw on the left; Mode 1
+swaps throttle and pitch); throttle off is the bottom of its box. Settings → Controller → Show sticks on screen
+turns them off. The battery is a 1300 mAh 6S LiPo: the current comes from how fast
 the motors spin (about 12 A in a hover, over 100 A on a full-throttle punch), and the voltage per cell sags
 under load and recovers when you let off, more as the pack empties. It warns LOW BATTERY below 3.5 V a cell
 and LAND NOW below 3.3 V. Going back to the start puts in a fresh pack; continuing after a crash keeps
@@ -159,9 +163,9 @@ Esc → **Missions** → **Gate race** → pick a track and press **Start**. Thr
 
 | Track | Gates | Where |
 | --- | --- | --- |
-| Easy · Square and roofs | 9 | big gates round the church square and over the roofs |
+| Easy · Square and roofs | 9 | big gates round the village square and over the roofs |
 | Medium · Streets and traffic | 22 | down the streets, under the wires, past the moving cars |
-| Hard · Through the buildings | 25 | small gates through the café, the church, the parking garage and up the bell tower |
+| Hard · Through the buildings | 25 | small gates through the café, the meeting hall, the parking garage and up the bell tower |
 
 - The quad waits at the start. **Arm** to start the 3-2-1 countdown; the clock starts at GO.
 - The next gate glows yellow (the one after it faintly white). A **dotted yellow line** runs from the
@@ -188,7 +192,7 @@ Ten balloons are hidden round the village, a different ten every time (from 35 p
 | | Easy | Hard |
 | --- | --- | --- |
 | Balloons | big (about 1 m) | small (about half that) |
-| Where | all outdoors: streets, roofs, under arches, high over the lanes | some inside the café, garage, bell tower and church |
+| Where | all outdoors: streets, roofs, under arches, high over the lanes | some inside the café, garage, bell tower and meeting hall |
 | Wind | they only bob | the outdoor ones drift on their strings |
 | Help | a marker with the distance over every balloon on screen, and an arrow to the nearest when none is | nothing, unless you take a hint |
 | Clock | counts up until all 10 are popped | 4 minutes; the score is how many you popped, then the time left |
@@ -202,20 +206,46 @@ Ten balloons are hidden round the village, a different ten every time (from 35 p
 
 The places are in `public/missions/balloons.json` (each with its height; those inside also have the way in).
 
+## Ring tag
+
+Esc → **Missions** → **Ring tag** → **Start**. Pick the bots first, a little further down: **Ring tag bots**
+(Rookie, Pilot or Ace) and **How many bots** (1–7, 3 to begin with). Everyone starts on the village square;
+arm to start the 3-2-1 countdown. The bots wait for GO too.
+
+- Every quad trails a ring 2.5 m behind it, along the path it flew. **Fly through someone else's ring:**
+  +1 for you, −1 for them. Fly through it yourself: a ring sweeping over a hovering quad doesn't count.
+- A ring that was just flown through goes **dark** for 3 seconds (it can't be scored again yet). After a
+  crash, your ring is dark until 3 seconds after you continue. Scoring lights your own ring again.
+- **5 minutes**, most points wins. The scoreboard is down the right; the results show at the end.
+- A small **green flash** round the edge of the screen when you score, **red** when someone scores on you.
+- The bots fly the same quad as you, in Angle mode, through the same village (outdoors), and follow your
+  **Crashes** setting: they crash too, then go on after 2 seconds. Each has its colour and name over it.
+- Shift+R (hold B, hold RESET) starts a new round.
+
+| | Rookie | Pilot | Ace |
+| --- | --- | --- | --- |
+| Top speed | 7 m/s | 11 m/s | 16 m/s |
+| Tilt | 25° | 35° | 50° |
+| Reaction | 0.35 s | 0.2 s | 0.08 s |
+| Runs away when chased | often | sometimes | seldom |
+
+The bots find their way with a map of the village (`public/missions/nav.json`): about 7,000 waypoints
+over the streets and roofs, every link between them checked clear of walls, leaves and wires.
+
 ## Code map
 
 - `src/flight/` — the flight model and flight controller. No Three.js, fully unit-tested.
   All feel settings live in `src/flight/config.ts`.
-- `src/game/drone.ts` — one drone: flight model + arming + crashes (player and, later, bots).
+- `src/game/drone.ts` — one drone: flight model + arming + crashes (the player and every bot).
 - `src/world/terrain.ts` — the land as a height function (hillside, terraces, the mountain, the village
   shelf and the roads carved in), and the drone's sphere against its 1 m triangles. `src/world/noise.ts`:
-  the noise it is made from. `src/world/town/roads.ts`: the roads, the lanes and the church square.
+  the noise it is made from. `src/world/town/roads.ts`: the roads, the lanes and the village square.
 - `src/world/` — collision boxes (which can be turned to any angle) and the soft places: trees' leaves,
   wires and washing (`Foliage`). `src/world/town/`: `layout.ts` (the
   village as data: where every building stands, its angle, height and level plot), `place.ts` (turning
   and raising a building onto its plot),
   `buildingGen.ts` (buildings → walls with door and window holes, floors, roofs), `houses.ts` (the
-  village houses' styles: walls, windows, hip roofs, balconies, the roof clutter, the church dome),
+  village houses' styles: walls, windows, hip roofs, balconies, the roof clutter, the meeting hall's dome and minaret),
   `trees.ts` (where the trees grow, their trunks and canopies), `clutter.ts` (where the parked cars,
   power poles and wires, bins, junk, rubble, café terrace, benches, market stalls and string lights
   go), `cars.ts` and `moped.ts` (the cars and mopeds, built in code), `traffic.ts` (the traffic's loop,
@@ -223,7 +253,7 @@ The places are in `public/missions/balloons.json` (each with its height; those i
   landed quad; the cars are moving solid boxes in the collision world),
   `interiors.ts` (rooms, arches, stairs, painted ceilings, rugs and where the furniture goes),
   `furniture.ts` (the furniture and outdoor prop models and their sizes), `arches.ts` (round-topped openings and the
-  church's coloured glass), `garage.ts` (the parking garage),
+  meeting hall's coloured glass), `garage.ts` (the parking garage),
   `frame.ts` (a building's own front/back coordinates), `built.ts` (boxes, walls and ramps),
   `meshData.ts` (walls, ramps and flat shapes → triangles with texture coordinates), `townScene.ts`
   (draws it all as one mesh, one draw call per surface, plus a plain mesh for the small details, and the
@@ -249,6 +279,13 @@ The places are in `public/missions/balloons.json` (each with its height; those i
   strings, the pop), `src/render/dottedLine.ts` (the dotted guide line, shared with the gate race),
   `src/ui/sound.ts` (the pop sound), `src/world/town/spotCheck.ts` (checks every balloon place has room
   and can be reached; used by the tests).
+- Ring tag: `src/game/ringTag.ts` (the trailing ring, flying through one, scores, dark rings, the
+  round), `src/tagMode.ts` (a game in the village), `src/render/tagView.ts` (the bots' quads and the
+  rings). The bots, in `src/game/bots/`: `navGraph.ts` (the waypoint map: nearest waypoint, shortest
+  way), `navRules.ts` (how the map was made, checked by its tests), `autopilot.ts` (turns "fly this way at
+  this speed" into stick positions, on the real flight model), `bot.ts` (one bot: finds its way, cuts
+  corners it can see past, brakes for walls and leaves, continues after a crash; Rookie, Pilot, Ace),
+  `tagBrain.ts` (chase a ring from behind, or run).
 - `src/render/`, `src/ui/`, `src/input/` — drawing, on-screen display, controls.
 
 ## Run it

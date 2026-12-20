@@ -1,5 +1,6 @@
 import { type FlightProfile, type RateCurve, type Toughness, RATE_PRESETS } from '../flight/config';
 import type { FlightMode } from '../flight/controller';
+import type { BotLevel } from '../game/bots/bot';
 
 /** Everything the player can change, saved in this browser (localStorage). */
 export interface Settings {
@@ -27,14 +28,19 @@ export interface Settings {
   fov: number;
   camera: 'fpv' | 'chase';
   showHelp: boolean;
+  /** Two boxes at the bottom of the screen showing where the sticks are (controller and radio). */
+  showSticks: boolean;
   /** Graphics: 'auto' = Low on phones and tablets, High on computers. */
   quality: 'auto' | 'low' | 'high' | 'ultra';
   /** Gate race: a dotted line from the quad to the next gate. */
   raceLine: boolean;
   /** Gate race: fly against a ghost of your best lap. */
   raceGhost: boolean;
-  /** Game sounds (balloon pops). */
+  /** Game sounds (balloon pops, ring tag). */
   sound: boolean;
+  /** Ring tag: how many bots (1–7) and how good they are. */
+  tagBots: number;
+  tagLevel: BotLevel;
   /** Touch sticks: radius, and distance from the side and bottom edges (CSS px). */
   stickSize: number;
   stickInsetX: number;
@@ -55,10 +61,13 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   fov: 110,
   camera: 'fpv',
   showHelp: true,
+  showSticks: true,
   quality: 'auto',
   raceLine: true,
   raceGhost: true,
   sound: true,
+  tagBots: 3,
+  tagLevel: 'pilot',
   stickSize: 70,
   stickInsetX: 40,
   stickInsetY: 30,
@@ -149,10 +158,13 @@ export function sanitize(s: Settings): Settings {
     fov: num(s.fov, 70, 150, DEFAULT_SETTINGS.fov),
     camera: s.camera === 'chase' ? 'chase' : 'fpv',
     showHelp: s.showHelp !== false,
+    showSticks: s.showSticks !== false,
     quality: s.quality === 'low' || s.quality === 'high' || s.quality === 'ultra' ? s.quality : 'auto',
     raceLine: s.raceLine !== false,
     raceGhost: s.raceGhost !== false,
     sound: s.sound !== false,
+    tagBots: Math.round(num(s.tagBots, 1, 7, DEFAULT_SETTINGS.tagBots)),
+    tagLevel: s.tagLevel === 'rookie' || s.tagLevel === 'ace' ? s.tagLevel : 'pilot',
     stickSize: num(s.stickSize, 45, 120, DEFAULT_SETTINGS.stickSize),
     stickInsetX: num(s.stickInsetX, 0, 250, DEFAULT_SETTINGS.stickInsetX),
     stickInsetY: num(s.stickInsetY, 0, 200, DEFAULT_SETTINGS.stickInsetY),

@@ -41,6 +41,8 @@ export const HOUSE_COLOURS = {
   shutter: [0x55704f, 0x4f6d6c, 0x6e4b33, 0x7d8a6a] as const,
   /** Iron railings, window grilles and the steel bars. */
   iron: 0x2e2c2a,
+  /** The gold finial on the minaret's spire. */
+  gold: 0xd4af37,
   rebar: 0x5b3b2b,
   tank: [0x26282a, 0xe6e4de, 0x2f5f8a] as const,
   solar: 0x1d2a44,
@@ -644,8 +646,8 @@ function railing(out: Built, face: Face, s0: number, s1: number, y: number, dept
 }
 
 /**
- * The church's dome: an eight-sided drum on the roof with a dome on top and
- * a small cross. Drawn as rings of flat faces, solid as a stack of boxes.
+ * The church's dome: a twelve-sided drum on the roof with a dome on top.
+ * Drawn as rings of flat faces, solid as a stack of boxes.
  */
 export function churchDome(out: Built, cx: number, cz: number, y: number, r: number, colour: number, roof: number): void {
   const sides = 12;
@@ -681,8 +683,85 @@ export function churchDome(out: Built, cx: number, cz: number, y: number, r: num
     const y1 = y + drum + r * 0.85 * Math.sin((Math.PI / 2) * ((k + 1) / steps));
     out.parts.push({ b: box(cx - rr, y0, cz - rr, cx + rr, y1, cz + rr), colour, solid: true, drawn: false });
   }
-  // the cross on top
-  const top = y + drum + r * 0.85;
-  addBox(out, box(cx - 0.06, top, cz - 0.06, cx + 0.06, top + 1.6, cz + 0.06), HOUSE_COLOURS.iron);
-  addBox(out, box(cx - 0.45, top + 1.0, cz - 0.06, cx + 0.45, top + 1.12, cz + 0.06), HOUSE_COLOURS.iron);
+}
+
+/** The minaret's size, metres: from the roof it stands on to the tip of its spire. */
+export const MINARET = { base: 2.8, baseHeight: 3, shaft: 1.1, shaftTop: 16, balcony: 1.7, upper: 0.9, upperTop: 20.5, spire: 4.2, finial: 1.0 };
+
+/**
+ * A minaret on a flat roof: a square base, a tall eight-sided shaft, a
+ * balcony with a parapet round it, a slimmer upper shaft and a pointed
+ * spire with a small gold finial. (cx, cz) is its centre and y the roof
+ * it stands on. Drawn as rings of flat faces, solid as a stack of boxes.
+ */
+export function minaret(out: Built, cx: number, cz: number, y: number, colour: number, spire: number, trim: number): void {
+  const m = MINARET;
+  const sides = 8;
+  const corner = (rad: number, h: number, i: number): number[] => {
+    const a = (2 * Math.PI * (i + 0.5)) / sides;
+    return [cx + rad * Math.cos(a), h, cz + rad * Math.sin(a)];
+  };
+  /** The sides between two rings (radius, height), sloping in or out. */
+  const band = (r0: number, y0: number, r1: number, y1: number, c: number): void => {
+    for (let i = 0; i < sides; i++) {
+      const a = (2 * Math.PI * (i + 1)) / sides;
+      const up = (r0 - r1) / Math.max(0.01, y1 - y0);
+      addPoly(out, [corner(r0, y0, i), corner(r0, y0, i + 1), corner(r1, y1, i + 1), corner(r1, y1, i)], [Math.cos(a), up, Math.sin(a)], c);
+    }
+  };
+  /** A flat eight-sided lid, facing up or down. */
+  const lid = (rad: number, h: number, up: boolean, c: number): void => {
+    const pts = Array.from({ length: sides }, (_, i) => corner(rad, h, i));
+    addPoly(out, up ? pts : pts.reverse(), [0, up ? 1 : -1, 0], c);
+  };
+  // edge of the inside square of an eight-sided ring (what you bounce off)
+  const inner = (rad: number): number => rad * Math.cos(Math.PI / sides);
+
+  // the square base on the roof
+  const hb = m.base / 2;
+  const b0 = y;
+  const b1 = y + m.baseHeight;
+  // (a cornice round its top, the base a little in from it so nothing overhangs the walls below)
+  addBox(out, box(cx - hb + 0.1, b0, cz - hb + 0.1, cx + hb - 0.1, b1 - 0.2, cz + hb - 0.1), colour);
+  addBox(out, box(cx - hb, b1 - 0.2, cz - hb, cx + hb, b1, cz + hb), trim);
+  // the tall shaft
+  const s1 = y + m.shaftTop;
+  band(m.shaft, b1, m.shaft, s1 - 0.6, colour);
+  out.parts.push({ b: box(cx - inner(m.shaft), b1, cz - inner(m.shaft), cx + inner(m.shaft), s1, cz + inner(m.shaft)), colour, solid: true, drawn: false });
+  // the balcony: corbels widening out under it, the floor, and a parapet round it
+  band(m.shaft, s1 - 0.6, m.balcony, s1, trim);
+  lid(m.balcony, s1, true, trim);
+  const wall = 0.12;
+  band(m.balcony, s1, m.balcony, s1 + 1.0, colour);
+  band(m.balcony - wall, s1 + 1.0, m.balcony - wall, s1, colour);
+  for (let i = 0; i < sides; i++) {
+    addPoly(out, [corner(m.balcony - wall, s1 + 1.0, i), corner(m.balcony - wall, s1 + 1.0, i + 1), corner(m.balcony, s1 + 1.0, i + 1), corner(m.balcony, s1 + 1.0, i)], [0, 1, 0], trim);
+  }
+  const rb = inner(m.balcony);
+  out.parts.push({ b: box(cx - rb, s1 - 0.6, cz - rb, cx + rb, s1, cz + rb), colour, solid: true, drawn: false });
+  for (const [x0, z0, x1, z1] of [
+    [cx - rb, cz - rb, cx + rb, cz - rb + wall],
+    [cx - rb, cz + rb - wall, cx + rb, cz + rb],
+    [cx - rb, cz - rb, cx - rb + wall, cz + rb],
+    [cx + rb - wall, cz - rb, cx + rb, cz + rb],
+  ]) {
+    out.parts.push({ b: box(x0, s1, z0, x1, s1 + 1.0, z1), colour, solid: true, drawn: false });
+  }
+  // the slimmer upper shaft, with a ledge where the spire starts
+  const u1 = y + m.upperTop;
+  band(m.upper, s1, m.upper, u1, colour);
+  out.parts.push({ b: box(cx - inner(m.upper), s1, cz - inner(m.upper), cx + inner(m.upper), u1, cz + inner(m.upper)), colour, solid: true, drawn: false });
+  const ledge = m.upper + 0.15;
+  band(ledge, u1, ledge, u1 + 0.2, trim);
+  lid(ledge, u1, false, trim);
+  // the pointed spire, then a gold finial on its tip
+  const tip = u1 + 0.2 + m.spire;
+  band(ledge, u1 + 0.2, 0.0001, tip, spire);
+  const steps = 4;
+  for (let k = 0; k < steps; k++) {
+    const rr = inner(ledge) * (1 - (k + 0.5) / steps);
+    out.parts.push({ b: box(cx - rr, u1 + 0.2 + (m.spire * k) / steps, cz - rr, cx + rr, u1 + 0.2 + (m.spire * (k + 1)) / steps, cz + rr), colour, solid: true, drawn: false });
+  }
+  addBox(out, box(cx - 0.04, tip - 0.1, cz - 0.04, cx + 0.04, tip + m.finial, cz + 0.04), HOUSE_COLOURS.gold);
+  addBox(out, box(cx - 0.12, tip + 0.35, cz - 0.12, cx + 0.12, tip + 0.59, cz + 0.12), HOUSE_COLOURS.gold);
 }

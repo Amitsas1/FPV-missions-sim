@@ -28,6 +28,10 @@ export interface MissionHud {
   results: string;
   /** Markers over things to find (Easy balloon hunt); empty for none. */
   markers: HudMarker[];
+  /** A scoreboard down the right side (ring tag): one line each, yours marked. */
+  board?: { text: string; colour: string; me: boolean }[];
+  /** A short flash round the screen's edge: green when you scored, red when scored on. A new id flashes again. */
+  flash?: { kind: 'good' | 'bad'; id: number };
 }
 
 /** Shown top centre, like the craft name set in Betaflight. */
@@ -46,6 +50,7 @@ const HORIZON_LIMIT = 105;
  *   top right    battery: cell voltage (sags under load), current, mAh used
  *   centre       crosshair, side bars and the artificial horizon
  *   bottom left  FLY and ON timers
+ *   bottom centre where the two sticks are (controller and radio only)
  *
  * Plain HTML/SVG over the 3D view.
  */
@@ -74,9 +79,16 @@ export class Osd {
   private readonly raceBig: HTMLDivElement;
   private readonly raceResults: HTMLDivElement;
   private readonly marks: HTMLDivElement;
+  private readonly board: HTMLDivElement;
+  private readonly flashEl: HTMLDivElement;
+  private flashId = 0;
+  private flashTimer = 0;
   private readonly arrow: SVGGElement;
   private readonly last = new Map<Element, string>();
   private lastPad = '';
+  private readonly sticksBox: HTMLDivElement;
+  /** The dot on each stick box: left, right. */
+  private readonly stickDots: SVGCircleElement[];
 
   constructor(parent: HTMLElement) {
     this.root = el('div', 'osd', parent);
@@ -138,6 +150,23 @@ export class Osd {
     this.raceResults = el('div', 'osd-results', this.root);
     this.raceSplit.hidden = this.raceBig.hidden = this.raceResults.hidden = true;
     this.marks = el('div', 'osd-marks', this.root);
+    this.board = el('div', 'osd-board', this.root);
+    this.board.hidden = true;
+    this.flashEl = el('div', 'osd-flash', this.root);
+
+    // bottom centre: the two sticks, as boxes with a dot where each stick is
+    this.sticksBox = el('div', 'osd-sticks', this.root);
+    this.sticksBox.hidden = true;
+    this.stickDots = [0, 1].map(() => {
+      const box = document.createElementNS(SVG, 'svg');
+      box.setAttribute('viewBox', '-50 -50 100 100');
+      box.innerHTML =
+        '<rect x="-46" y="-46" width="92" height="92" rx="6"/>' +
+        '<line x1="-8" y1="0" x2="8" y2="0"/><line x1="0" y1="-8" x2="0" y2="8"/>' +
+        '<circle class="osd-stick-dot" r="9"/>';
+      this.sticksBox.appendChild(box);
+      return box.querySelector('circle') as SVGCircleElement;
+    });
 
     this.status = el('div', 'osd-status', this.root);
     this.warn = el('div', 'osd-warn', this.root);
@@ -172,7 +201,16 @@ export class Osd {
       this.arrow.setAttribute('visibility', 'hidden');
       this.last.delete(this.arrow);
       this.setMarkers([]);
+      this.setBoard(undefined);
       return;
+    }
+    this.setBoard(h.board);
+    if (h.flash && h.flash.id !== this.flashId) {
+      this.flashId = h.flash.id;
+      this.flashEl.className = `osd-flash ${h.flash.kind} on`;
+      window.clearTimeout(this.flashTimer);
+      // on for a moment, then it fades out (CSS transition)
+      this.flashTimer = window.setTimeout(() => this.flashEl.classList.remove('on'), 90);
     }
     this.text(this.raceLine, h.line);
     this.text(this.raceClock, h.clock);
@@ -185,6 +223,54 @@ export class Osd {
     if (this.set(this.arrow, arrow)) {
       this.arrow.setAttribute('visibility', h.arrow === null ? 'hidden' : 'visible');
       if (h.arrow !== null) this.arrow.setAttribute('transform', arrow);
+    }
+  }
+
+  /**
+   * Where the sticks are, drawn as two boxes at the bottom, the way they sit
+   * on the controller: Mode 2 has throttle and yaw on the left, pitch and
+   * roll on the right; Mode 1 swaps throttle and pitch. null hides them.
+   * Throttle 0 is the bottom of its box.
+   */
+  setSticks(s: StickInput | null, mode: 1 | 2): void {
+    if (!s) {
+      if (!this.sticksBox.hidden) this.sticksBox.hidden = true;
+      return;
+    }
+    this.sticksBox.hidden = false;
+    const thr = s.throttle * 2 - 1;
+    const [ly, ry] = mode === 2 ? [thr, s.pitch] : [s.pitch, thr];
+    this.placeDot(this.stickDots[0], s.yaw, ly);
+    this.placeDot(this.stickDots[1], s.roll, ry);
+  }
+
+  /** x right, y up, each -1..1, inside its box. */
+  private placeDot(dot: SVGCircleElement, x: number, y: number): void {
+    const c = (v: number): string => (Math.max(-1, Math.min(1, v)) * 37).toFixed(1);
+    const at = `${c(x)} ${c(-y)}`;
+    if (!this.set(dot, at)) return;
+    dot.setAttribute('cx', c(x));
+    dot.setAttribute('cy', c(-y));
+  }
+
+  /** The scoreboard lines, reusing the elements. */
+  private setBoard(lines: MissionHud['board']): void {
+    const b = this.board;
+    if (!lines || lines.length === 0) {
+      if (!b.hidden) b.hidden = true;
+      return;
+    }
+    b.hidden = false;
+    const kids = b.children;
+    while (kids.length < lines.length) el('div', '', b);
+    for (let i = 0; i < kids.length; i++) {
+      const e = kids[i] as HTMLDivElement;
+      const l = lines[i];
+      e.hidden = !l;
+      if (!l) continue;
+      if (e.textContent !== l.text) e.textContent = l.text;
+      e.style.color = l.colour;
+      e.className = l.me ? 'me' : '';
     }
   }
 
