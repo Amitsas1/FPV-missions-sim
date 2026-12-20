@@ -80,7 +80,7 @@ export const LANDING = {
 };
 
 /** What a delivery drone is doing. */
-export type DeliveryState = 'fly' | 'seek' | 'down' | 'landed' | 'up';
+export type DeliveryState = 'fly' | 'seek' | 'down' | 'landed' | 'up' | 'gone';
 
 /** The room a loop keeps from walls, leaves and wires, and from the other loops. */
 export const DELIVERY_ROOM = {
@@ -102,6 +102,44 @@ export interface DeliveryRouteData {
   points: [number, number, number][];
   /** Indices into points. */
   stops: number[];
+  /** An open path (from its first point to its last), not a loop. */
+  open?: boolean;
+}
+
+/**
+ * A way into the village for the chase game: from high over the edge of the
+ * village (`from`) straight down a gentle slope to point `join` of loop
+ * `loop`, then on round that loop.
+ */
+export interface DeliveryEntryData {
+  loop: number;
+  join: number;
+  from: [number, number, number];
+}
+
+/** How long an entry path goes on round its loop after joining it, m (more than a search can use at top speed). */
+export const ENTRY_LENGTH = 1500;
+
+/** The open path of an entry: the straight glide in (points 1 m apart), then round its loop until ENTRY_LENGTH. */
+export function entryPath(loops: DeliveryRouteData[], e: DeliveryEntryData): DeliveryRouteData {
+  const loop = loops[e.loop].points;
+  const P = loop[e.join];
+  const [fx, fy, fz] = e.from;
+  const L = Math.hypot(P[0] - fx, P[1] - fy, P[2] - fz);
+  const n = Math.max(1, Math.round(L));
+  const points: [number, number, number][] = [];
+  for (let k = 0; k < n; k++) {
+    const t = k / n;
+    points.push([fx + (P[0] - fx) * t, fy + (P[1] - fy) * t, fz + (P[2] - fz) * t]);
+  }
+  let along = 0;
+  for (let k = 0; along < ENTRY_LENGTH; k++) {
+    const a = loop[(e.join + k) % loop.length];
+    const b = loop[(e.join + k + 1) % loop.length];
+    points.push(a);
+    along += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  }
+  return { points, stops: [], open: true };
 }
 
 const scratch: Contact[] = [];
@@ -144,9 +182,12 @@ export class DeliveryRoute {
   readonly length: number;
   readonly n: number;
   readonly stops: number[];
+  /** An open path, not a loop: it ends at its last point. */
+  readonly open: boolean;
 
   constructor(data: DeliveryRouteData) {
     const pts = data.points;
+    this.open = data.open === true;
     const n = (this.n = pts.length);
     this.x = Float64Array.from(pts, (p) => p[0]);
     this.y = Float64Array.from(pts, (p) => p[1]);
@@ -157,8 +198,8 @@ export class DeliveryRoute {
     this.stops = [...data.stops].sort((a, b) => a - b);
     this.yaw = new Float64Array(n);
     for (let i = 0; i < n; i++) {
-      const a = (i - 1 + n) % n;
-      const b = (i + 1) % n;
+      const a = this.near(i, -1);
+      const b = this.near(i, 1);
       this.yaw[i] = Math.atan2(-(this.x[b] - this.x[a]), -(this.z[b] - this.z[a]));
     }
     const D = DELIVERY;
@@ -167,13 +208,13 @@ export class DeliveryRoute {
       // how sharply it bends here: the sharpest over a couple of metres each way
       let k = 0;
       for (let o = -2; o <= 2; o++) {
-        const a = (i + o + n) % n;
-        const b = (a + 1) % n;
-        k = Math.max(k, Math.abs(angleDiff(this.yaw[b], this.yaw[a])) / Math.max(this.gap(a), 0.2));
+        const a = this.near(i, o);
+        const b = this.near(a, 1);
+        if (a !== b) k = Math.max(k, Math.abs(angleDiff(this.yaw[b], this.yaw[a])) / Math.max(this.gap(a), 0.2));
       }
       // and how steeply it climbs
-      const a = (i - 2 + n) % n;
-      const b = (i + 2) % n;
+      const a = this.near(i, -2);
+      const b = this.near(i, 2);
       const slope = Math.abs(this.y[b] - this.y[a]) / Math.max(Math.hypot(this.x[b] - this.x[a], this.z[b] - this.z[a]), 0.5);
       let v = D.top;
       if (k > 1e-4) v = Math.min(v, Math.sqrt(D.sideAcc / k), D.turnRate / k);
@@ -182,15 +223,22 @@ export class DeliveryRoute {
     }
     // brake gently before each bend (twice round, as it is a loop)
     for (let pass = 0; pass < 2; pass++) {
-      for (let i = n - 1; i >= 0; i--) {
+      for (let i = this.open ? n - 2 : n - 1; i >= 0; i--) {
         const next = this.limit[(i + 1) % n];
         this.limit[i] = Math.min(this.limit[i], Math.sqrt(next * next + 2 * D.brake * this.gap(i)));
       }
     }
   }
 
-  /** Distance from point i to the next one. */
+  /** The point o on from i: round the loop, or stopping at the ends of an open path. */
+  near(i: number, o: number): number {
+    const j = i + o;
+    return this.open ? Math.max(0, Math.min(this.n - 1, j)) : ((j % this.n) + this.n) % this.n;
+  }
+
+  /** Distance from point i to the next one (none after the end of an open path). */
   private gap(i: number): number {
+    if (this.open && i >= this.n - 1) return 0;
     const j = (i + 1) % this.n;
     return Math.hypot(this.x[j] - this.x[i], this.y[j] - this.y[i], this.z[j] - this.z[i]);
   }
@@ -200,8 +248,10 @@ export class DeliveryRoute {
     return this.wrap(this.at[b] - this.at[a]);
   }
 
+  /** s as a distance along: round the loop, or held to the ends of an open path. */
   wrap(s: number): number {
     const L = this.length;
+    if (this.open) return Math.max(0, Math.min(L, s));
     return ((s % L) + L) % L;
   }
 
@@ -222,12 +272,12 @@ export class DeliveryRoute {
   pose(s: number, out: { x: number; y: number; z: number; yaw: number }): void {
     const t = this.wrap(s);
     const i = this.index(t);
-    const j = (i + 1) % this.n;
+    const j = this.near(i, 1);
     const span = (j === 0 ? this.length : this.at[j]) - this.at[i];
-    const f = span > 1e-9 ? (t - this.at[i]) / span : 0;
+    const f = span > 1e-9 ? Math.min(1, (t - this.at[i]) / span) : 0;
     // a smooth curve through the points (Catmull-Rom), so it never jerks at one
-    const h = (i - 1 + this.n) % this.n;
-    const k = (j + 1) % this.n;
+    const h = this.near(i, -1);
+    const k = this.near(j, 1);
     out.x = curve(this.x[h], this.x[i], this.x[j], this.x[k], f);
     out.y = curve(this.y[h], this.y[i], this.y[j], this.y[k], f);
     out.z = curve(this.z[h], this.z[i], this.z[j], this.z[k], f);
@@ -236,13 +286,17 @@ export class DeliveryRoute {
 
   limitAt(s: number): number {
     const i = this.index(s);
-    return Math.min(this.limit[i], this.limit[(i + 1) % this.n]);
+    return Math.min(this.limit[i], this.limit[this.near(i, 1)]);
   }
 }
 
 /** One delivery drone on its loop. */
 export interface DeliveryDrone {
   route: DeliveryRoute;
+  /** Its own loop (the chase game sends it along an entry path instead). */
+  readonly home: DeliveryRoute;
+  /** The chase game: seconds left looking for its address before it lands to deliver (Infinity: not looking). */
+  search: number;
   /** How far along its loop, m, and its speed along it, m/s. */
   s: number;
   v: number;
@@ -268,6 +322,9 @@ export interface DeliveryDrone {
   mover: Mover;
 }
 
+/** The chase game: how long a drone searches for its address before landing there, s. */
+export const SEARCH = { min: 20, max: 40 };
+
 /** The solid boxes in the drone's own frame. */
 export function deliveryBoxes(): AABB[] {
   const S = DELIVERY_SIZE;
@@ -290,8 +347,13 @@ export interface LandingGround {
 export class Deliveries {
   readonly drones: DeliveryDrone[];
   private lookClock = 0;
-  /** The parcel game is on: drones with a parcel are soft to touch. */
+  /** The parcel game or the chase is on: drones with a parcel are soft to touch. */
   private game = false;
+  /** The chase is on: the drones come in one by one along entry paths. */
+  private chase = false;
+  /** The ways into the village for the chase, and which loop each joins. */
+  private readonly entryRoutes: DeliveryRoute[];
+  readonly entryLoops: number[];
   private ground: LandingGround | null = null;
   private readonly lanes = new Map<number, { x: number; z: number }[]>();
   private readonly starts: number[];
@@ -302,7 +364,9 @@ export class Deliveries {
    */
   private speed = 1;
 
-  constructor(routes: DeliveryRouteData[]) {
+  constructor(routes: DeliveryRouteData[], entries: DeliveryEntryData[] = []) {
+    this.entryRoutes = entries.map((e) => new DeliveryRoute(entryPath(routes, e)));
+    this.entryLoops = entries.map((e) => e.loop);
     this.starts = [];
     this.drones = routes.map((data, i) => {
       const route = new DeliveryRoute(data);
@@ -311,6 +375,8 @@ export class Deliveries {
       this.starts.push(s);
       const d: DeliveryDrone = {
         route,
+        home: route,
+        search: Infinity,
         s,
         v: route.limitAt(s) * 0.6,
         x: 0,
@@ -367,7 +433,15 @@ export class Deliveries {
   /** A new round of the parcel game: every drone back to its start with a parcel, soft to touch. */
   startRound(): void {
     this.game = true;
+    this.chase = false;
+    this.home();
+  }
+
+  /** Every drone back on its own loop at its start, with a parcel. */
+  private home(): void {
     this.drones.forEach((d, i) => {
+      d.route = d.home;
+      d.search = Infinity;
       d.s = this.starts[i];
       d.v = d.route.limitAt(d.s) * 0.6 * this.speed;
       d.wait = 0;
@@ -384,9 +458,74 @@ export class Deliveries {
     this.lookClock = 0;
   }
 
-  /** The round is over: the game's softness ends, and every drone gets a parcel and takes off again. */
+  /**
+   * The chase game: the streets are cleared (every drone gone) and they
+   * come in one at a time with launch().
+   */
+  startChase(): void {
+    this.game = true;
+    this.chase = true;
+    for (const d of this.drones) this.vanish(d);
+    this.lookClock = 0;
+  }
+
+  /** Is the chase on? */
+  get chasing(): boolean {
+    return this.chase;
+  }
+
+  /**
+   * The chase: drone i comes in along entry path `entry` (from high over the
+   * edge of the village, down into a street and round a loop), looks for
+   * its address for `search` seconds, then lands there to deliver.
+   */
+  launch(i: number, entry: number, search: number): void {
+    const d = this.drones[i];
+    const r = this.entryRoutes[entry];
+    d.route = r;
+    d.s = 0;
+    d.v = Math.min(r.limitAt(0), DELIVERY.top * 0.8) * this.speed;
+    d.wait = 0;
+    d.next = -1;
+    d.parcel = true;
+    d.state = 'fly';
+    d.landS = Number.NaN;
+    d.search = search;
+    d.clear = Infinity;
+    r.pose(0, pose);
+    d.yaw = pose.yaw;
+    d.pitch = d.roll = 0;
+    this.place(d, pose.x, pose.y, pose.z);
+    d.mover.vx = d.mover.vy = d.mover.vz = 0;
+  }
+
+  /** How many ways into the village there are for the chase. */
+  get entries(): number {
+    return this.entryRoutes.length;
+  }
+
+  /** Drone i is gone (delivered, or not here yet): not drawn, not solid. */
+  remove(i: number): void {
+    this.vanish(this.drones[i]);
+  }
+
+  private vanish(d: DeliveryDrone): void {
+    d.state = 'gone';
+    d.v = 0;
+    d.search = Infinity;
+    d.clear = Infinity;
+    this.place(d, d.x, d.y, d.z);
+    d.mover.vx = d.mover.vy = d.mover.vz = 0;
+  }
+
+  /** The round is over: the game's softness ends, and every drone gets a parcel and takes off again (after the chase: back on its loop). */
   endRound(): void {
     this.game = false;
+    if (this.chase) {
+      this.chase = false;
+      this.home();
+      return;
+    }
     for (const d of this.drones) {
       if (d.state === 'seek') d.state = 'fly';
       else if (d.state === 'down' || d.state === 'landed') d.state = 'up';
@@ -449,7 +588,10 @@ export class Deliveries {
     if (Math.hypot(x - g.spawn.x, z - g.spawn.z) < L.spawn) return null;
     if (this.nearLane(x, z, L.traffic)) return null;
     for (const o of this.drones) {
-      if (o === self || o.parcel) continue;
+      if (o === self) continue;
+      // only those landing or landed (with or without a parcel)
+      const landing = o.state === 'down' || o.state === 'landed' || (o.state === 'seek' && !Number.isNaN(o.landS));
+      if (!landing) continue;
       const ox = o.state === 'seek' && !Number.isNaN(o.landS) ? landPose(o) : o;
       if (Math.hypot(ox.x - x, ox.z - z) < L.apart) return null;
     }
@@ -499,10 +641,11 @@ export class Deliveries {
     // each drone's way ahead: where it is now, then the points of its loop it will reach soon
     const ahead = list.map((d) => {
       const r = d.route;
+      if (d.state === 'gone') return [];
       if (d.state !== 'fly' && d.state !== 'seek') return [{ x: d.x, y: d.y, z: d.z, along: 0 }];
       const look = (d.v * d.v) / (2 * D.brake * this.speed * this.speed) + D.lookAhead + R.apart;
       const pts: { x: number; y: number; z: number; along: number }[] = [{ x: d.x, y: d.y, z: d.z, along: 0 }];
-      for (let k = (r.index(d.s) + 1) % r.n, n = 0; n < r.n; k = (k + 1) % r.n, n++) {
+      for (let k = (r.index(d.s) + 1) % r.n, n = 0; n < r.n && !(r.open && k === 0); k = (k + 1) % r.n, n++) {
         const along = r.wrap(r.at[k] - d.s);
         if (along > look) break;
         pts.push({ x: r.x[k], y: r.y[k], z: r.z[k], along });
@@ -523,6 +666,7 @@ export class Deliveries {
       for (let j = i + 1; j < m; j++) {
         const a = list[i];
         const b = list[j];
+        if (a.state === 'gone' || b.state === 'gone') continue;
         if (Math.abs(a.x - b.x) > 60 || Math.abs(a.z - b.z) > 60) continue;
         const di = first(ahead[i], ahead[j]);
         if (di === Infinity) continue;
@@ -555,6 +699,15 @@ export class Deliveries {
       this.lookOut();
     }
     for (const d of this.drones) {
+      if (d.state === 'gone') continue;
+      // the chase: searching for its address; time up, it lands at the next good spot
+      if (d.search < Infinity && d.parcel && (d.state === 'fly' || d.state === 'seek')) {
+        d.search -= dt;
+        if (d.search <= 0 && d.state === 'fly') {
+          d.state = 'seek';
+          d.landS = Number.NaN;
+        }
+      }
       const px = d.x;
       const py = d.y;
       const pz = d.z;
@@ -601,6 +754,8 @@ export class Deliveries {
         if (toStop < 1e-6) toStop = r.length;
       }
       if (toStop < Infinity) target = Math.min(target, Math.max(0.25, Math.sqrt(2 * brakeAt * toStop)));
+      // the end of an open path: it stops there
+      if (r.open) target = Math.min(target, Math.sqrt(2 * brakeAt * (r.length - d.s)));
       // another delivery drone in the way: wait behind it
       let brake = brakeAt * 1.5;
       if (d.clear < Infinity) {
@@ -682,7 +837,7 @@ export class Deliveries {
     for (let i = 0; i < LOCAL.length; i++) {
       const b = d.mover.boxes[i];
       // no parcel: its box goes far out of the way
-      const lift = i === 1 && !d.parcel ? NOWHERE : y;
+      const lift = d.state === 'gone' || (i === 1 && !d.parcel) ? NOWHERE : y;
       b.min.y = LOCAL[i].min.y + lift;
       b.max.y = LOCAL[i].max.y + lift;
       const t = b.turn!;

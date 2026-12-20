@@ -10,8 +10,9 @@ import type { TownLook } from '../../render/townLook';
 import type { Level } from '../level';
 import { faceShade, interiorZones } from '../zones';
 import { CLUTTER_COLOURS } from './clutter';
-import { Deliveries, type DeliveryRouteData, deliveryGround } from './deliveries';
+import { Deliveries, type DeliveryEntryData, type DeliveryRouteData, deliveryGround } from './deliveries';
 import DELIVERY_ROUTES from './deliveries.json';
+import DELIVERY_ENTRIES from './deliveryEntries.json';
 import { houseTint } from './houses';
 import { MeshData } from './meshData';
 import { placePoint } from './place';
@@ -123,7 +124,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   // the traffic: solid boxes that move, drawn as one mesh moved every frame
   const traffic = new Traffic(villageRoute());
   // and the delivery drones: slow, heavy, solid, on their loops through the streets
-  const deliveries = new Deliveries(DELIVERY_ROUTES as DeliveryRouteData[]);
+  const deliveries = new Deliveries(DELIVERY_ROUTES as DeliveryRouteData[], DELIVERY_ENTRIES as DeliveryEntryData[]);
   deliveries.setGround(deliveryGround(world, traffic.route, layout.spawn));
   world.movers = [...traffic.movers, ...deliveries.movers];
   const deliveryView = new DeliveryView(deliveries);

@@ -128,10 +128,12 @@ export class DeliveryView {
       this.e.set(-d.pitch, d.yaw, -d.roll, 'YXZ');
       this.q.setFromEuler(this.e);
       this.m.compose(this.p.set(d.x, d.y, d.z), this.q, this.one);
-      this.bodies.setMatrixAt(i, this.m);
-      this.props.setMatrixAt(i, this.m);
+      // gone (the chase: delivered, or not here yet): not drawn
+      const here = d.state !== 'gone';
+      this.bodies.setMatrixAt(i, here ? this.m : this.none);
+      this.props.setMatrixAt(i, here ? this.m : this.none);
       // a parcel only while it has one
-      this.parcels.setMatrixAt(i, d.parcel ? this.m : this.none);
+      this.parcels.setMatrixAt(i, here && d.parcel ? this.m : this.none);
     });
     this.bodies.instanceMatrix.needsUpdate = true;
     this.parcels.instanceMatrix.needsUpdate = true;

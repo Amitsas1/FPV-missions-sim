@@ -14,6 +14,7 @@ import { TownLook } from './render/townLook';
 import { createRenderer, isTouchDevice } from './render/renderer';
 import { HUNTS, HuntMode } from './huntMode';
 import { RaceMode, TRACKS } from './raceMode';
+import { CHASE_GAMES, ChaseMode } from './chaseMode';
 import { PARCEL_GAMES, ParcelMode } from './parcelMode';
 import { TAG_GAMES, TagMode } from './tagMode';
 import { CalibrationWizard } from './ui/calibrationWizard';
@@ -80,6 +81,7 @@ async function start(): Promise<void> {
   const hunt = new HuntMode(level.scene, drone, sounds, level.spawn, placed);
   const tag = new TagMode(level.scene, level.world, drone, config, sounds, level.spawn, placed);
   const parcels = new ParcelMode(level.deliveries, drone, sounds, config.quad.radius, level.spawn, placed);
+  const chase = new ChaseMode(level.deliveries, drone, sounds, config.quad.radius, level.spawn, placed);
   const rig = new CameraRig();
   const input = new InputManager(ui, () => void toggleFullscreen());
   const props = new PropView(ui); // under the OSD
@@ -127,13 +129,14 @@ async function start(): Promise<void> {
       ...TRACKS.map((t) => ({ id: `race:${t.id}`, name: t.name, group: 'Gate race' })),
       ...HUNTS.map((h) => ({ id: `hunt:${h.id}`, name: h.name, group: 'Balloon hunt' })),
       ...PARCEL_GAMES.map((g) => ({ id: `parcel:${g.id}`, name: g.name, group: 'Grab the parcels' })),
+      ...CHASE_GAMES.map((g) => ({ id: `chase:${g.id}`, name: g.name, group: 'Catch the delivery' })),
       ...TAG_GAMES.map((g) => ({ id: `tag:${g.id}`, name: g.name, group: 'Ring tag (bots below)' })),
     ],
     best: (id) => {
       const [kind, which] = id.split(':');
-      return kind === 'race' ? race.bestText(which) : kind === 'hunt' ? hunt.bestText(which) : kind === 'parcel' ? parcels.bestText(which) : '';
+      return kind === 'race' ? race.bestText(which) : kind === 'hunt' ? hunt.bestText(which) : kind === 'parcel' ? parcels.bestText(which) : kind === 'chase' ? chase.bestText(which) : '';
     },
-    current: () => (race.trackId ? `race:${race.trackId}` : hunt.level ? `hunt:${hunt.level}` : parcels.level ? `parcel:${parcels.level}` : tag.missionId),
+    current: () => (race.trackId ? `race:${race.trackId}` : hunt.level ? `hunt:${hunt.level}` : parcels.level ? `parcel:${parcels.level}` : chase.level ? `chase:${chase.level}` : tag.missionId),
     start: (id) => {
       const [kind, which] = id.split(':');
       // one mission at a time
@@ -141,7 +144,9 @@ async function start(): Promise<void> {
       if (kind !== 'hunt') hunt.leave();
       if (kind !== 'tag') tag.leave();
       if (kind !== 'parcel') parcels.leave();
+      if (kind !== 'chase') chase.leave();
       if (kind === 'parcel') parcels.start(which === 'hard' ? 'hard' : 'easy');
+      else if (kind === 'chase') chase.start(which === 'hard' ? 'hard' : 'easy');
       else if (kind === 'race') race.start(which).catch((err: unknown) => console.error(err));
       else if (kind === 'hunt') hunt.start(which === 'hard' ? 'hard' : 'easy').catch((err: unknown) => console.error(err));
       else
@@ -160,6 +165,7 @@ async function start(): Promise<void> {
       hunt.leave();
       tag.leave();
       parcels.leave();
+      chase.leave();
       input.resetSticks();
       respawn();
       physics.reset();
@@ -178,7 +184,7 @@ async function start(): Promise<void> {
 
   // The overlay is on by default while the project is young; ?debug=0 hides it.
   const overlay = params.get('debug') === '0' ? null : new DebugOverlay(ui, ctx.backend, ctx.renderer);
-  if (params.has('debug')) Object.assign(window, { fpv: { config, drone, rig, input, settings, look, renderer: ctx.renderer, level, race, hunt, tag, parcels } });
+  if (params.has('debug')) Object.assign(window, { fpv: { config, drone, rig, input, settings, look, renderer: ctx.renderer, level, race, hunt, tag, parcels, chase } });
 
   const onResize = (): void => {
     ctx.resize();
@@ -216,6 +222,7 @@ async function start(): Promise<void> {
         else if (hunt.level) hunt.restart();
         else if (tag.active) tag.restart();
         else if (parcels.level) parcels.restart();
+        else if (chase.level) chase.restart();
         else respawn();
         physics.reset();
       } else if (action === 'mode') {
@@ -252,6 +259,7 @@ async function start(): Promise<void> {
         hunt.physicsStep(step);
         tag.physicsStep(step);
         parcels.physicsStep(step);
+        chase.physicsStep(step);
       });
       // disarming after a crash (radio switch, Enter, A, ARM) also continues from the crash spot
       if (drone.wantsContinue) {
@@ -288,7 +296,8 @@ async function start(): Promise<void> {
       race.frame(missionDt, rig.camera, { line: settings.raceLine, ghost: settings.raceGhost, startHint: againHint(input) }) ??
       hunt.frame(missionDt, rig.camera, { againHint: againHint(input) }) ??
       tag.frame(missionDt, alpha, rig.camera, { againHint: againHint(input) }) ??
-      parcels.frame(missionDt, rig.camera, { againHint: againHint(input) });
+      parcels.frame(missionDt, rig.camera, { againHint: againHint(input) }) ??
+      chase.frame(missionDt, rig.camera, { againHint: againHint(input) });
     look.render(rig.camera);
     props.draw(rig.view === 'fpv', s.motor, drone.armed, rig.uptilt, rig.hFov, dt);
     osd.update(drone, sticks, rig.view, armHint(input), crashHint(input));
