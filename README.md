@@ -1,5 +1,25 @@
 # FPV Missions
 
+## Graphics branch playtest
+
+Fly north through the square, follow Market Street past the stalls and houses,
+then turn left with the road toward the terraced fields. This is a rendering
+study on the existing flyable map. Walls with buildings you can enter keep
+their real openings. Shop signs and windows on solid blocks are decorative.
+
+Select **Preview village** from the initial desktop help screen or open
+`?view=overview&stats`. Keys 1–4 switch between the panorama, market,
+homes and fields. H toggles the frame counter and Enter returns to flight.
+The fixed cameras use the live renderer and no flight HUD. The counter
+averages 60 frames after 12 warm-up frames, with no dynamic resolution
+scaling in these views. Flight still uses adaptive resolution. The branch
+check captures an earlier sample on a software renderer for smoke testing.
+
+The new files in `public/village` are original AI-generated texture sheets
+for the wall panels, foliage cutouts and ground. The underlying geometry,
+collision map and other texture credits are unchanged.
+
+
 A browser FPV drone game prototype: fly a 5-inch quad around a small town centre with a real
 RC radio (EdgeTX over USB), an Xbox or PlayStation controller, or on-screen touch sticks.
 

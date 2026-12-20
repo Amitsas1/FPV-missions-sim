@@ -12,10 +12,12 @@ try {
   page.on('pageerror', error => { errors.push(error.message); console.error(error); });
   page.on('console', msg => { if (['error', 'warning'].includes(msg.type())) console.log(msg.text().slice(0, 500)); });
   page.on('response', r => { if (r.status() >= 400) errors.push(r.url()); });
+  const target = process.argv[2];
   for (const view of ['overview', 'market', 'homes', 'fields']) {
+    if (target && target !== view) continue;
     await page.goto('http://127.0.0.1:4173/?webgl=1&stats&view=' + view);
-    await page.locator('output').filter({ hasText: '60 frames' }).waitFor({ timeout: 180000 });
-    console.log(await page.locator('output').textContent());
+    await page.locator('body > output').filter({ hasText: /\b[1-6]\d frames/ }).waitFor({ timeout: 120000 });
+    console.log(await page.locator('body > output').textContent());
     await page.keyboard.press('h');
     const still = await page.screenshot({ path: 'captures/' + view + '.jpg', quality: 90 });
     // The read-only review client can read job logs but cannot unpack artifact archives.
@@ -23,12 +25,20 @@ try {
     for (const chunk of still.toString('base64').match(/.{1,6000}/g)) console.log('frame-' + view + ' ' + chunk);
     console.log('::endgroup::');
   }
+  if (!target || target === 'flight') {
   await page.goto('http://127.0.0.1:4173/?debug=0&webgl=1');
   await page.getByText(/Enter to arm/i).first().waitFor({ timeout: 60000 });
   await page.keyboard.press('h');
   await page.keyboard.press('Enter');
   await page.getByText(/Enter to arm/i).first().waitFor({ state: 'hidden' });
-  await page.screenshot({ path: 'captures/launch.jpg', quality: 92 });
+  await page.keyboard.down('w');
+  await page.locator('.osd-tl').filter({ hasText: /ALT\s*(?:[1-9]\d+)\./i }).waitFor({ timeout: 180000 });
+  await page.keyboard.up('w');
+  const flight = await page.screenshot({ path: 'captures/flight.jpg', quality: 90 });
+  console.log('::group::Flight JPEG');
+  for (const chunk of flight.toString('base64').match(/.{1,6000}/g)) console.log('frame-flight ' + chunk);
+  console.log('::endgroup::');
+  }
   if (errors.length) throw new Error(errors.join('\n'));
 } finally {
   await browser.close();

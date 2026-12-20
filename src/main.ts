@@ -181,7 +181,16 @@ async function start(): Promise<void> {
   await Promise.all([look.setQuality(quality.mode), level.terrain.ready(drone.state.p)]);
   loading.remove();
   const view = params.get('view');
-  if (view && await (await import('./render/villageReview')).review(view, level, look, ctx, ui)) return;
+  if (view) {
+    const { review } = await import('./render/villageReview');
+    if (await review(view, level, look, ctx, ui)) return;
+  }
+  // A review shortcut is only available on the initial, disarmed launch pad.
+  const launch = document.createElement('a');
+  launch.className = 'village-review';
+  launch.href = '?view=overview&stats';
+  launch.textContent = 'Preview village';
+  ui.append(launch);
   panel.setPhoneTip(phoneTip(touchScreen));
 
   // The overlay is on by default while the project is young; ?debug=0 hides it.
@@ -303,6 +312,8 @@ async function start(): Promise<void> {
     look.render(rig.camera);
     props.draw(rig.view === 'fpv', s.motor, drone.armed, rig.uptilt, rig.hFov, dt);
     osd.update(drone, sticks, rig.view, armHint(input), crashHint(input));
+    launch.hidden = drone.armed || drone.crashed || !settings.showHelp || panel.isOpen || wizard.isOpen || touchScreen ||
+      Math.abs(drone.state.p.x - level.spawn.x) + Math.abs(drone.state.p.z - level.spawn.z) > 0.5;
     const onPad = input.source === 'gamepad' || input.source === 'radio';
     osd.setSticks(settings.showSticks && onPad ? sticks : null, settings.stickMode);
     osd.setRace(hud);

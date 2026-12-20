@@ -32,9 +32,10 @@ export async function review(view: string, level: Level & { terrain: { ready(p: 
   const readout = document.createElement('output');
   readout.style.cssText = 'position:fixed;bottom:10px;left:10px;color:white;background:#111b;font:13px monospace;padding:8px';
   readout.hidden = !new URLSearchParams(location.search).has('stats');
+  readout.textContent = 'Measuring…   ·   1 Overview   2 Market   3 Homes   4 Fields   ·   Enter to fly';
   document.body.append(readout);
   window.addEventListener('keydown', e => {
-    if (e.key === 'Enter') location.assign(location.pathname);
+    if (e.key === 'Enter') location.assign(location.href.split('?')[0]);
     if (e.key.toLowerCase() === 'h') readout.hidden = !readout.hidden;
     const key = Object.keys(views)[Number(e.key) - 1];
     if (key) {
@@ -50,10 +51,10 @@ export async function review(view: string, level: Level & { terrain: { ready(p: 
     look.render(camera);
     if (++frames > 12 && samples.length < 60 && now > last) {
       samples.push(now - last);
-      const ms = samples.reduce((a,b) => a + b, 0) / samples.length;
+      const ms = samples.reduce((a, b) => a + b, 0) / samples.length;
       readout.textContent = [view, ctx.backend, ctx.renderer.domElement.width + '×' + ctx.renderer.domElement.height,
         (1000 / ms).toFixed(1) + ' fps', ms.toFixed(1) + ' ms', samples.length + ' frames',
-        ctx.renderer.info.render.drawCalls + ' calls', 'H hide · 1–4 views · Enter fly'].join('  ');
+        ctx.renderer.info.render.drawCalls + ' calls', 'H hide · 1 Overview  2 Market  3 Homes  4 Fields · Enter fly'].join('  ');
     }
     last = now;
   });

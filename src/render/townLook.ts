@@ -21,6 +21,8 @@ import {
   vertexColor,
 } from 'three/tsl';
 
+import { groundMask, PLOT_SIZE } from './plots';
+import { createVillage } from '../world/town/layout';
 import type { QualityMode } from '../core/quality';
 import { LAND_TEXTURES, SURFACES } from './surfaces';
 
@@ -192,10 +194,13 @@ export class TownLook {
     const soil = attribute('earth', 'float');
     const plots = this.landTexture('hills', p.xz.div(184)).rgb;
     const crops = mix(vertexColor().rgb, plots.mul(plots), soil.oneMinus().mul(0.74));
-    const flat = crops.mul(mix(grass, earth, soil));
+    const village = createVillage();
+    const mask = texture(groundMask(village.layout.buildings, village.trees), p.xz.div(PLOT_SIZE).add(0.5));
+    const irrigated = mix(crops, color(0x795236), mask.b.mul(soil.oneMinus()));
+    const flat = mix(irrigated, color(0x4e662a), mask.g.mul(soil.oneMinus())).mul(mix(grass, earth, soil));
     const side: ShaderNode = select(abs(n.x).greaterThan(abs(n.z)), vec2(p.z, p.y), vec2(p.x, p.y)).div(vec2(2.4, 1.2));
     const stone = color(DRYSTONE_TINT).mul(detail(this.landTexture('drystone', side).r, 1));
-    m.colorNode = mix(flat, stone, attribute('wall', 'float'));
+    m.colorNode = mix(flat, stone, attribute('wall', 'float')).mul(mask.r);
     return m;
   }
 

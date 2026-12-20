@@ -3,8 +3,8 @@ import { crown, villageMap } from './village';
 import { TREE_KINDS, TREE_SHAPES, type Tree, type TreeKind } from '../world/town/trees';
 
 /**
- * Draws the village's trees. Each kind is one shape, built here from a few
- * lumpy blobs of leaves on a trunk, and drawn as an instanced mesh: every
+ * Draws the village's trees. Use crossed cutouts for broad crowns and
+ * keep three-dimensional cypresses. Each kind is instanced: every
  * olive tree in one draw call, turned, sized and shaded differently.
  *
  * Trees near the camera use the detailed shape (and cast shadows); the rest
