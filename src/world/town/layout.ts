@@ -319,8 +319,8 @@ export function buildVillage(): { layout: TownLayout; land: Terrain } {
     add(b, margin, !inside);
   };
   const M = PLOT.namedMargin;
-  // church: north side, its front to the square (+z), so yaw about 0
-  onSquare(14, 24, -14.5, -S - 2 - 12, 0.03, { name: 'Church', kind: 'shell', floors: 1, floorHeight: 11, colour: SPECIAL_COLOURS.church, roof: ROOF_TERRACOTTA, interior: 'church' }, M);
+  // the meeting hall (it was the church): north side, its front to the square (+z), so yaw about 0
+  onSquare(14, 24, -14.5, -S - 2 - 12, 0.03, { name: 'Meeting hall', kind: 'shell', floors: 1, floorHeight: 11, colour: SPECIAL_COLOURS.church, roof: ROOF_TERRACOTTA, interior: 'church' }, M);
   // bell tower in the square's north-east corner, its front to the square
   onSquare(8, 8, S - 4, -S + 4, 0, { id: 'tower', name: 'Bell tower', kind: 'tower', floors: 1, floorHeight: 30, colour: SPECIAL_COLOURS.tower, roof: ROOF_TERRACOTTA }, 0);
   // café: south side, facing north across the square

@@ -637,9 +637,9 @@ function prayerRugs(out: Built, f: Frame, r: LRect): void {
 }
 
 /**
- * The church: its floor covered in rows of coloured prayer rugs, columns
- * down both sides, the altar on a step at the back with plants beside it, and
- * chandeliers down the hall.
+ * The meeting hall (it was the church): its floor covered wall to wall in
+ * rows of coloured prayer rugs, columns down both sides, chandeliers
+ * down the hall and a potted plant in each corner.
  */
 function church(out: Built, f: Frame, p: InteriorPlan): void {
   const t = p.wallT;
@@ -648,23 +648,22 @@ function church(out: Built, f: Frame, p: InteriorPlan): void {
   const room: LRect = { a0: t, a1: f.W - t, b0: t, b1: f.D - t };
   const backB = f.D - t;
 
-  // altar step across the back, and the altar on it
-  const step: LRect = { a0: Math.max(room.a0, d - 4), a1: Math.min(room.a1, d + 4), b0: backB - 3.2, b1: backB };
-  addBox(out, f.box(step.a0, step.a1, step.b0, step.b1, 0, 0.4), C.stone);
-  addBox(out, f.box(d - 1.0, d + 1.0, backB - 2.4, backB - 1.6, 0.4, 1.4), C.white);
-  // plants either side of the altar, on the step
-  const [pw, , pd] = size('plant');
-  for (const a of [d - 3.0, d + 3.0]) {
-    const s: LRect = { a0: a - pw / 2, a1: a + pw / 2, b0: backB - 1.0 - pd, b1: backB - 1.0 };
-    if (s.a0 < step.a0 + 0.1 || s.a1 > step.a1 - 0.1) continue;
-    out.parts.push({ b: f.box(s.a0 + 0.12, s.a1 - 0.12, s.b0 + 0.12, s.b1 - 0.12, 0.4, 1.24), colour: C.plant, solid: true, drawn: true, furniture: true });
-    placeModel(out, f, model('plant', s, 0, [0, -1]), 0.4);
-  }
-
-  // the floor covered in rows of prayer rugs, from near the door to the step
-  const hall: LRect = { a0: room.a0 + 0.3, a1: room.a1 - 0.3, b0: t + 0.6, b1: step.b0 - 0.15 };
+  // the floor covered in rows of prayer rugs, from near the front door to the back wall
+  const hall: LRect = { a0: room.a0 + 0.3, a1: room.a1 - 0.3, b0: t + 0.6, b1: backB - 0.3 };
   prayerRugs(out, f, hall);
-  const lastRow = hall.b1 - 2;
+  const lastRow = backB - 5.35;
+  // potted plants in the four corners, standing on the rugs
+  const [pw, , pd] = size('plant');
+  for (const a of [room.a0 + 0.35, room.a1 - 0.35 - pw]) {
+    for (const [b, facing] of [
+      [room.b0 + 0.9, 1],
+      [backB - 0.35 - pd, -1],
+    ] as const) {
+      const s: LRect = { a0: a, a1: a + pw, b0: b, b1: b + pd };
+      out.parts.push({ b: f.box(s.a0 + 0.12, s.a1 - 0.12, s.b0 + 0.12, s.b1 - 0.12, 0.03, 0.87), colour: C.plant, solid: true, drawn: true, furniture: true });
+      placeModel(out, f, model('plant', s, 0, [0, facing]), 0.03);
+    }
+  }
   // columns down both sides of the hall, floor to ceiling: a slalom
   for (const a of [d - 7.9, d + 7.9, d - 13.5, d + 13.5]) {
     if (a - 0.35 < room.a0 + 0.5 || a + 0.35 > room.a1 - 0.5) continue;

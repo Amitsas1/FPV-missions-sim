@@ -1,7 +1,7 @@
 {
   "id":"easy",
   "name":"Square and roofs",
-  "about":"Big gates round the church square and over the roofs. About 10 gates.",
+  "about":"Big gates round the village square and over the roofs. About 10 gates.",
   "laps":3,
   "start":{"x":0,"y":0.2,"z":-18,"dir":180},
   "gates": [
