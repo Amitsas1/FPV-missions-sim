@@ -188,8 +188,8 @@ def far_colour(X, Y, Z, step):
     rng = np.random.default_rng(SEED + 7)
     speck = rng.random(Z.shape)  # one value per 25 m: clumps of shrubs and trees
     maquis = np.array([0.055, 0.07, 0.036])
-    garrigue = np.array([0.13, 0.13, 0.095])
-    lime = np.array([0.34, 0.325, 0.29])
+    garrigue = np.array([0.11, 0.11, 0.08])
+    lime = np.array([0.27, 0.26, 0.23])
     pine = np.array([0.025, 0.04, 0.02])
     straw = np.array([0.24, 0.2, 0.125])
     town = np.array([0.33, 0.31, 0.27])
