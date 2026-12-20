@@ -6,6 +6,7 @@ import { TerrainView } from '../../render/terrainView';
 import { TREE_DETAIL, TreeView } from '../../render/trees';
 import { DeliveryView } from '../../render/deliveryView';
 import { TrafficView } from '../../render/trafficView';
+import { frontages } from '../../render/village';
 import type { TownLook } from '../../render/townLook';
 import type { Level } from '../level';
 import { faceShade, interiorZones } from '../zones';
@@ -93,9 +94,10 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   const town = new THREE.Mesh(toGeometry(data), look.materials);
   town.castShadow = true;
   town.receiveShadow = true;
-  scene.add(town);
+  scene.add(town, frontages(layout.buildings));
   const small = new THREE.Mesh(toGeometry(details), look.materials);
   small.receiveShadow = true;
+  small.castShadow = true;
   scene.add(small);
 
   // the furniture: 3D models, with plain boxes in their place until they have loaded
@@ -105,7 +107,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   const furnitureView = new FurnitureView(furniture, opts.landDetail < 1 ? FURNITURE_RANGE.low : FURNITURE_RANGE.high);
   const wireGeometry = new THREE.BufferGeometry();
   wireGeometry.setAttribute('position', new THREE.Float32BufferAttribute(wireLines, 3));
-  const wires = new THREE.LineSegments(wireGeometry, new THREE.LineBasicNodeMaterial({ color: CLUTTER_COLOURS.wire }));
+  const wires = new THREE.LineSegments(wireGeometry, new THREE.LineBasicNodeMaterial({ color: CLUTTER_COLOURS.wire, transparent: true, opacity: 0.52 }));
   scene.add(wires);
   scene.add(furnitureView.group);
   void furnitureView.ready.then((ok) => {

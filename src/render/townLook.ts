@@ -31,11 +31,11 @@ import { LAND_TEXTURES, SURFACES } from './surfaces';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ShaderNode = any;
 
-/** Where the sun is: high in the south-east-ish sky, early afternoon. */
-const SUN_DIRECTION = new THREE.Vector3(70, 100, 40).normalize();
+/** Where the sun is: high in the south-western sky, early afternoon. */
+const SUN_DIRECTION = new THREE.Vector3(-80, 96, 48).normalize();
 
 /** The sky model is much brighter than the lit town; this brings it into line. */
-const SKY_BRIGHTNESS = 0.45;
+const SKY_BRIGHTNESS = 0.51;
 
 /** Half the width of the area around the drone that gets sun shadows, metres (until the quality is set). */
 const SHADOW_HALF = 60;
@@ -47,7 +47,7 @@ const SHADOW_HALF = 60;
 const SHADOW_MAX_LIFT = 40;
 
 /** Mountain haze: how quickly distant land fades into the sky's colour. */
-const HAZE = { colour: 0xb9cadb, density: 0.00016 };
+const HAZE = { colour: 0xb4c1d0, density: 0.000207 };
 
 /** The near scene is drawn out to here; the distant land in its own pass behind it. */
 export const NEAR_FAR = 1500;
@@ -64,7 +64,7 @@ const QUALITY = {
  * towards the sun, bluer overhead, and smooth paint reflects it), plus a
  * soft light from all round for the warm bounce off the pale stone below.
  */
-const SKY_LIGHT = { environment: 0.035, hemisphere: 0.65 };
+const SKY_LIGHT = { environment: 0.022, hemisphere: 0.46 };
 
 /** Ultra's corner shading: how far round each point it looks for walls (metres), and how dark it gets. */
 const AO = { radius: 1.5, thickness: 1.5, scale: 1.6, resolution: 0.5 };
@@ -189,7 +189,10 @@ export class TownLook {
     const detail = (d: ShaderNode, strength: number): ShaderNode => d.mul(2).sub(1).mul(strength).add(1);
     const grass: ShaderNode = detail(this.landTexture('grass', p.xz.div(3)).r, 0.6).mul(detail(this.landTexture('grass', p.xz.div(41)).r, 0.35));
     const earth: ShaderNode = detail(this.landTexture('ground', p.xz.div(4)).r, 0.8);
-    const flat = vertexColor().rgb.mul(mix(grass, earth, attribute('earth', 'float')));
+    const soil = attribute('earth', 'float');
+    const plots = this.landTexture('hills', p.xz.div(184)).rgb;
+    const crops = mix(vertexColor().rgb, plots.mul(plots), soil.oneMinus().mul(0.74));
+    const flat = crops.mul(mix(grass, earth, soil));
     const side: ShaderNode = select(abs(n.x).greaterThan(abs(n.z)), vec2(p.z, p.y), vec2(p.x, p.y)).div(vec2(2.4, 1.2));
     const stone = color(DRYSTONE_TINT).mul(detail(this.landTexture('drystone', side).r, 1));
     m.colorNode = mix(flat, stone, attribute('wall', 'float'));
@@ -210,8 +213,8 @@ export class TownLook {
     const along: ShaderNode = select(abs(n.x).greaterThan(abs(n.z)), p.z, p.x);
     const blotchUV = select(flat, p.xz, vec2(along, p.y)).div(7);
     const streakUV = select(flat, p.xz.div(9), vec2(along.div(1.6), p.y.div(14)));
-    const blotch: ShaderNode = this.landTexture('concrete', blotchUV).r.mul(2).sub(1).mul(0.35 * strength).add(1);
-    const streak: ShaderNode = this.landTexture('concrete', streakUV).r.mul(2).sub(1).mul(0.3 * strength).add(1);
+    const blotch: ShaderNode = this.landTexture('concrete', blotchUV).r.mul(2).sub(1).mul(0.57 * strength).add(1);
+    const streak: ShaderNode = this.landTexture('concrete', streakUV).r.mul(2).sub(1).mul(0.51 * strength).add(1);
     return blotch.mul(streak);
   }
 
@@ -235,7 +238,9 @@ export class TownLook {
     const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
     const p = positionWorld;
     const rock = this.landTexture('rock', p.xz.div(160)).r.mul(2).sub(1).mul(0.5).add(1);
-    m.colorNode = vertexColor().rgb.mul(rock);
+    const scrub = this.landTexture('hills', p.xz.div(430)).rgb;
+    const detail = this.landTexture('rock', p.xz.div(510)).r;
+    m.colorNode = vertexColor().rgb.mul(rock).mul(detail.add(0.45)).mul(scrub.add(0.51));
     return m;
   }
 
@@ -247,11 +252,11 @@ export class TownLook {
     const skyScene = new THREE.Scene();
     const sky = new SkyMesh();
     sky.scale.setScalar(100);
-    sky.turbidity.value = 3;
-    sky.rayleigh.value = 1.2;
+    sky.turbidity.value = 6.5;
+    sky.rayleigh.value = 0.8;
     sky.mieCoefficient.value = 0.004;
     sky.mieDirectionalG.value = 0.8;
-    sky.cloudCoverage.value = 0.2;
+    sky.cloudCoverage.value = 0;
     sky.sunPosition.value.copy(SUN_DIRECTION);
     skyScene.add(sky);
     const target = new THREE.CubeRenderTarget(512, { type: THREE.HalfFloatType });
@@ -308,7 +313,7 @@ export class TownLook {
       material.needsUpdate = true;
     };
     const applyLand = async (name: string): Promise<void> => {
-      const tex = await this.load(`${name}${q.suffix}.webp`);
+      const tex = await this.load(name === 'hills' ? '../village/hills.jpg' : `${name}${q.suffix}.webp`);
       if (this.mode !== mode) return;
       for (const node of this.landNodes.get(name) ?? []) node.value = tex ?? this.blank;
     };

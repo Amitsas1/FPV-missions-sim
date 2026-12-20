@@ -1,0 +1,61 @@
+import * as THREE from 'three/webgpu';
+import type { Level } from '../world/level';
+import type { TownLook } from './townLook';
+import type { RenderContext } from './renderer';
+
+// Repeatable viewpoints for review. No drone state or control bindings change.
+// x, height above terrain, z, then target coordinates in world space.
+const views: Record<string, number[]> = {
+  overview: [0, 50, 14, 0, 22, -110],
+  market: [3, 6, -39, 11, 6, -55],
+  homes: [13, 17, -119, -4, 18, -154],
+  fields: [-104, 23, -236, -144, 33, -295],
+};
+
+export async function review(view: string, level: Level & { terrain: { ready(p: THREE.Vector3): Promise<void> } },
+  look: TownLook, ctx: RenderContext, ui: HTMLElement): Promise<boolean> {
+  if (!Object.hasOwn(views, view)) return false;
+  const [x, height, z, tx, ty, tz] = views[view];
+  const camera = new THREE.PerspectiveCamera(68, 1, 0.15, 1500);
+  camera.position.set(x, level.ground(x, z) + height, z);
+  camera.lookAt(tx, ty, tz);
+  look.follow(camera.position, level.ground(x, z));
+  await level.terrain.ready(camera.position);
+  ui.style.display = 'none';
+  const resize = () => {
+    ctx.resize();
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+  };
+  resize();
+  window.addEventListener('resize', resize);
+  const readout = document.createElement('output');
+  readout.style.cssText = 'position:fixed;bottom:10px;left:10px;color:white;background:#111b;font:13px monospace;padding:8px';
+  readout.hidden = !new URLSearchParams(location.search).has('stats');
+  document.body.append(readout);
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Enter') location.assign(location.pathname);
+    if (e.key.toLowerCase() === 'h') readout.hidden = !readout.hidden;
+    const key = Object.keys(views)[Number(e.key) - 1];
+    if (key) {
+      const url = new URL(location.href);
+      url.searchParams.set('view', key);
+      location.assign(url);
+    }
+  });
+  let last = 0, frames = 0;
+  const samples: number[] = [];
+  ctx.renderer.setAnimationLoop(now => {
+    level.update(camera.position);
+    look.render(camera);
+    if (++frames > 12 && samples.length < 60 && now > last) {
+      samples.push(now - last);
+      const ms = samples.reduce((a,b) => a + b, 0) / samples.length;
+      readout.textContent = [view, ctx.backend, ctx.renderer.domElement.width + '×' + ctx.renderer.domElement.height,
+        (1000 / ms).toFixed(1) + ' fps', ms.toFixed(1) + ' ms', samples.length + ' frames',
+        ctx.renderer.info.render.drawCalls + ' calls', 'H hide · 1–4 views · Enter fly'].join('  ');
+    }
+    last = now;
+  });
+  return true;
+}

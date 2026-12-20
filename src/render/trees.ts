@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { crown, villageMap } from './village';
 import { TREE_KINDS, TREE_SHAPES, type Tree, type TreeKind } from '../world/town/trees';
 
 /**
@@ -214,6 +215,9 @@ export class TreeView {
     material: THREE.Material,
     private readonly range: { detail: number; shadow: number },
   ) {
+    const leaves = new THREE.MeshBasicNodeMaterial({
+      map: villageMap('grove.png'), alphaTest: 0.42, side: THREE.DoubleSide, color: 0xd4d3c7,
+    });
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     for (const kind of TREE_KINDS) {
@@ -222,9 +226,10 @@ export class TreeView {
       const colours = list.map((t) => new THREE.Color(t.shade, t.shade, t.shade));
       this.byKind.push({ trees: list, matrices, colours });
       const n = Math.max(1, list.length);
-      const detailed = treeShape(kind);
-      const simple = farTreeShape(kind);
-      const bands = [detailed, detailed, simple].map((g) => new THREE.InstancedMesh(g, material, n));
+      const cypress = kind === 'cypress';
+      const detailed = cypress ? treeShape(kind) : crown(kind, true);
+      const simple = cypress ? detailed : crown(kind, false);
+      const bands = [detailed, detailed, simple].map((g) => new THREE.InstancedMesh(g, cypress ? material : leaves, n));
       for (const m of bands) {
         m.count = 0;
         m.frustumCulled = false; // the set of trees changes as you fly

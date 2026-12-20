@@ -1,0 +1,100 @@
+import * as THREE from 'three/webgpu';
+import { houseRandom, houseStyle, wallFaces } from '../world/town/houses';
+import type { BuildingSpec } from '../world/town/layout';
+import { placePoint } from '../world/town/place';
+import { TREE_SHAPES, type TreeKind } from '../world/town/trees';
+
+export function district(b: BuildingSpec): 'market' | 'homes' | 'farm' | null {
+  if (!b.place || b.kind !== 'block') return null; // shells have real openings
+  const { x, z } = b.place;
+  if (Math.abs(x) < 24 && z < -20 && z > -115) return 'market';
+  if (Math.abs(x) < 115 && z < 45 && z > -212) return 'homes';
+  if (x > -225 && x < 50 && z <= -212 && z > -480) return 'farm';
+  return null;
+}
+
+export function villageMap(file: string): THREE.Texture {
+  const map = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}village/${file}`);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  return map;
+}
+
+// Use only the opaque walls of non-enterable buildings. Keep all existing
+// 3D balconies, roof parapets, AC units, awnings and collision volumes.
+export function frontages(buildings: BuildingSpec[]): THREE.Mesh {
+  const xyz: number[] = [], uv: number[] = [], index: number[] = [], colours: number[] = [];
+  for (const b of buildings) {
+    const zone = district(b);
+    if (!zone) continue;
+    const rng = houseRandom(b.id + '/facade');
+    const style = houseStyle(b);
+    const tint = 0.74 + rng() * 0.43;
+    const wall = style === 'stone' ? 5 : style === 'bare' ? 6 : rng() < 0.25 ? 7 : 4;
+    for (const face of wallFaces(b.x0, b.z0, b.x1, b.z1)) {
+      const street = face.side === b.front;
+      const shops = zone === 'market' && street;
+      if (style === 'stone' && street && !shops) continue;
+      const bays = Math.max(1, Math.round(face.len / 7));
+      for (let floor = 0; floor < b.floors; floor++) {
+        if (street && floor === 0 && !shops) continue;
+        if (street && floor > 0 && (style === 'flat' || style === 'stone')) continue;
+        const y = b.floorHeight * floor;
+        for (let i = 0; i < bays; i++) {
+          const tile = shops && floor === 0 ? Math.floor(rng() * 4) : wall;
+          const u = (tile % 2) / 2, v = 1 - Math.floor(tile / 2) / 4;
+          const flip = rng() > 0.5;
+          const k = xyz.length / 3;
+          for (const [a, h] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+            const [x, localY, z] = face.at(face.len * (i + a) / bays, y + h * b.floorHeight, 0.064);
+            xyz.push(...placePoint(b.place, x, localY, z));
+            uv.push(u + ((flip ? 1 - a : a) * 0.484 + 0.008), v - 0.244 + 0.238 * h);
+            const t = tint * (floor || h ? 1 : 0.64);
+            colours.push(t, t, t);
+          }
+          index.push(k, k + 1, k + 2, k, k + 2, k + 3);
+        }
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  const mesh = new THREE.Mesh(g, new THREE.MeshStandardNodeMaterial({
+    map: villageMap('facades.jpg'), vertexColors: true, roughness: 0.94,
+  }));
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+// Several cutout planes share a trunk. A slanted crown fills the silhouette
+// from above. The far band uses just two planes and the same atlas coordinates.
+export function crown(kind: TreeKind, near: boolean): THREE.BufferGeometry {
+  const s = TREE_SHAPES[kind];
+  const cell = { olive: 0, cypress: 1, oak: 1, pine: 2, bush: 3 }[kind];
+  const u = (cell % 2) * 0.5, v = cell < 2 ? 0.5 : 0;
+  const xyz: number[] = [], uv: number[] = [], normals: number[] = [], indices: number[] = [];
+  const planes = near ? 3 : 2;
+  for (let i = 0; i <= planes; i++) {
+    const a = i * Math.PI / planes;
+    const top = i === planes;
+    const k = xyz.length / 3;
+    for (const [side, h] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) {
+      const x = side * s.rx, y = h * (s.cy + s.ry + 0.12) - 0.12;
+      if (top) xyz.push(x, s.cy + s.ry * (0.35 + 0.3 * h), (2 * h - 1) * s.rx);
+      else xyz.push(x * Math.cos(a), y, x * Math.sin(a));
+      normals.push(0, 1, 0);
+      uv.push(u + 0.25 + side * 0.246, v + (top ? 0.2 + h * 0.28 : 0.006 + 0.489 * h));
+    }
+    indices.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(indices);
+  return g;
+}

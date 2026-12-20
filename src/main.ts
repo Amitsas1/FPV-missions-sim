@@ -180,6 +180,8 @@ async function start(): Promise<void> {
   ui.appendChild(loading);
   await Promise.all([look.setQuality(quality.mode), level.terrain.ready(drone.state.p)]);
   loading.remove();
+  const view = params.get('view');
+  if (view && await (await import('./render/villageReview')).review(view, level, look, ctx, ui)) return;
   panel.setPhoneTip(phoneTip(touchScreen));
 
   // The overlay is on by default while the project is young; ?debug=0 hides it.

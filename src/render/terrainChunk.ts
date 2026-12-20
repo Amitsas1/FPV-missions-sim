@@ -33,11 +33,11 @@ function linear(hex: number): [number, number, number] {
   return [c((hex >> 16) & 255), c((hex >> 8) & 255), c(hex & 255)];
 }
 
-/** Spring colours of the terraces (photo 10), and the dusty earth by roads and houses. */
-const LUSH = linear(0x5c8a34);
-const SPRING = linear(0x86a548);
-const DRY = linear(0xb3ab6a);
-const EARTH = linear(0xa58e6e);
+/** Early summer colours of the terraces (photo 10), and the dusty earth by roads and houses. */
+const LUSH = linear(0x54613b);
+const SPRING = linear(0x8e8856);
+const DRY = linear(0xb8a175);
+const EARTH = linear(0x937e68);
 
 /** Index of the i-th corner round the edge (counter-clockwise from the corner at x0, z0). */
 function ringCorner(k: number): number {
