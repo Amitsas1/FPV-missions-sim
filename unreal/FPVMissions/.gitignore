@@ -10,3 +10,6 @@ DerivedDataCache/
 *.suo
 *.VC.db
 *.VC.opendb
+
+# Generated art: unreal\fpv.ps1 art rebuilds it from the scripts in unreal/art
+Content/Art/
