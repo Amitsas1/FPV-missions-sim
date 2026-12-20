@@ -148,6 +148,83 @@ def far_height(x, y):
     return h
 
 
+def far_detail(x, y):
+    """Ridges and gullies for the far land only (the landscape does not see them): nothing at the landscape's
+    edge, full strength from 300 m out, none on the sea."""
+    x = np.asarray(x, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    out_d = np.maximum(np.maximum(-x, x - SIZE), np.maximum(-y, y - SIZE))
+    w = smoothstep(20, 320, out_d) * smoothstep(-3700, -3000, x)
+    # ridged noise: sharp crests, rounded gullies, running more down the slope (east-west) than across it
+    d = 0.0
+    for scale, amp, seed in ((700, 38.0, 501), (300, 17.0, 502), (130, 7.0, 503), (60, 2.5, 504)):
+        n = wnoise(x * 0.6, y, scale, SEED + seed)
+        d = d + amp * (0.45 - np.abs(n))
+    # bigger in the mountains to the east
+    d = d * (0.6 + 0.8 * smoothstep(-1500, 4000, x))
+    return w * d
+
+
+def wnoise(x, y, scale, seed):
+    """vnoise turned off the grid and warped, so its thresholds give natural outlines, not squares."""
+    a = 0.6 + 0.37 * (seed % 5)
+    u = x * math.cos(a) - y * math.sin(a)
+    v = x * math.sin(a) + y * math.cos(a)
+    wu = vnoise(u, v, scale * 0.7, seed + 900) * scale * 0.45
+    wv = vnoise(u, v, scale * 0.7, seed + 901) * scale * 0.45
+    return vnoise(u + wu, v + wv, scale, seed)
+
+
+def far_colour(X, Y, Z, step):
+    """Albedo (linear) of the far land, as Lebanese hills look from afar: dark maquis in clumps, grey-olive
+    garrigue, pale limestone on the crests and the steep, dark pine woods, small pale villages on the spurs,
+    straw-coloured grass only in small patches low down, sand at the shore."""
+    gy, gx = np.gradient(Z, step)
+    slope = np.hypot(gx, gy)
+    # curvature: crests (negative laplacian) and gullies (positive)
+    lap = (np.roll(Z, 1, 0) + np.roll(Z, -1, 0) + np.roll(Z, 1, 1) + np.roll(Z, -1, 1) - 4 * Z) / (step * step)
+    crest = smoothstep(0.004, 0.025, -lap)
+    gully = smoothstep(0.004, 0.03, lap)
+    rng = np.random.default_rng(SEED + 7)
+    speck = rng.random(Z.shape)  # one value per 25 m: clumps of shrubs and trees
+    maquis = np.array([0.055, 0.07, 0.036])
+    garrigue = np.array([0.13, 0.13, 0.095])
+    lime = np.array([0.34, 0.325, 0.29])
+    pine = np.array([0.025, 0.04, 0.02])
+    straw = np.array([0.24, 0.2, 0.125])
+    town = np.array([0.33, 0.31, 0.27])
+    roof = np.array([0.32, 0.12, 0.06])
+    sand = np.array([0.45, 0.41, 0.31])
+
+    def mix(col, c, w):
+        return col * (1 - w[..., None]) + c[None, None, :] * w[..., None]
+    col = np.broadcast_to(maquis, Z.shape + (3,)).copy()
+    open_ = smoothstep(-0.1, 0.45, wnoise(X, Y, 260, 61) + 0.35 * wnoise(X, Y, 70, 62))
+    col = mix(col, garrigue, open_ * (0.55 + 0.45 * speck))
+    col *= (0.75 + 0.5 * speck)[..., None]
+    wood = smoothstep(0.2, 0.55, wnoise(X, Y, 650, 77) + 0.3 * wnoise(X, Y, 120, 78)) * smoothstep(250, 600, Z)
+    wood = np.maximum(wood, 0.8 * gully * smoothstep(0.0, 0.4, wnoise(X, Y, 300, 79)))
+    col = mix(col, pine, wood)
+    col = mix(col, straw, smoothstep(0.55, 0.8, wnoise(X, Y, 140, 41)) * smoothstep(700, 300, Z) * (1 - wood))
+    rock = np.clip(smoothstep(0.3, 0.75, slope) + 0.7 * crest * smoothstep(-0.2, 0.3, wnoise(X, Y, 180, 43)), 0, 1)
+    col = mix(col, lime, rock * (0.5 + 0.5 * speck))
+    # villages: a few dozen, on gentle ground, each a loose cluster of pale houses and red roofs
+    vr = np.random.default_rng(SEED + 9)
+    for _ in range(46):
+        vx, vy = vr.uniform(-6000, 8500), vr.uniform(-6500, 7500)
+        if -3200 > vx or (-400 < vx < SIZE + 400 and -400 < vy < SIZE + 400):
+            continue
+        rad = vr.uniform(70, 200)
+        dist = np.hypot(X - vx, Y - vy)
+        near = (1 - smoothstep(0.3 * rad, rad, dist)) * (slope < 0.45)
+        built = near * (speck < 0.4)
+        col = mix(col, town, built * (speck < 0.3))
+        col = mix(col, roof, built * (speck >= 0.3) * 0.7)
+    col *= (1 - 0.35 * gully)[..., None]  # gullies in shade of their own trees
+    col = mix(col, sand, smoothstep(12, 2, Z))
+    return np.clip(col, 0, 1)
+
+
 def village_flatten(x, y, h, hc):
     """Ease the slope on the spur the village sits on."""
     r2 = (x - CENTER[0]) ** 2 + (y - CENTER[1]) ** 2
