@@ -1,10 +1,13 @@
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as THREE from 'three/webgpu';
 import type { Drone } from '../game/drone';
-import { TAG, type Tagger } from '../game/ringTag';
+import { type RingPose, TAG, type Tagger } from '../game/ringTag';
 
 /** The player's colour first, then one for each bot. */
 export const TAG_COLOURS = [0xff9e2c, 0x35c9ff, 0xff4fa3, 0x7be05a, 0xb98bff, 0xffe14a, 0x22e0c4, 0xff5a4a];
+
+/** Pass the ring: the ring's colour while nobody has it. */
+export const FREE_RING = 0xffffff;
 
 /** A bot quad as one shape: dark frame (vertex colour) and parts in its own colour (white, tinted per bot). */
 function quadGeometry(): THREE.BufferGeometry {
@@ -79,6 +82,29 @@ export class TagView {
    * it (the chase view sits just about where it trails).
    */
   update(drones: Drone[], players: Tagger[], live: (i: number) => boolean, alpha: number, eye: THREE.Vector3): void {
+    this.drawQuads(drones, alpha);
+    players.forEach((pl, i) => {
+      const colour = TAG_COLOURS[i % TAG_COLOURS.length];
+      this.drawRing(i, pl.trail.ring, colour, live(i), i === 0, eye);
+    });
+    this.rings.count = players.length;
+    this.ringsChanged();
+  }
+
+  /**
+   * Pass the ring: the bots and the one ring, in its holder's colour (white
+   * while it floats), dim while it can't be taken. `mine`: you carry it
+   * (it is left out while the camera is right by it).
+   */
+  updatePass(drones: Drone[], ring: RingPose, colour: number, live: boolean, mine: boolean, alpha: number, eye: THREE.Vector3): void {
+    this.drawQuads(drones, alpha);
+    this.drawRing(0, ring, colour, live, mine, eye);
+    this.rings.count = 1;
+    this.ringsChanged();
+  }
+
+  /** The bots between their last two physics steps (`alpha` 0..1). */
+  private drawQuads(drones: Drone[], alpha: number): void {
     for (let k = 0; k < this.bots; k++) {
       const d = drones[k];
       const s = d.state;
@@ -91,18 +117,20 @@ export class TagView {
       this.quads.setMatrixAt(k, _m);
     }
     this.quads.instanceMatrix.needsUpdate = true;
+  }
 
-    players.forEach((pl, i) => {
-      const r = pl.trail.ring;
-      _p.set(r.c.x, r.c.y, r.c.z);
-      _n.set(r.n.x, r.n.y, r.n.z);
-      _q.setFromUnitVectors(_z, _n);
-      _m.compose(_p, _q, i === 0 && _p.distanceTo(eye) < 4 ? _zero : _s);
-      this.rings.setMatrixAt(i, _m);
-      _c.setHex(TAG_COLOURS[i % TAG_COLOURS.length]);
-      if (!live(i)) _c.multiplyScalar(0.22);
-      this.rings.setColorAt(i, _c);
-    });
+  private drawRing(i: number, r: RingPose, colour: number, live: boolean, yours: boolean, eye: THREE.Vector3): void {
+    _p.set(r.c.x, r.c.y, r.c.z);
+    _n.set(r.n.x, r.n.y, r.n.z);
+    _q.setFromUnitVectors(_z, _n);
+    _m.compose(_p, _q, yours && _p.distanceTo(eye) < 4 ? _zero : _s);
+    this.rings.setMatrixAt(i, _m);
+    _c.setHex(colour);
+    if (!live) _c.multiplyScalar(0.22);
+    this.rings.setColorAt(i, _c);
+  }
+
+  private ringsChanged(): void {
     this.rings.instanceMatrix.needsUpdate = true;
     if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
   }

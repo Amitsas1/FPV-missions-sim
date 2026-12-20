@@ -129,7 +129,7 @@ async function start(): Promise<void> {
       const [kind, which] = id.split(':');
       return kind === 'race' ? race.bestText(which) : kind === 'hunt' ? hunt.bestText(which) : '';
     },
-    current: () => (race.trackId ? `race:${race.trackId}` : hunt.level ? `hunt:${hunt.level}` : tag.active ? 'tag:trail' : null),
+    current: () => (race.trackId ? `race:${race.trackId}` : hunt.level ? `hunt:${hunt.level}` : tag.missionId),
     start: (id) => {
       const [kind, which] = id.split(':');
       // one mission at a time
@@ -138,7 +138,16 @@ async function start(): Promise<void> {
       if (kind !== 'tag') tag.leave();
       if (kind === 'race') race.start(which).catch((err: unknown) => console.error(err));
       else if (kind === 'hunt') hunt.start(which === 'hard' ? 'hard' : 'easy').catch((err: unknown) => console.error(err));
-      else tag.start({ bots: settings.tagBots, level: settings.tagLevel, crashes: settings.crashes }).catch((err: unknown) => console.error(err));
+      else
+        tag
+          .start({
+            game: which === 'pass' ? 'pass' : 'trail',
+            bots: settings.tagBots,
+            level: settings.tagLevel,
+            custom: { speed: settings.tagSpeed, agility: settings.tagAgility, aggression: settings.tagAggression, reaction: settings.tagReaction },
+            crashes: settings.crashes,
+          })
+          .catch((err: unknown) => console.error(err));
     },
     leave: () => {
       race.leave();

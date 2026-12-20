@@ -208,9 +208,11 @@ The places are in `public/missions/balloons.json` (each with its height; those i
 
 ## Ring tag
 
-Esc → **Missions** → **Ring tag** → **Start**. Pick the bots first, a little further down: **Ring tag bots**
-(Rookie, Pilot or Ace) and **How many bots** (1–7, 3 to begin with). Everyone starts on the village square;
-arm to start the 3-2-1 countdown. The bots wait for GO too.
+Esc → **Missions** → **Ring tag** → pick one of the two games → **Start**. Pick the bots first, a little
+further down: **Ring tag bots** (Rookie, Pilot, Ace or Custom) and **How many bots** (1–7, 3 to begin with).
+Everyone starts on the village square; arm to start the 3-2-1 countdown. The bots wait for GO too.
+
+### Everyone trails a ring
 
 - Every quad trails a ring 2.5 m behind it, along the path it flew. **Fly through someone else's ring:**
   +1 for you, −1 for them. Fly through it yourself: a ring sweeping over a hovering quad doesn't count.
@@ -228,6 +230,33 @@ arm to start the 3-2-1 countdown. The bots wait for GO too.
 | Tilt | 25° | 35° | 50° |
 | Reaction | 0.35 s | 0.2 s | 0.08 s |
 | Runs away when chased | often | sometimes | seldom |
+
+### Pass the ring
+
+- There is **one ring**. At GO it floats over the fountain, white: **fly through it to take it**.
+- Whoever has it trails it 2.5 m behind them, in their colour, and scores **a point for every second** they
+  carry it. **Fly through the holder's ring to take it from them.**
+- A new holder **can't lose it for 2 seconds** (the ring is dim meanwhile).
+- **Crash with the ring and you drop it:** it hangs where it was, white again, until someone flies through it
+  (you too, once you continue).
+- A marker shows the ring with its distance when it's on the screen, and a yellow **arrow** at the edge
+  points to it when it isn't. ◆ marks who has it, by their name and on the scoreboard.
+- **Green flash** when you take the ring, **red** when someone takes it from you. 5 minutes, most points wins.
+- A bot carrying the ring flies at 80% of its top speed (as if looking back over its shoulder), or a bot of
+  the same level could never catch it. Your quad is never slowed. In tests 3 bots of one level pass it
+  about 20–30 times in 5 minutes, and each holds it for a fair share.
+
+### Custom bots
+
+Ring tag bots → **Custom** shows four sliders (both games):
+
+- **Top speed:** 40–110% of your quad, where 100% is 20 m/s (72 km/h), about how fast a good pilot flies
+  through the village. Rookie is about 35%, Pilot 55%, Ace 80%.
+- **Agility:** how hard they tilt to turn, stop and climb, and how close they aim (0% like a Rookie, 100%
+  sharper than an Ace).
+- **Aggression:** hide (0%: mostly dodge) to hunt (100%: mostly chase). In the first game it is how seldom
+  they run away; in pass the ring, how far away they still go straight for the ring (shy bots close in slowly).
+- **Reaction time:** 0.1–1 s before they notice where their target went.
 
 The bots find their way with a map of the village (`public/missions/nav.json`): about 7,000 waypoints
 over the streets and roofs, every link between them checked clear of walls, leaves and wires.
@@ -285,7 +314,8 @@ over the streets and roofs, every link between them checked clear of walls, leav
   way), `navRules.ts` (how the map was made, checked by its tests), `autopilot.ts` (turns "fly this way at
   this speed" into stick positions, on the real flight model), `bot.ts` (one bot: finds its way, cuts
   corners it can see past, brakes for walls and leaves, continues after a crash; Rookie, Pilot, Ace),
-  `tagBrain.ts` (chase a ring from behind, or run).
+  `tagBrain.ts` (chase a ring from behind, or run), `passBrain.ts` (pass the ring: run with it, or line up
+  and fly through it). Pass the ring's rules: `src/game/passRing.ts`.
 - `src/render/`, `src/ui/`, `src/input/` — drawing, on-screen display, controls.
 
 ## Run it
