@@ -8,6 +8,13 @@ type Field =
 
 const FIELDS: { title: string; fields: Field[] }[] = [
   {
+    title: 'Gate race',
+    fields: [
+      { key: 'raceLine', label: 'Line to the next gate', kind: 'toggle' },
+      { key: 'raceGhost', label: 'Best-lap ghost', kind: 'toggle' },
+    ],
+  },
+  {
     title: 'Flying',
     fields: [
       { key: 'flightMode', label: 'Flight mode', kind: 'choice', options: [['angle', 'Angle (self-levelling)'], ['acro', 'Acro']] },
@@ -55,6 +62,17 @@ const FIELDS: { title: string; fields: Field[] }[] = [
   },
 ];
 
+/** What the settings panel needs to start and leave gate races. */
+export interface RaceMenu {
+  tracks: readonly { id: string; name: string }[];
+  /** e.g. "Best lap 31.25 · race 1:40.12", or "" before the first race. */
+  best(id: string): string;
+  /** The track being raced, or null in free flight. */
+  current(): string | null;
+  start(id: string): void;
+  leave(): void;
+}
+
 /**
  * A simple settings dialog. The game pauses while it is open.
  * Every change is applied and saved immediately.
@@ -66,6 +84,8 @@ export class SettingsPanel {
   /** Rate curves; main.ts feeds it the live sticks while the panel is open. */
   readonly rates: RatesEditor;
   private readonly inputs = new Map<keyof Settings, HTMLInputElement | HTMLSelectElement>();
+  private readonly raceBox = document.createElement('div');
+  private race: RaceMenu | null = null;
 
   constructor(
     parent: HTMLElement,
@@ -107,6 +127,7 @@ export class SettingsPanel {
         fs.appendChild(row);
       }
       if (group.title === 'Phone and touch') fs.appendChild(this.phoneTip);
+      if (group.title === 'Gate race') fs.prepend(lg, this.raceBox);
       panel.appendChild(fs);
       if (group.title === 'Flying') panel.appendChild(this.rates.root);
     }
@@ -130,15 +151,66 @@ export class SettingsPanel {
     this.refresh();
   }
 
+  /** Show the tracks, best times and the start / leave buttons. */
+  setRaceMenu(menu: RaceMenu): void {
+    this.race = menu;
+    this.refreshRace();
+  }
+
+  private refreshRace(): void {
+    const menu = this.race;
+    const box = this.raceBox;
+    box.replaceChildren();
+    if (!menu) return;
+    const current = menu.current();
+    for (const t of menu.tracks) {
+      const row = document.createElement('div');
+      row.className = 'panel-row race-row';
+      const text = document.createElement('span');
+      const best = menu.best(t.id);
+      text.textContent = t.name;
+      if (best) {
+        const b = document.createElement('small');
+        b.textContent = best;
+        text.append(document.createElement('br'), b);
+      }
+      const go = button(current === t.id ? 'Restart' : 'Race', () => {
+        menu.start(t.id);
+        this.close();
+      });
+      go.dataset.track = t.id;
+      row.append(text, go);
+      box.appendChild(row);
+    }
+    if (current) {
+      const row = document.createElement('div');
+      row.className = 'panel-row';
+      const note = document.createElement('span');
+      note.textContent = 'Racing now';
+      row.append(
+        note,
+        button('Leave race (free flight)', () => {
+          menu.leave();
+          this.close();
+        }),
+      );
+      box.appendChild(row);
+    }
+  }
+
   get isOpen(): boolean {
     return !this.root.hidden;
   }
 
   open(): void {
     this.refresh();
+    this.refreshRace();
     this.rates.showActive();
     this.root.hidden = false;
-    (this.root.querySelector('button.primary') as HTMLButtonElement | null)?.focus();
+    // open at the top (the gate races), even on a short phone screen
+    (this.root.querySelector('button.primary') as HTMLButtonElement | null)?.focus({ preventScroll: true });
+    const panel = this.root.querySelector('.panel');
+    if (panel) panel.scrollTop = 0;
   }
 
   close(): void {

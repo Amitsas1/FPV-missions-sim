@@ -12,6 +12,7 @@ import { CameraRig } from './render/cameraRig';
 import { DroneMesh } from './render/droneMesh';
 import { TownLook } from './render/townLook';
 import { createRenderer, isTouchDevice } from './render/renderer';
+import { RaceMode, TRACKS } from './raceMode';
 import { CalibrationWizard } from './ui/calibrationWizard';
 import { Osd } from './ui/osd';
 import { PropView } from './ui/propView';
@@ -54,6 +55,7 @@ async function start(): Promise<void> {
     drone.continueHere(level.world, level.spawn, level.spawn.yaw);
     physics.reset();
     exposure.snap(isInside(level.zones, drone.state.p));
+    race.teleported(); // the race clock keeps running, but the jump doesn't fly through gates
   };
   respawn();
 
@@ -61,6 +63,12 @@ async function start(): Promise<void> {
   level.scene.add(mesh.group);
   // a shadow under the quad in chase view helps judge height (hidden in FPV view, so no shadow there)
   mesh.group.traverse((o) => (o.castShadow = true));
+  // gate races: picked in the settings panel
+  const race = new RaceMode(level.scene, level.world, drone, () => {
+    input.resetSticks();
+    physics.reset();
+    exposure.snap(isInside(level.zones, drone.state.p));
+  });
   const rig = new CameraRig();
   const input = new InputManager(ui, () => void toggleFullscreen());
   const props = new PropView(ui); // under the OSD
@@ -100,6 +108,20 @@ async function start(): Promise<void> {
     panel.close();
     wizard.open();
   });
+  panel.setRaceMenu({
+    tracks: TRACKS,
+    best: (id) => race.bestText(id),
+    current: () => race.trackId,
+    start: (id) => {
+      race.start(id).catch((err: unknown) => console.error(err));
+    },
+    leave: () => {
+      race.leave();
+      input.resetSticks();
+      respawn();
+      physics.reset();
+    },
+  });
   applySettings(settings);
   quality.apply();
   // wait for the textures (a few seconds at most on a phone)
@@ -113,7 +135,7 @@ async function start(): Promise<void> {
 
   // The overlay is on by default while the project is young; ?debug=0 hides it.
   const overlay = params.get('debug') === '0' ? null : new DebugOverlay(ui, ctx.backend, ctx.renderer);
-  if (params.has('debug')) Object.assign(window, { fpv: { config, drone, rig, input, settings, look, renderer: ctx.renderer, level } });
+  if (params.has('debug')) Object.assign(window, { fpv: { config, drone, rig, input, settings, look, renderer: ctx.renderer, level, race } });
 
   const onResize = (): void => {
     ctx.resize();
@@ -145,8 +167,10 @@ async function start(): Promise<void> {
       if (action === 'continue') {
         continueHere();
       } else if (action === 'reset') {
+        // racing: back to the start line for a new race; otherwise back to the start
         input.resetSticks();
-        respawn();
+        if (race.trackId) race.restart();
+        else respawn();
         physics.reset();
       } else if (action === 'mode') {
         settings.flightMode = drone.mode === 'acro' ? 'angle' : 'acro';
@@ -176,6 +200,7 @@ async function start(): Promise<void> {
       alpha = physics.advance(dt, (step) => {
         level.step?.(step);
         drone.step(step, sticks, sticks.arm, level.world);
+        race.physicsStep(step);
       });
       // disarming after a crash (radio switch, Enter, A, ARM) also continues from the crash spot
       if (drone.wantsContinue) {
@@ -206,9 +231,12 @@ async function start(): Promise<void> {
     ctx.renderer.toneMappingExposure = exposure.update(indoors, dt);
 
     level.update(rig.camera.position);
+    rig.camera.updateMatrixWorld();
+    const hud = race.frame(panel.isOpen || wizard.isOpen ? 0 : dt, rig.camera, { line: settings.raceLine, ghost: settings.raceGhost, startHint: raceAgainHint(input) });
     look.render(rig.camera);
     props.draw(rig.view === 'fpv', s.motor, drone.armed, rig.uptilt, rig.hFov, dt);
     osd.update(drone, sticks, rig.view, armHint(input), crashHint(input));
+    osd.setRace(hud);
     // touch sticks step aside while a gamepad or radio is flying (buttons stay)
     input.touch.setSticksVisible(touchScreen && input.source !== 'gamepad' && input.source !== 'radio');
     awake.set(drone.armed);
@@ -249,6 +277,14 @@ function crashHint(input: InputManager): string {
     return p?.arm ? 'flip arm switch to continue' : 'throttle down + yaw left to continue';
   }
   return 'R continue · Shift+R start';
+}
+
+/** How to start the race again with the device in use. */
+function raceAgainHint(input: InputManager): string {
+  if (input.source === 'gamepad') return 'HOLD B TO RACE AGAIN';
+  if (input.source === 'touch') return 'HOLD RESET TO RACE AGAIN';
+  if (input.source === 'radio') return 'ESC → RESTART TO RACE AGAIN';
+  return 'SHIFT+R TO RACE AGAIN';
 }
 
 function controllerStatus(input: InputManager): { text: string; ok: boolean } {

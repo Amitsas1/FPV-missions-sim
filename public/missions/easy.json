@@ -1,0 +1,18 @@
+{
+  "id":"easy",
+  "name":"Square and roofs",
+  "about":"Big gates round the church square and over the roofs. About 10 gates.",
+  "laps":3,
+  "start":{"x":0,"y":0.2,"z":-18,"dir":180},
+  "gates": [
+    {"x":0,"y":3.2,"z":-9,"dir":190,"w":6,"h":4,"style":"frame","paint":0},
+    {"x":-8,"y":3.5,"z":12,"dir":203,"w":5,"h":5,"style":"arch","paint":1},
+    {"x":-18,"y":11.3,"z":34,"dir":161,"w":6,"h":4,"style":"frame","paint":2},
+    {"x":5,"y":12.2,"z":46,"dir":95,"w":4.5,"h":4.5,"style":"hoop","paint":3},
+    {"x":24,"y":11,"z":40,"dir":48,"w":4.5,"h":4.5,"style":"hoop","paint":4},
+    {"x":34,"y":13.7,"z":18,"dir":12,"w":6,"h":4,"style":"frame","paint":0},
+    {"x":34,"y":14.2,"z":-10,"dir":345,"w":4.5,"h":4.5,"style":"hoop","paint":1},
+    {"x":16,"y":10,"z":-40,"dir":297,"w":4.5,"h":4.5,"style":"hoop","paint":2},
+    {"x":1.5,"y":3.2,"z":-25,"dir":182,"w":5,"h":3,"style":"frame","paint":3,"via":[[2.5,6.5,-39]]}
+  ]
+}

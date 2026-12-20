@@ -146,6 +146,8 @@ export class CollisionWorld {
   foliage: Foliage | null = null;
   /** Things that move (the traffic): their boxes and speed, updated as they go. */
   movers: Mover[] = [];
+  /** Things put up for a while (a race's gates): solid like walls, but not floors to continue onto. */
+  props: Mover[] = [];
 
   constructor(
     readonly boxes: AABB[],
@@ -202,8 +204,8 @@ export class CollisionWorld {
   }
 
   /**
-   * All surfaces a sphere at p touches (with the moving ones, unless
-   * `movers` is false). Fills `out` from the start and returns how many
+   * All surfaces a sphere at p touches (with the moving ones and the props,
+   * unless `movers` is false). Fills `out` from the start and returns how many
    * contacts were written.
    */
   sphereContacts(p: Vec3, r: number, out: Contact[], movers = true): number {
@@ -243,10 +245,19 @@ export class CollisionWorld {
         }
       }
     }
-    if (movers) for (const m of this.movers) {
+    if (movers) {
+      n = this.moverContacts(this.movers, p, r, out, n);
+      n = this.moverContacts(this.props, p, r, out, n);
+    }
+    return n;
+  }
+
+  private moverContacts(list: Mover[], p: Vec3, r: number, out: Contact[], n: number): number {
+    for (const m of list) {
       if (Math.abs(p.x - m.x) > m.reach + r || Math.abs(p.z - m.z) > m.reach + r) continue;
       for (const b of m.boxes) {
-        const c = take();
+        if (!out[n]) out[n] = { nx: 0, ny: 0, nz: 0, vx: 0, vy: 0, vz: 0, depth: 0 };
+        const c = out[n];
         if (!sphereVsBox(p, r, b, c)) continue;
         c.vx = m.vx;
         c.vy = m.vy;

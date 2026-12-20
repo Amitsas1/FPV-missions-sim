@@ -45,6 +45,23 @@ html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: 
 .osd-status.bad { color: #ff5a64; }
 .osd-warn { position: absolute; top: 70%; left: 50%; transform: translateX(-50%); font-size: 1.1em; animation: osd-blink 0.8s steps(1) infinite; }
 @keyframes osd-blink { 50% { opacity: 0; } }
+/* gate race */
+.osd-race { position: absolute; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); text-align: center; }
+/* in a race the lap and clock take the craft name's place, the split goes under them,
+   and crash messages go below the crosshair, clear of the big race messages */
+.osd.racing .osd-name { visibility: hidden; }
+.osd.racing .osd-status { top: 78%; }
+.osd.race-done .osd-status { visibility: hidden; }
+.osd-split { position: absolute; left: 50%; top: calc(max(12px, env(safe-area-inset-top)) + 74px); transform: translateX(-50%); font-size: 1.2em; }
+.osd-split.good, .osd-race-big.good { color: #54e08a; }
+.osd-split.bad, .osd-race-big.bad { color: #ff5a64; }
+.osd-race-big.warn { color: #ffcc4d; }
+.osd-race-big { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); font-size: 2.6em; letter-spacing: 0.2em; text-align: center; }
+.osd-results { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); padding: 10px 16px; border-radius: 6px;
+  background: rgba(8, 11, 16, 0.55); font-size: 0.95em; letter-spacing: 0.12em; line-height: 1.5; }
+.osd-arrow polyline { stroke: #ffd23a; stroke-width: 3.2; }
+.race-row small { color: #8b95a7; font-size: 12px; }
+.race-row > span { line-height: 1.3; }
 .osd-help { position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + 110px); right: max(8px, env(safe-area-inset-right));
   padding: 8px 12px; border-radius: 6px; background: rgba(8, 11, 16, 0.6); font-size: 12px; font-weight: 400; text-shadow: none; letter-spacing: 0; line-height: 1.45; }
 .osd-help b { color: #3fd8e8; font-weight: 600; }
@@ -127,6 +144,8 @@ html, body { touch-action: none; -webkit-user-select: none; user-select: none; -
   /* the touch buttons sit top centre: the craft name goes under them */
   .osd-name { top: calc(max(8px, env(safe-area-inset-top)) + 48px); }
   .osd-help { top: calc(max(12px, env(safe-area-inset-top)) + 84px); }
+  .osd.racing .osd-race { top: calc(max(8px, env(safe-area-inset-top)) + 48px); }
+  .osd-split { top: calc(max(8px, env(safe-area-inset-top)) + 108px); }
 }
 
 /* ---- "turn your phone" ---- */
