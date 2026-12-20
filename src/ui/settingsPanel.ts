@@ -49,6 +49,7 @@ const FIELDS: { title: string; fields: Field[] }[] = [
     fields: [
       { key: 'stickMode', label: 'Stick mode', kind: 'choice', options: [['2', 'Mode 2: throttle on left'], ['1', 'Mode 1: throttle on right']] },
       { key: 'throttleStyle', label: 'Gamepad throttle', kind: 'choice', options: [['stick', 'Stick position (centre = 50%)'], ['hold', 'Holds when released']] },
+      { key: 'showSticks', label: 'Show sticks on screen', kind: 'toggle' },
     ],
   },
   {

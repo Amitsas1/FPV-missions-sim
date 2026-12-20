@@ -28,6 +28,8 @@ export interface Settings {
   fov: number;
   camera: 'fpv' | 'chase';
   showHelp: boolean;
+  /** Two boxes at the bottom of the screen showing where the sticks are (controller and radio). */
+  showSticks: boolean;
   /** Graphics: 'auto' = Low on phones and tablets, High on computers. */
   quality: 'auto' | 'low' | 'high' | 'ultra';
   /** Gate race: a dotted line from the quad to the next gate. */
@@ -59,6 +61,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   fov: 110,
   camera: 'fpv',
   showHelp: true,
+  showSticks: true,
   quality: 'auto',
   raceLine: true,
   raceGhost: true,
@@ -155,6 +158,7 @@ export function sanitize(s: Settings): Settings {
     fov: num(s.fov, 70, 150, DEFAULT_SETTINGS.fov),
     camera: s.camera === 'chase' ? 'chase' : 'fpv',
     showHelp: s.showHelp !== false,
+    showSticks: s.showSticks !== false,
     quality: s.quality === 'low' || s.quality === 'high' || s.quality === 'ultra' ? s.quality : 'auto',
     raceLine: s.raceLine !== false,
     raceGhost: s.raceGhost !== false,

@@ -273,6 +273,8 @@ async function start(): Promise<void> {
     look.render(rig.camera);
     props.draw(rig.view === 'fpv', s.motor, drone.armed, rig.uptilt, rig.hFov, dt);
     osd.update(drone, sticks, rig.view, armHint(input), crashHint(input));
+    const onPad = input.source === 'gamepad' || input.source === 'radio';
+    osd.setSticks(settings.showSticks && onPad ? sticks : null, settings.stickMode);
     osd.setRace(hud);
     // touch sticks step aside while a gamepad or radio is flying (buttons stay)
     input.touch.setSticksVisible(touchScreen && input.source !== 'gamepad' && input.source !== 'radio');

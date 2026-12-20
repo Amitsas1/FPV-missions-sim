@@ -101,7 +101,10 @@ and on. To go back to the start: Shift+R, hold B, or hold RESET.
 
 **The OSD** is laid out like Betaflight's: flight mode (AIR / ACRO / ANGL), height, g-force and speed top left,
 the craft name top centre, the battery top right, the FLY and ON timers bottom left, and side bars with an
-artificial horizon around the crosshair. The battery is a 1300 mAh 6S LiPo: the current comes from how fast
+artificial horizon around the crosshair. Flying with a controller or a radio, two small boxes at the bottom
+centre show where your sticks are, laid out as on the controller (Mode 2: throttle and yaw on the left; Mode 1
+swaps throttle and pitch); throttle off is the bottom of its box. Settings → Controller → Show sticks on screen
+turns them off. The battery is a 1300 mAh 6S LiPo: the current comes from how fast
 the motors spin (about 12 A in a hover, over 100 A on a full-throttle punch), and the voltage per cell sags
 under load and recovers when you let off, more as the pack empties. It warns LOW BATTERY below 3.5 V a cell
 and LAND NOW below 3.3 V. Going back to the start puts in a fresh pack; continuing after a crash keeps

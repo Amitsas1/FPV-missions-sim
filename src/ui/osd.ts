@@ -50,6 +50,7 @@ const HORIZON_LIMIT = 105;
  *   top right    battery: cell voltage (sags under load), current, mAh used
  *   centre       crosshair, side bars and the artificial horizon
  *   bottom left  FLY and ON timers
+ *   bottom centre where the two sticks are (controller and radio only)
  *
  * Plain HTML/SVG over the 3D view.
  */
@@ -85,6 +86,9 @@ export class Osd {
   private readonly arrow: SVGGElement;
   private readonly last = new Map<Element, string>();
   private lastPad = '';
+  private readonly sticksBox: HTMLDivElement;
+  /** The dot on each stick box: left, right. */
+  private readonly stickDots: SVGCircleElement[];
 
   constructor(parent: HTMLElement) {
     this.root = el('div', 'osd', parent);
@@ -150,6 +154,20 @@ export class Osd {
     this.board.hidden = true;
     this.flashEl = el('div', 'osd-flash', this.root);
 
+    // bottom centre: the two sticks, as boxes with a dot where each stick is
+    this.sticksBox = el('div', 'osd-sticks', this.root);
+    this.sticksBox.hidden = true;
+    this.stickDots = [0, 1].map(() => {
+      const box = document.createElementNS(SVG, 'svg');
+      box.setAttribute('viewBox', '-50 -50 100 100');
+      box.innerHTML =
+        '<rect x="-46" y="-46" width="92" height="92" rx="6"/>' +
+        '<line x1="-8" y1="0" x2="8" y2="0"/><line x1="0" y1="-8" x2="0" y2="8"/>' +
+        '<circle class="osd-stick-dot" r="9"/>';
+      this.sticksBox.appendChild(box);
+      return box.querySelector('circle') as SVGCircleElement;
+    });
+
     this.status = el('div', 'osd-status', this.root);
     this.warn = el('div', 'osd-warn', this.root);
 
@@ -206,6 +224,33 @@ export class Osd {
       this.arrow.setAttribute('visibility', h.arrow === null ? 'hidden' : 'visible');
       if (h.arrow !== null) this.arrow.setAttribute('transform', arrow);
     }
+  }
+
+  /**
+   * Where the sticks are, drawn as two boxes at the bottom, the way they sit
+   * on the controller: Mode 2 has throttle and yaw on the left, pitch and
+   * roll on the right; Mode 1 swaps throttle and pitch. null hides them.
+   * Throttle 0 is the bottom of its box.
+   */
+  setSticks(s: StickInput | null, mode: 1 | 2): void {
+    if (!s) {
+      if (!this.sticksBox.hidden) this.sticksBox.hidden = true;
+      return;
+    }
+    this.sticksBox.hidden = false;
+    const thr = s.throttle * 2 - 1;
+    const [ly, ry] = mode === 2 ? [thr, s.pitch] : [s.pitch, thr];
+    this.placeDot(this.stickDots[0], s.yaw, ly);
+    this.placeDot(this.stickDots[1], s.roll, ry);
+  }
+
+  /** x right, y up, each -1..1, inside its box. */
+  private placeDot(dot: SVGCircleElement, x: number, y: number): void {
+    const c = (v: number): string => (Math.max(-1, Math.min(1, v)) * 37).toFixed(1);
+    const at = `${c(x)} ${c(-y)}`;
+    if (!this.set(dot, at)) return;
+    dot.setAttribute('cx', c(x));
+    dot.setAttribute('cy', c(-y));
   }
 
   /** The scoreboard lines, reusing the elements. */

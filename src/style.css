@@ -45,6 +45,12 @@ html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: 
 .osd-status.bad { color: #ff5a64; }
 .osd-warn { position: absolute; top: 70%; left: 50%; transform: translateX(-50%); font-size: 1.1em; animation: osd-blink 0.8s steps(1) infinite; }
 @keyframes osd-blink { 50% { opacity: 0; } }
+/* the two sticks, bottom centre (controller and radio) */
+.osd-sticks { position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  display: flex; gap: 44px; opacity: 0.8; }
+.osd-sticks svg { width: 62px; height: 62px; overflow: visible; fill: none; stroke: #fff; stroke-width: 3;
+  filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
+.osd-sticks .osd-stick-dot { fill: #fff; stroke: none; }
 /* gate race */
 .osd-race { position: absolute; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); text-align: center; }
 /* in a race the lap and clock take the craft name's place, the split goes under them,
@@ -153,6 +159,8 @@ html, body { touch-action: none; -webkit-user-select: none; user-select: none; -
 @media (pointer: coarse) {
   .debug { font-size: 10px; padding: 5px 7px; }
   .osd { font-size: 12px; }
+  .osd-sticks { gap: 30px; }
+  .osd-sticks svg { width: 46px; height: 46px; }
   /* the touch buttons sit top centre: the craft name goes under them */
   .osd-name { top: calc(max(8px, env(safe-area-inset-top)) + 48px); }
   .osd-help { top: calc(max(12px, env(safe-area-inset-top)) + 84px); }
