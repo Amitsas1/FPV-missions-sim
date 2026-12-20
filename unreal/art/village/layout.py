@@ -191,7 +191,7 @@ def far_colour(X, Y, Z, step):
     garrigue = np.array([0.11, 0.11, 0.08])
     lime = np.array([0.27, 0.26, 0.23])
     pine = np.array([0.025, 0.04, 0.02])
-    straw = np.array([0.24, 0.2, 0.125])
+    straw = np.array([0.19, 0.165, 0.11])
     town = np.array([0.33, 0.31, 0.27])
     roof = np.array([0.32, 0.12, 0.06])
     sand = np.array([0.45, 0.41, 0.31])
@@ -205,7 +205,7 @@ def far_colour(X, Y, Z, step):
     wood = smoothstep(0.2, 0.55, wnoise(X, Y, 650, 77) + 0.3 * wnoise(X, Y, 120, 78)) * smoothstep(250, 600, Z)
     wood = np.maximum(wood, 0.8 * gully * smoothstep(0.0, 0.4, wnoise(X, Y, 300, 79)))
     col = mix(col, pine, wood)
-    col = mix(col, straw, smoothstep(0.55, 0.8, wnoise(X, Y, 140, 41)) * smoothstep(700, 300, Z) * (1 - wood))
+    col = mix(col, straw, 0.7 * smoothstep(0.5, 0.95, wnoise(X, Y, 140, 41)) * smoothstep(700, 300, Z) * (1 - wood))
     rock = np.clip(smoothstep(0.3, 0.75, slope) + 0.7 * crest * smoothstep(-0.2, 0.3, wnoise(X, Y, 180, 43)), 0, 1)
     col = mix(col, lime, rock * (0.5 + 0.5 * speck))
     # villages: a few dozen, on gentle ground, each a loose cluster of pale houses and red roofs
