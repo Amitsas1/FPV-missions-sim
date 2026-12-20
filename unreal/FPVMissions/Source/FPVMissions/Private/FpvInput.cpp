@@ -61,7 +61,8 @@ void FFpvInput::UpdateKeyboard(APlayerController* PC, float Dt, bool& bUsed)
 		if (bRadio) bRadioArmLatch = !bRadioArmLatch;
 		else Keys.bArm = !Keys.bArm;
 	}
-	if (Pressed(EKeys::R)) Actions.Add(PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift) ? EFpvAction::Reset : EFpvAction::Continue);
+	// R restarts from the start, as in other sims; Shift+R picks up from the crash spot
+	if (Pressed(EKeys::R)) Actions.Add(PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift) ? EFpvAction::Continue : EFpvAction::Reset);
 	if (Pressed(EKeys::M)) Actions.Add(EFpvAction::Mode);
 	if (Pressed(EKeys::C)) Actions.Add(EFpvAction::Camera);
 	if (Pressed(EKeys::H)) Actions.Add(EFpvAction::Help);
