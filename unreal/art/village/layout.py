@@ -432,17 +432,18 @@ def build(out_dir, preview=False):
     rest3 = rest2 * (1 - soil)
     wt["forest"] = rest3 * forest
     rest4 = rest3 * (1 - forest)
-    scrub = np.clip(0.35 + 0.65 * vnoise(X, Y, 45, SEED + 13) + 0.5 * smoothstep(0.4, 0.8, slope), 0, 1)
-    # dusty ground around the houses
+    # mostly grass in spring, stony dry ground in patches and on the steeper slopes
+    scrub = np.clip(0.05 + 0.75 * vnoise(X, Y, 45, SEED + 13) + 0.5 * smoothstep(0.4, 0.8, slope), 0, 1)
+    # trodden, dusty ground right around the houses, grass again a few metres off
     near_house = village_dust(G, houses, h.shape)
-    scrub = np.maximum(scrub, near_house)
+    scrub = np.maximum(scrub, 0.8 * near_house)
     wt["scrub"] = rest4 * scrub
     wt["grass"] = rest4 * (1 - scrub)
 
     # --- things standing on the land
     occupied = occupancy(G, houses, D, HW)
     scatter = {}
-    walls = terrace_walls(G, q, terrace, h, slope, smooth)
+    walls = terrace_walls(G, q, terrace, h, slope, smooth, occupied)
     scatter["wall"] = walls
     scatter.update(trees(rng, G, h, terrace, q, grade, olive_patch, forest, occupied, rav, slope, houses))
     poles, wires = power_lines(rng, G, h, road, road_z)
@@ -502,6 +503,13 @@ def choose_kit(rng, r, near_road):
     return rng.choice(["concrete_1", "concrete_2", "concrete_3", "concrete_4", "concrete_5", "concrete_6"], p=[0.2, 0.2, 0.2, 0.15, 0.15, 0.1])
 
 
+def seg_dist(px, py, ax, ay, bx, by):
+    """Distance from a point to the segment a-b."""
+    dx, dy = bx - ax, by - ay
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / max(dx * dx + dy * dy, 1e-9)))
+    return math.hypot(px - ax - t * dx, py - ay - t * dy)
+
+
 def place_houses(rng, G, h, D, HW, road, lanes, sq_z):
     houses = []
     # the church: east of the square, its front facing the square (west)
@@ -515,6 +523,12 @@ def place_houses(rng, G, h, D, HW, road, lanes, sq_z):
             return False
         if abs(y - float(ravine_centre(x))) < 60:
             return False
+        # the square stays open, and nothing stands between it and the church's front
+        if kit != "church":
+            if math.hypot(x - CENTER[0], y - CENTER[1]) < 34 + rad:
+                return False
+            if seg_dist(x, y, CENTER[0] - 34, CENTER[1], cx - KIT["church"]["d"] / 2, cy) < rad + 9:
+                return False
         for o in houses:
             ow, od = KIT[o["kit"]]["w"], KIT[o["kit"]]["d"]
             if math.hypot(o["x"] - x, o["y"] - y) < rad + 0.5 * math.hypot(ow, od) * 0.92 + 1.5:
@@ -603,7 +617,7 @@ def village_dust(G, houses, shape):
         y0, y1 = max(0, int((hs["y"] - r) / CELL)), min(RES, int((hs["y"] + r) / CELL) + 2)
         Xs = (np.arange(x0, x1) * CELL)[None, :] - hs["x"]
         Ys = (np.arange(y0, y1) * CELL)[:, None] - hs["y"]
-        v = 1 - smoothstep(r - 6, r, np.hypot(Xs, Ys))
+        v = 1 - smoothstep(r - 8, r - 3, np.hypot(Xs, Ys))
         out[y0:y1, x0:x1] = np.maximum(out[y0:y1, x0:x1], v)
     return out
 
@@ -630,8 +644,12 @@ def occupancy(G, houses, D, HW):
 # ------------------------------------------------------------------ terrace walls, trees, rocks
 
 
-def terrace_walls(G, q, terrace, h, slope, smooth):
-    """Dry-stone walls along each terrace riser, their face to the valley: pieces 3 m long, [x, y, z, yaw, length scale]."""
+def terrace_walls(G, q, terrace, h, slope, smooth, occ):
+    """Dry-stone walls along each terrace riser, their face to the valley: pieces 3 m long,
+    [x, y, z, yaw, length scale, height scale]. The risers are traced on the hillside before the
+    houses, roads and square are cut into it, so each piece is checked against the finished ground:
+    it stays only where a step is still there (lower ground in front, higher behind) and nothing
+    was built, and stands on the ground in front, as tall as the step."""
     sgy, sgx = np.gradient(smooth, CELL)
     s = 2  # every 2nd vertex: a 1 m grid
     qq = q[::s, ::s]
@@ -640,6 +658,14 @@ def terrace_walls(G, q, terrace, h, slope, smooth):
     chains = integer_contours(qq, valid, CELL * s)
     out = []
     piece = 3.0
+    n_occ = occ.shape[0]
+    dropped = 0
+
+    def built(x, y):
+        # a house, road or the square within 2 m
+        i, j = int(round(x)), int(round(y))
+        return occ[max(0, j - 2):min(n_occ, j + 3), max(0, i - 2):min(n_occ, i + 3)].any()
+
     for pts, level in chains:
         P = np.array(pts)
         if len(P) < 3:
@@ -659,9 +685,19 @@ def terrace_walls(G, q, terrace, h, slope, smooth):
             front = f + math.pi / 2
             if math.cos(front) * down[0] + math.sin(front) * down[1] < 0:
                 front += math.pi
-            # the wall's base: the lower terrace
-            z_low = STEP * (level - 1)
-            out.append([round(float(m[0]), 2), round(float(m[1]), 2), round(float(z_low), 2), round(facing_yaw(front), 1), round(length / piece, 3)])
+            # the ground the finished land has in front of (below) and behind (above) the riser
+            fx, fy = math.cos(front), math.sin(front)
+            z_front = min(float(G.sample(h, m[0] + 1.2 * fx, m[1] + 1.2 * fy)), float(G.sample(h, m[0] + 0.6 * fx, m[1] + 0.6 * fy)))
+            z_back = max(float(G.sample(h, m[0] - 1.2 * fx, m[1] - 1.2 * fy)), float(G.sample(h, m[0] - 0.6 * fx, m[1] - 0.6 * fy)))
+            rise = z_back - z_front
+            if built(m[0], m[1]) or rise < 0.5 * STEP or rise > 1.8 * STEP:
+                dropped += 1
+                continue
+            # top a little proud of the upper terrace (the model is STEP + 0.22 tall)
+            zs = float(np.clip((rise + 0.22) / (STEP + 0.22), 0.4, 1.5))
+            out.append([round(float(m[0]), 2), round(float(m[1]), 2), round(z_front - 0.05, 2), round(facing_yaw(front), 1),
+                        round(length / piece, 3), round(zs, 3)])
+    print(f"terrace walls: {len(out)} pieces, {dropped} dropped (built over, or no step left)")
     return out
 
 

@@ -524,7 +524,9 @@ def scatter(layout, name, mesh, rows, base_scale=1.0, solid=True, canopy=None, t
 
 def wall_scatter(layout, name, mesh, rows):
     a = spawn(unreal.FpvScatter, unreal.Vector(0, 0, 0), label=name, folder="Village/Scatter")
-    xf = [unreal.Transform(W(layout, x, y, z), unreal.Rotator(roll=0.0, pitch=0.0, yaw=yaw), unreal.Vector(ls, 1.0, 1.0)) for x, y, z, yaw, ls in rows]
+    # [x, y, z, yaw, length scale, height scale (newer layouts)]
+    xf = [unreal.Transform(W(layout, r[0], r[1], r[2]), unreal.Rotator(roll=0.0, pitch=0.0, yaw=r[3]),
+                           unreal.Vector(r[4], 1.0, r[5] if len(r) > 5 else 1.0)) for r in rows]
     a.set_editor_property("mesh", mesh)
     a.set_editor_property("instances", xf)
     a.set_editor_property("solid", True)
