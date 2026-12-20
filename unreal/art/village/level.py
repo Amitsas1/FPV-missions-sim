@@ -334,13 +334,19 @@ def far_material(tex, colours, layout):
     t = node(m, unreal.MaterialExpressionTextureSample, -550, 100, texture=tex)
     link(uvd, "", t, "UVs")
     lerp = node(m, unreal.MaterialExpressionLinearInterpolate, -300, 100)
-    link(const(m, 0.7, -450, 280), "", lerp, "A")
-    link(const(m, 1.45, -450, 340), "", lerp, "B")
+    link(const(m, 0.8, -450, 280), "", lerp, "A")
+    link(const(m, 1.2, -450, 340), "", lerp, "B")
     link(t, "G", lerp, "Alpha")
     base = mul(m, c, "RGB", lerp, "", -150, -50)
-    if os.environ.get("FPV_FAR_DEBUG") == "1":
-        # shows where the picture is read: red = west to east, green = south to north
-        base = uv
+    debug = os.environ.get("FPV_FAR_DEBUG", "")
+    if debug == "1":
+        # where the picture is read, in bands: red = west to east, green = south to north, 8 bands each way
+        base = node(m, unreal.MaterialExpressionFrac, -300, -450)
+        link(mul(m, uv, "", const(m, 8.0, -450, -500), "", -400, -450), "", base, "")
+    elif debug == "2":
+        base = c  # the picture alone
+    elif debug == "3":
+        base = node(m, unreal.MaterialExpressionVertexColor, -300, -450)  # kit.py's vertex colours
     to(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
     to(const(m, 0.93, -150, 200), "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.recompile_material(m)
@@ -545,12 +551,13 @@ def sky_and_light():
     sc = sky.get_component_by_class(unreal.SkyLightComponent)
     sc.set_mobility(unreal.ComponentMobility.MOVABLE)
     setp(sc, real_time_capture=True)
-    # haze that is thickest down toward the coast and thin up in the village
-    # (the land west of the village is 100-500 m up: thicker haze there hides it in a beige wall)
+    # light haze, thickest down toward the coast. Thicker (0.004) laid a cream veil over every hill
+    # a few km off and hid their greens; FPV_FOG_DENSITY overrides it to compare looks
     fog = spawn(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 20000), label="HeightFog", folder="Village/Sky")
     fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
-    setp(fc, fog_density=0.004, fog_height_falloff=0.2, enable_volumetric_fog=True,
-         volumetric_fog_scattering_distribution=0.75, volumetric_fog_extinction_scale=0.6)
+    density = float(os.environ.get("FPV_FOG_DENSITY") or 0.0008)
+    setp(fc, fog_density=density, fog_height_falloff=0.3, enable_volumetric_fog=True,
+         volumetric_fog_scattering_distribution=0.4, volumetric_fog_extinction_scale=0.6)
     spawn(unreal.VolumetricCloud, unreal.Vector(0, 0, 0), label="Clouds", folder="Village/Sky")
     pp = spawn(unreal.PostProcessVolume, unreal.Vector(0, 0, 0), label="PostProcess", folder="Village/Sky")
     pp.set_editor_property("unbound", True)
@@ -630,7 +637,7 @@ def build():
         setup_mesh(mesh, nanite=nanite, collision=coll)
         assign_slots(mesh, mats)
         km[name] = mesh
-    log(f"far land UV sets: {km['far'].get_num_uv_channels(0)} (M_Far reads the second)")
+    log(f"far land UV sets: {meshes_sub.get_num_uv_channels(km['far'], 0)} (M_Far reads the second)")
     # the cypress cards get the foliage material with the texture Blender drew
     sprig = assets_of(f"{ROOT}/Meshes/cypress", unreal.Texture2D)
     if sprig:
@@ -647,7 +654,7 @@ def build():
         mesh = import_ph_model(key)
         solid = key in ("boulder", "boulders", "chair")
         setup_mesh(mesh, nanite=key != "chair", collision="complex" if solid else None,
-                   foliage={"pine": "voxel", "olive_a": "area", "olive_b": "area", "olive_c": "area", "shrub": "area"}.get(key))
+                   foliage={"pine": "voxel", "olive_a": "voxel", "olive_b": "voxel", "olive_c": "voxel", "shrub": "area"}.get(key))
         scan_slots(key, mesh, m_scan, m_leaves)
         ph[key] = mesh
         log(f"model {key}: height {mesh_height(mesh) / 100:.2f} m")

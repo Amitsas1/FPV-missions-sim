@@ -848,7 +848,7 @@ def far_land(name):
     me = mesh_from_arrays(name, verts, quads.ravel(), np.arange(len(quads)) * 4, np.full(len(quads), 4))
     me.validate()
     me.update()
-    # colours, as Lebanese hills look from afar: grey-green maquis, darker pine and oak woods in patches,
+    # colours (albedo, linear; scrub from afar is darker than it feels, ~0.1), as Lebanese hills look from afar: grey-green maquis, darker pine and oak woods in patches,
     # pale limestone on the steep, straw-coloured dry grass here and there, sand only at the shore
     gy, gx = np.gradient(Z, step)
     slope = np.hypot(gx, gy)
@@ -856,11 +856,11 @@ def far_land(name):
     straw = L.smoothstep(0.55, 0.8, L.vnoise(X, Y, 330, 41)) * (1 - wood)
     rock = L.smoothstep(0.35, 0.8, slope)
     sand = L.smoothstep(12, 2, Z)
-    col = np.array([0.24, 0.25, 0.17])[None, None, :] * (0.8 + 0.4 * L.vnoise(X, Y, 120, 5)[..., None])
-    col = col * (1 - straw[..., None]) + np.array([0.46, 0.4, 0.27])[None, None, :] * straw[..., None]
-    col = col * (1 - wood[..., None]) + np.array([0.08, 0.11, 0.06])[None, None, :] * wood[..., None]
-    col = col * (1 - rock[..., None]) + np.array([0.55, 0.53, 0.48])[None, None, :] * rock[..., None]
-    col = col * (1 - sand[..., None]) + np.array([0.62, 0.57, 0.45])[None, None, :] * sand[..., None]
+    col = np.array([0.085, 0.1, 0.055])[None, None, :] * (0.8 + 0.4 * L.vnoise(X, Y, 120, 5)[..., None])
+    col = col * (1 - straw[..., None]) + np.array([0.27, 0.22, 0.13])[None, None, :] * straw[..., None]
+    col = col * (1 - wood[..., None]) + np.array([0.03, 0.045, 0.022])[None, None, :] * wood[..., None]
+    col = col * (1 - rock[..., None]) + np.array([0.36, 0.34, 0.3])[None, None, :] * rock[..., None]
+    col = col * (1 - sand[..., None]) + np.array([0.5, 0.45, 0.34])[None, None, :] * sand[..., None]
     # also as a picture, which Unreal's far material reads by world position (rows: south to north, columns:
     # west to east, one pixel per grid point; Unreal does not take the vertex colours from the glTF)
     write_rgb_png(os.path.join(OUT, "far_color.png"), np.clip(col, 0, 1) ** (1 / 2.2))

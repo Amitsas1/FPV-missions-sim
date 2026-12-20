@@ -9,7 +9,7 @@ Models:   id -> Poly Haven id (glTF, 2k textures)
 
 TEXTURES = {
     # ground (landscape layers)
-    "grass": ("withered_grass", 2.0),  # dry summer grass on the open slopes
+    "grass": ("aerial_grass_rock", 15.0),  # green spring grass and limestone on the open slopes
     "scrub": ("dry_ground_rocks", 4.0),  # stony dry ground between the grass
     "soil": ("red_laterite_soil_stones", 2.0),  # terra rossa on the terraces
     "rock": ("rock_face_03", 2.7),  # pale limestone on the steep slopes
