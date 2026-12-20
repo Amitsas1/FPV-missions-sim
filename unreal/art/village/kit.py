@@ -811,6 +811,21 @@ def wires(name, spans):
     return mb.build(name)
 
 
+def write_rgb_png(path, rgb):
+    """An 8-bit sRGB PNG from an (h, w, 3) array of 0..1 values, row 0 first."""
+    import struct
+    px = np.round(rgb * 255).astype(np.uint8)
+    hgt, wid = px.shape[:2]
+    raw = b"".join(b"\x00" + px[i].tobytes() for i in range(hgt))
+
+    def chunk(kind, payload):
+        c = struct.pack(">I", len(payload)) + kind + payload
+        return c + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", wid, hgt, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+
+
 def far_land(name):
     """The land around the landscape: 25 m grid from the coast to the mountains, the landscape's square left open."""
     step = 25.0
@@ -846,6 +861,9 @@ def far_land(name):
     col = col * (1 - wood[..., None]) + np.array([0.08, 0.11, 0.06])[None, None, :] * wood[..., None]
     col = col * (1 - rock[..., None]) + np.array([0.55, 0.53, 0.48])[None, None, :] * rock[..., None]
     col = col * (1 - sand[..., None]) + np.array([0.62, 0.57, 0.45])[None, None, :] * sand[..., None]
+    # also as a picture, which Unreal's far material reads by world position (rows: south to north, columns:
+    # west to east, one pixel per grid point; Unreal does not take the vertex colours from the glTF)
+    write_rgb_png(os.path.join(OUT, "far_color.png"), np.clip(col, 0, 1) ** (1 / 2.2))
     attr = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
     rgba = np.concatenate([col.reshape(-1, 3), np.ones((nx * ny, 1))], axis=1).astype(np.float32)
     attr.data.foreach_set("color", rgba.ravel())

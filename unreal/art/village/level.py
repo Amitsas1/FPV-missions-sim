@@ -307,19 +307,34 @@ def foliage_material(tex):
     return m
 
 
-def far_material(tex):
-    """M_Far: the far land's vertex colours, broken up by a ground texture."""
+def far_material(tex, colours, layout):
+    """M_Far: the far land's colours (kit.py's far_color.png, laid over the land by world position),
+    broken up by a ground texture."""
     m = new_material("M_Far")
-    vc = node(m, unreal.MaterialExpressionVertexColor, -700, -200)
+    # the picture covers village x -7000..9000 (Unreal Y) and y -7000..8000 (Unreal X), metres
+    s = layout["size"] / 2
+    x0, x1, y0, y1 = (-7000 - s) * 100, (9000 - s) * 100, (-7000 - s) * 100, (8000 - s) * 100
+    wp = node(m, unreal.MaterialExpressionWorldPosition, -1400, -300)
+    ux = node(m, unreal.MaterialExpressionComponentMask, -1200, -350, r=False, g=True, b=False, a=False)
+    vx = node(m, unreal.MaterialExpressionComponentMask, -1200, -200, r=True, g=False, b=False, a=False)
+    link(wp, "", ux, "")
+    link(wp, "", vx, "")
+    u = mul(m, add(m, ux, "", const(m, -x0, -1100, -420), "", -1000, -380), "", const(m, 1 / (x1 - x0), -1000, -460), "", -850, -380)
+    v = mul(m, add(m, vx, "", const(m, -y0, -1100, -250), "", -1000, -220), "", const(m, 1 / (y1 - y0), -1000, -300), "", -850, -220)
+    uv = node(m, unreal.MaterialExpressionAppendVector, -700, -300)
+    link(u, "", uv, "A")
+    link(v, "", uv, "B")
+    c = node(m, unreal.MaterialExpressionTextureSample, -550, -300, texture=colours)
+    link(uv, "", c, "UVs")
     tc = node(m, unreal.MaterialExpressionTextureCoordinate, -900, 100)
-    uv = mul(m, tc, "", const(m, 2.5, -900, 220), "", -750, 100)
+    uvd = mul(m, tc, "", const(m, 2.5, -900, 220), "", -750, 100)
     t = node(m, unreal.MaterialExpressionTextureSample, -550, 100, texture=tex)
-    link(uv, "", t, "UVs")
+    link(uvd, "", t, "UVs")
     lerp = node(m, unreal.MaterialExpressionLinearInterpolate, -300, 100)
     link(const(m, 0.7, -450, 280), "", lerp, "A")
     link(const(m, 1.45, -450, 340), "", lerp, "B")
     link(t, "G", lerp, "Alpha")
-    base = mul(m, vc, "", lerp, "", -150, -50)
+    base = mul(m, c, "RGB", lerp, "", -150, -50)
     to(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
     to(const(m, 0.93, -150, 200), "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.recompile_material(m)
@@ -577,7 +592,13 @@ def build():
     for slot, (c, r, me, sp) in FLAT.items():
         mats[slot] = instance(m_flat, f"MI_{slot}", scalars={"Roughness": r, "Metallic": me, "Specular": sp}, vectors={"Color": c})
     m_land = landscape_material(textures, layout["layers"])
-    m_far = far_material(textures["scrub"]["color"])
+    folder = f"{ROOT}/Far"
+    import_file(os.path.join(SRC, "far_color.png"), folder, "T_FarColor")
+    far_colours = lib.load_asset(f"{folder}/T_FarColor")
+    far_colours.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
+    far_colours.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
+    lib.save_asset(far_colours.get_path_name())
+    m_far = far_material(textures["scrub"]["color"], far_colours, layout)
     mats["far"] = m_far
     log("materials ready")
 
@@ -676,8 +697,9 @@ def build():
     hc = mesh_height(km["cypress"])
     scatter(layout, "cypresses", km["cypress"], sc["cypress"], solid=False, canopy=(0.55, 0.85, 0.48), trunk=(16.0, hc * 0.9))
     scatter(layout, "boulders", ph["boulder"], sc["boulder"])
-    scatter(layout, "boulder_sets", ph["boulders"], sc["boulders"])
-    scatter(layout, "shrubs", ph["shrub"], sc["shrub"], solid=False, cull=20000.0, shadow=False)
+    # Poly Haven's boulder set is 26 cm tall and its shrub 22 cm: grown to rocks and bushes of about a metre
+    scatter(layout, "boulder_sets", ph["boulders"], sc["boulders"], base_scale=100.0 / mesh_height(ph["boulders"]))
+    scatter(layout, "shrubs", ph["shrub"], sc["shrub"], base_scale=110.0 / mesh_height(ph["shrub"]), solid=False, cull=20000.0, shadow=False)
     scatter(layout, "chairs", ph["chair"], sc["chair"], cull=15000.0)
     poles = [[p[0], p[1], p[2], p[3], 1.0] for p in layout["poles"]]
     scatter(layout, "poles", km["pole"], poles)
