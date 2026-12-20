@@ -609,6 +609,7 @@ def build():
     folder = f"{ROOT}/Far"
     import_file(os.path.join(SRC, "far_color.png"), folder, "T_FarColor")
     far_colours = lib.load_asset(f"{folder}/T_FarColor")
+    far_colours.set_editor_property("srgb", True)
     far_colours.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
     far_colours.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
     lib.save_asset(far_colours.get_path_name())
