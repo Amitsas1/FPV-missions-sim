@@ -445,25 +445,29 @@ def wall_scatter(layout, name, mesh, rows):
     log(f"scatter {name}: {len(xf)}")
 
 
+def setp(obj, **props):
+    """Sets editor properties, logging (not stopping on) a name this engine version does not have."""
+    for k, v in props.items():
+        try:
+            obj.set_editor_property(k, v)
+        except Exception as e:
+            log(f"{obj.get_name()}.{k}: {e}")
+
+
 def sky_and_light():
     sun = spawn(unreal.DirectionalLight, unreal.Vector(0, 0, 120000), yaw=110.0, pitch=-9.0, label="Sun", folder="Village/Sky")
     lc = sun.get_component_by_class(unreal.DirectionalLightComponent)
     lc.set_mobility(unreal.ComponentMobility.MOVABLE)
-    lc.set_editor_property("intensity", 100000.0)
-    lc.set_editor_property("atmosphere_sun_light", True)
-    lc.set_editor_property("light_source_angle", 0.53)
+    setp(lc, intensity=100000.0, atmosphere_sun_light=True, light_source_angle=0.53)
     spawn(unreal.SkyAtmosphere, unreal.Vector(0, 0, 0), label="SkyAtmosphere", folder="Village/Sky")
     sky = spawn(unreal.SkyLight, unreal.Vector(0, 0, 100000), label="SkyLight", folder="Village/Sky")
     sc = sky.get_component_by_class(unreal.SkyLightComponent)
     sc.set_mobility(unreal.ComponentMobility.MOVABLE)
-    sc.set_editor_property("real_time_capture", True)
+    setp(sc, real_time_capture=True)
     fog = spawn(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 45000), label="HeightFog", folder="Village/Sky")
     fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
-    fc.set_editor_property("fog_density", 0.03)
-    fc.set_editor_property("fog_height_falloff", 0.12)
-    fc.set_editor_property("volumetric_fog", True)
-    fc.set_editor_property("volumetric_fog_scattering_distribution", 0.75)
-    fc.set_editor_property("volumetric_fog_extinction_scale", 0.6)
+    setp(fc, fog_density=0.03, fog_height_falloff=0.12, enable_volumetric_fog=True,
+         volumetric_fog_scattering_distribution=0.75, volumetric_fog_extinction_scale=0.6)
     spawn(unreal.VolumetricCloud, unreal.Vector(0, 0, 0), label="Clouds", folder="Village/Sky")
     pp = spawn(unreal.PostProcessVolume, unreal.Vector(0, 0, 0), label="PostProcess", folder="Village/Sky")
     pp.set_editor_property("unbound", True)
