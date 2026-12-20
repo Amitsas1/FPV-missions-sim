@@ -590,7 +590,7 @@ def flatten_pad(G, h, hs):
     """Cut the slope down to the floor level under a house (the downhill side stays: the plinth covers it)."""
     w, d = KIT[hs["kit"]]["w"], KIT[hs["kit"]]["d"]
     f = hs["f"]
-    reach = 0.5 * math.hypot(w, d) + 7
+    reach = 0.5 * math.hypot(w, d) + (18 if hs["kit"] == "church" else 7)
     x0, x1 = int((hs["x"] - reach) / CELL), int((hs["x"] + reach) / CELL) + 2
     y0, y1 = int((hs["y"] - reach) / CELL), int((hs["y"] + reach) / CELL) + 2
     x0, y0 = max(0, x0), max(0, y0)
@@ -602,7 +602,8 @@ def flatten_pad(G, h, hs):
     ex = np.maximum(np.abs(v) - w / 2 - 0.6, 0)
     ey = np.maximum(np.abs(u) - d / 2 - 0.6, 0)
     dist = np.hypot(ex, ey)
-    wgt = 1 - smoothstep(0, 5, dist)
+    # the church's bank is eased out much further, so it does not stand in a pit
+    wgt = 1 - smoothstep(0, 16 if hs["kit"] == "church" else 5, dist)
     sub = h[y0:y1, x0:x1]
     cut = np.maximum(sub - (hs["z"] - 0.05), 0)
     sub -= wgt * cut

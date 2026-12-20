@@ -74,6 +74,9 @@ def import_texture(key):
     for kind, suffix in (("color", "_diff_2k.jpg"), ("normal", "_nor_dx_2k.jpg"), ("arm", "_arm_2k.jpg")):
         name = f"T_{key}_{kind}"
         path = f"{folder}/{name}"
+        # a texture imported from another source (the layer's scan was changed) is imported anew
+        if lib.does_asset_exist(path) and lib.get_metadata_tag(lib.load_asset(path), "FpvSource") != ph_id:
+            lib.delete_asset(path)
         if not lib.does_asset_exist(path):
             file = os.path.join(src, ph_id + suffix)
             if not os.path.exists(file):
@@ -88,6 +91,7 @@ def import_texture(key):
             elif kind == "arm":
                 tex.set_editor_property("srgb", False)
                 tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
+            lib.set_metadata_tag(tex, "FpvSource", ph_id)
             lib.save_asset(path)
         out[kind] = lib.load_asset(path)
     return out
