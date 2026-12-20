@@ -44,8 +44,10 @@ public:
 	explicit Battery(const BatteryConfig& inCfg = BatteryConfig());
 
 	BatteryConfig cfg;
-	/** Pack voltage under load, volts. */
+	/** Pack voltage under load, volts, as the flight controller's ADC reads it (filtered). */
 	double voltage = 0;
+	/** Pack voltage under load right now, volts: what the ESCs get (0 once dead). */
+	double loadVoltage = 0;
 	/** Current drawn, amps (smoothed like a real current sensor). */
 	double current = 0;
 	/** Charge used, mAh. */
@@ -70,6 +72,8 @@ public:
 	/** Amps the motors draw at these speeds (0..1), given last step's speeds. */
 	double motorCurrent(const double motor[4], double dt);
 	void step(double dt, const double motor[4], bool armed);
+	/** As step(), for a model that knows the ESCs' current itself (amps drawn by the motors). */
+	void stepAmps(double dt, double motorAmps, bool armed);
 	BatteryWarning warning() const;
 
 private:

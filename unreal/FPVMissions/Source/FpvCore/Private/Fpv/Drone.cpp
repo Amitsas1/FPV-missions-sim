@@ -16,6 +16,9 @@ void Drone::reset(const Vec3& pos, double yaw)
 	s.w = Vec3{};
 	s.q = quatFromYaw(yaw);
 	s.motor[0] = s.motor[1] = s.motor[2] = s.motor[3] = 0;
+	real.reset();
+	groundHeight = 1e9;
+	groundTimer = 0;
 	prevP = s.p;
 	prevQ = s.q;
 	armed = false;
@@ -113,17 +116,50 @@ void Drone::step(double dt, const Sticks& sticks, bool armSwitch, const World& w
 	lastV = s.v;
 
 	updateArming(armSwitch, sticks.throttle);
-	const double* cmd = controller.update(s, sticks, armed, dt);
-	stepQuad(s, cmd, cfg.quad, cfg.gravity, dt, battery.powerScale());
+	if (cfg.model == FlightModel::Real)
+	{
+		stepReal(dt, sticks, world);
+	}
+	else
+	{
+		const double* cmd = controller.update(s, sticks, armed, dt);
+		stepQuad(s, cmd, cfg.quad, cfg.gravity, dt, battery.powerScale());
+	}
 	if (armed) flightTime += dt;
 	time += dt;
 
 	collide(dt, world);
 	brush(dt, world);
 	updateTrail(dt, world);
-	battery.step(dt, s.motor, armed);
+	if (cfg.model == FlightModel::Real)
+		battery.stepAmps(dt, real.batteryCurrent, armed);
+	else
+		battery.step(dt, s.motor, armed);
 	if (battery.dead && armed) losePower();
 	updateGForce(dt);
+}
+
+void Drone::stepReal(double dt, const Sticks& sticks, const World& world)
+{
+	QuadState& s = state;
+	// how high the rotors are: a floor query every 20 ms is plenty for ground effect
+	groundTimer -= dt;
+	if (groundTimer <= 0)
+	{
+		groundTimer = 0.02;
+		// floorBelow gives where the centre would rest; the rotors sit ~3 cm over the ground then
+		groundHeight = armed ? s.p.y - world.floorBelow(s.p, cfg.quad.radius) + 0.03 : 1e9;
+	}
+	const int n = std::max(1, cfg.real.substeps);
+	const double h = dt / n;
+	double amps = 0;
+	for (int k = 0; k < n; k++)
+	{
+		const double* duty = controller.updateBetaflight(s, sticks, armed, h);
+		stepRealQuad(s, real, duty, battery.loadVoltage, cfg.quad, cfg.real, cfg.gravity, groundHeight, h);
+		amps += real.batteryCurrent / n;
+	}
+	real.batteryCurrent = amps;
 }
 
 void Drone::updateGForce(double dt)

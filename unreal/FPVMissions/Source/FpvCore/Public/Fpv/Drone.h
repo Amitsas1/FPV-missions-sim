@@ -9,6 +9,7 @@
 #include "Fpv/Controller.h"
 #include "Fpv/FpvApi.h"
 #include "Fpv/Quad.h"
+#include "Fpv/RealQuad.h"
 
 /**
  * One drone: flight model + flight controller + arming + crashes + battery.
@@ -35,6 +36,8 @@ public:
 	Quat prevQ;
 	FlightController controller;
 	Battery battery;
+	/** Real model only: rotor speeds, currents, thrusts, prop wash. */
+	RealQuadState real;
 
 	bool armed = false;
 	bool crashed = false;
@@ -75,6 +78,7 @@ private:
 	double shake();
 	void collide(double dt, const World& world);
 	void losePower();
+	void stepReal(double dt, const Sticks& sticks, const World& world);
 
 	const FlightConfig& cfg;
 	std::vector<SafePoint> trail;
@@ -88,5 +92,8 @@ private:
 	bool needsSwitchCycle = false;
 	std::vector<Contact> contacts;
 	Vec3 lastV;
+	/** Real model: height of the rotors over the ground, refreshed every 20 ms. */
+	double groundHeight = 1e9;
+	double groundTimer = 0;
 };
 } // namespace fpv

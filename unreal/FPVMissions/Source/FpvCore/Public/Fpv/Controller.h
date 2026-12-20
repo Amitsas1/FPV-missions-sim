@@ -39,15 +39,36 @@ public:
 	Vec3 targetRate;
 
 	void reset();
-	/** Motor commands 0..1 for this physics step. Disarmed → all zero. */
+	/** Web model: motor commands 0..1 for this physics step. Disarmed → all zero. */
 	const double* update(const QuadState& s, const Sticks& sticks, bool armed, double dt);
+	/**
+	 * Real model: Betaflight 4.x's rate PID (P, I with relax, D on gyro with TPA, feedforward),
+	 * its mixer and air mode, in Betaflight's own units, so its default tune applies.
+	 * Returns ESC duty cycles 0..1 (idle duty while armed). Disarmed → all zero.
+	 */
+	const double* updateBetaflight(const QuadState& s, const Sticks& sticks, bool armed, double dt);
+
+	/** What Betaflight's PID loop last computed per axis (x pitch, y yaw, z roll), for logs and tests. */
+	Vec3 pidSum;
+	/** Gyro as the PID loop sees it (filtered), deg/s. */
+	Vec3 gyroFiltered;
 
 private:
+	void updateSetpoint(const QuadState& s, const Sticks& sticks);
+
 	const FlightConfig& cfg;
 	Vec3 integral;
 	Vec3 lastRate;
 	bool hasLastRate = false;
 	double command[4] = { 0, 0, 0, 0 };
+
+	// Betaflight state
+	Vec3 lastGyro;
+	Vec3 dtermFiltered;
+	Vec3 setpointLowpass;
+	Vec3 lastSetpoint;
+	Vec3 setpointDelta;
+	bool bfStarted = false;
 };
 
 /** Split thrust between motors (rotation wins over climb, like Betaflight's mixer). Writes commands 0..1. */

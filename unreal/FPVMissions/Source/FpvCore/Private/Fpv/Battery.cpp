@@ -41,6 +41,7 @@ void Battery::plugIn()
 	flyTime = 0;
 	for (double& m : lastMotor) m = 0;
 	voltage = restingVoltage();
+	loadVoltage = voltage;
 }
 
 double Battery::charge() const { return std::max(0.0, 1 - spent / cfg.capacity); }
@@ -84,6 +85,12 @@ void Battery::step(double dt, const double motor[4], bool armed)
 		motorAmps = motorCurrent(motor, dt);
 	else
 		for (double& m : lastMotor) m = 0;
+	stepAmps(dt, motorAmps, armed);
+}
+
+void Battery::stepAmps(double dt, double motorAmps, bool armed)
+{
+	if (!armed || dead) motorAmps = 0;
 	const double amps = cfg.baseCurrent + motorAmps;
 	// the current sensor reading settles in ~30 ms
 	current += (amps - current) * (1 - std::exp(-dt / 0.03));
@@ -94,6 +101,7 @@ void Battery::step(double dt, const double motor[4], bool armed)
 	// polarisation: settles towards I × R_slow, slowly
 	slowSag += (amps * cfg.slowResistance * r - slowSag) * (1 - std::exp(-dt / cfg.slowTau));
 	const double target = restingVoltage() - amps * cfg.resistance * r - slowSag;
+	loadVoltage = dead ? 0 : std::max(0.0, target);
 	// the ADC is filtered too
 	voltage += (target - voltage) * (1 - std::exp(-dt / 0.05));
 

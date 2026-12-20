@@ -26,8 +26,8 @@ const FVector RotorPos[4] = { { 8, 8, -1.3 }, { -8, 8, -1.3 }, { -8, -8, -1.3 },
 const bool RotorClockwise[4] = { true, false, true, false };
 /** Front of the camera lens. */
 const FVector LensPos(6.1, 0, 0.7);
-/** Rotor speed at full throttle, revolutions per second (about 33,000 rpm). */
-constexpr double MaxRevs = 550;
+/** Rotor speed that the flight core's motor value 1 stands for, revolutions per second (fpv::DrawnMaxRevs, 33,000 rpm). */
+constexpr double MaxRevs = fpv::DrawnMaxRevs;
 /** Above this a prop reads as a blur, not as blades. */
 constexpr double BlurRevs = 8;
 
@@ -140,7 +140,8 @@ void AFpvDronePawn::BeginPlay()
 	Origin = FVector(Start.X, Start.Y, bFloor ? Hit.ImpactPoint.Z : Start.Z);
 	SpawnYaw = FpvUnits::SimYaw(GetActorRotation().Yaw);
 
-	Config = fpv::defaultConfig();
+	// the real-quad model: motors, props, rotor drag, prop wash and ground effect, flown by a Betaflight-style loop
+	Config = fpv::realConfig();
 	// keyboard and gamepad fly on the soft rates (a radio gets Betaflight's, later)
 	Config.profile = fpv::softRates();
 	Drone = MakeUnique<fpv::Drone>(Config);
@@ -352,8 +353,8 @@ void AFpvDronePawn::UpdateDemo(float Dt)
 	const float T = DemoTime - 1.6f;
 	const fpv::QuadState& St = Drone->state;
 	S.bArm = T > 0.2f;
-	if (T > 0.4f) S.Sticks.throttle = FMath::Clamp(0.36 + 0.1 * (1.7 - St.p.y) - 0.08 * St.v.y, 0.15, 0.7);
-	if (T > 1.2f) S.Sticks.pitch = 0.4;
+	if (T > 0.4f) S.Sticks.throttle = FMath::Clamp(fpv::hoverThrottle(Config) + 0.1 * (1.7 - St.p.y) - 0.08 * St.v.y, 0.15, 0.7);
+	if (T > 1.2f) S.Sticks.pitch = 0.5;
 
 	if (DemoShots == 3 && T > 4.0f) Shot(TEXT("FpvShot_fpv.png"));
 	if (DemoShots == 4 && T > 4.2f) bChase = true;

@@ -4,9 +4,14 @@
 #include "Fpv/Math.h"
 
 /**
- * EVERY number that changes how the quad feels: a port of src/flight/config.ts
- * (the web game stays the source of truth; change both together).
- * Units are SI (kilograms, metres, seconds, newtons).
+ * EVERY number that changes how the quad feels. Units are SI (kilograms, metres, seconds, newtons).
+ *
+ * Two flight models:
+ *  - WebGame: a port of src/flight/config.ts and quad.ts, kept so the port can be
+ *    checked against the web game's golden traces.
+ *  - Real (the game's): the motors, props and air of a real 6S 5-inch freestyle quad,
+ *    flown by a Betaflight-style flight controller with Betaflight's default tune.
+ *    See RealQuad.h for where the numbers come from.
  */
 namespace fpv
 {
@@ -50,6 +55,89 @@ struct ControllerConfig
 	double angleGain = 8;
 };
 
+/** Motor + ESC as one lumped model (see RealQuad.h). */
+struct MotorConfig
+{
+	/** rpm per volt, as measured under load. */
+	double kv = 1845;
+	/** Ohms: winding, ESC and wiring lumped together (fits the bench test). */
+	double resistance = 0.17;
+	double noLoadCurrent = 1.5;
+	/** Bell, magnets and prop, kg·m². */
+	double rotorInertia = 5.5e-6;
+	/** Lowest duty while armed: Betaflight's dshot_idle_value 550 = 5.5 %. */
+	double idleDuty = 0.055;
+};
+
+/** A 5.1 x 4.3 inch tri-blade prop. */
+struct PropConfig
+{
+	double diameter = 0.1295;
+	/** Static thrust T = ct·rho·n²·D⁴ (n in rev/s). */
+	double ct = 0.1425;
+	/** Shaft torque Q = cq·rho·n²·D⁵. */
+	double cq = 0.0148;
+	/** Advance ratio J = V/(n·D) at which a climbing prop stops making thrust. */
+	double zeroThrustAdvance = 0.68;
+	/** In-plane rotor drag (blade flapping): N per (m/s of edgewise air) per (rev/s). */
+	double rotorDrag = 4e-4;
+};
+
+struct AirframeConfig
+{
+	/** Drag coefficient times area per body axis (x side, y top, z front), m². */
+	Vec3 dragArea{ 0.010, 0.016, 0.0075 };
+	/** Buffeting when the quad sinks into its own prop wash (vortex ring), 0 = off, 1 = real. */
+	double propWash = 1;
+	/** More thrust close to the ground. */
+	bool groundEffect = true;
+};
+
+/** The real quad's power train and air (FlightModel::Real). */
+struct RealQuadConfig
+{
+	MotorConfig motor;
+	PropConfig prop;
+	AirframeConfig airframe;
+	/** kg/m³: 1.225 at sea level, ~1.1 at 1,000 m (Mount Lebanon villages sit at 800-1,500 m). */
+	double airDensity = 1.225;
+	/** Motor, prop and flight-controller steps per physics step (500 Hz x 4 = a 2 kHz PID loop). */
+	int substeps = 4;
+};
+
+/** One axis of a Betaflight PID profile, in Betaflight's own units (what you type in the configurator). */
+struct PidAxis
+{
+	double p, i, d, f;
+};
+
+/** Betaflight 4.x's PID controller settings; the defaults are Betaflight's defaults for a 5-inch quad. */
+struct BetaflightConfig
+{
+	PidAxis roll{ 45, 80, 40, 120 };
+	PidAxis pitch{ 47, 84, 46, 125 };
+	PidAxis yaw{ 45, 80, 0, 120 };
+	double gyroLowpassHz = 250;
+	double dtermLowpassHz = 100;
+	double itermLimit = 400;
+	double pidSumLimit = 500;
+	double pidSumLimitYaw = 400;
+	/** I-term relax (roll and pitch): stops I winding up during fast stick moves. */
+	double itermRelaxCutoffHz = 15;
+	double itermRelaxThreshold = 40;
+	/** Throttle PID attenuation (D only, as Betaflight 4.4): 65 % less D at full throttle, from 35 % throttle. */
+	double tpaRate = 0.65;
+	double tpaBreakpoint = 0.35;
+	/** Smooths the stick's rate of change before it feeds forward. */
+	double feedforwardSmoothHz = 30;
+};
+
+enum class FlightModel
+{
+	WebGame,
+	Real
+};
+
 struct FlightProfile
 {
 	Rates rates;
@@ -72,7 +160,10 @@ constexpr double Never = 1e30;
 
 struct FlightConfig
 {
+	FlightModel model = FlightModel::WebGame;
 	QuadConfig quad;
+	RealQuadConfig real;
+	BetaflightConfig betaflight;
 	ControllerConfig controller;
 	FlightProfile profile;
 	double physicsHz = 500;
@@ -93,8 +184,12 @@ struct FlightConfig
 FPVCORE_API FlightProfile softRates();
 /** Betaflight 4.x default Actual rates, for a real radio. */
 FPVCORE_API FlightProfile radioRates();
-/** The defaults (radio rates), as DEFAULT_CONFIG in config.ts. */
+/** The web game's flight model and defaults (radio rates), as DEFAULT_CONFIG in config.ts. */
 FPVCORE_API FlightConfig defaultConfig();
+/** The game's flight model: a real 6S 5-inch freestyle quad (650 g with its battery) on Betaflight defaults. */
+FPVCORE_API FlightConfig realConfig();
+/** Real model: the throttle stick (0..1) that holds a level hover on a pack at cellVolts a cell. */
+FPVCORE_API double realHoverThrottle(const FlightConfig& cfg, double cellVolts = 3.85, double cells = 6);
 
 /** Maximum thrust of one motor, newtons. */
 inline double maxMotorThrust(const QuadConfig& q, double gravity) { return (q.mass * gravity * q.thrustToWeight) / 4; }
@@ -102,6 +197,7 @@ inline double maxMotorThrust(const QuadConfig& q, double gravity) { return (q.ma
 /** The throttle stick position (0..1) that holds a level hover. */
 inline double hoverThrottle(const FlightConfig& cfg)
 {
+	if (cfg.model == FlightModel::Real) return realHoverThrottle(cfg);
 	const double command = std::sqrt(1 / cfg.quad.thrustToWeight);
 	const double idle = cfg.quad.motorIdle;
 	return (command - idle) / (1 - idle);

@@ -1,5 +1,6 @@
 // Tests for the C++ simulation core: a few of the web game's own unit tests
-// (src/**/*.test.ts) mirrored, then every golden trace replayed and compared.
+// (src/**/*.test.ts) mirrored, every golden trace replayed and compared, and the
+// game's real flight model held to what a real 6S 5-inch quad does.
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -15,6 +16,7 @@
 #include "Fpv/Drone.h"
 #include "Fpv/FixedStep.h"
 #include "Fpv/Quad.h"
+#include "Fpv/RealQuad.h"
 #include "Fpv/TraceReplay.h"
 
 using namespace fpv;
@@ -272,9 +274,205 @@ static void traceTests(const std::string& dir)
 	CHECK(found >= 7, "all golden traces found");
 }
 
+
+// ---------- the real flight model: numbers a real 6S 5-inch quad shows ----------
+
+namespace
+{
+/** A real-model drone high over an empty world. */
+struct RealSim
+{
+	FlightConfig cfg;
+	CollisionWorld world;
+	Drone d;
+	explicit RealSim(FlightConfig c, double floorY = -1000) : cfg(c), world({}, floorY), d(cfg)
+	{
+		d.reset(Vec3{ 0, floorY < -100 ? 100.0 : floorY + 0.11, 0 }, 0);
+		d.battery.drain = false;
+	}
+	void run(Sticks st, double seconds, bool arm = true)
+	{
+		const int n = static_cast<int>(std::lround(seconds * 500));
+		for (int i = 0; i < n; i++) d.step(1.0 / 500, st, arm, world);
+	}
+	double rpm(int i = 0) const { return d.real.omega[i] * 60 / (2 * Pi); }
+};
+} // namespace
+
+static void realTests()
+{
+	std::printf("real flight model\n");
+	const FlightConfig cfg = realConfig();
+	{
+		// the bench test the motor and prop are fitted to: 1,359 g at 31,268 rpm on 23.1 V
+		const double w = steadyRotorSpeed(cfg.real, 1, 23.1);
+		const double grams = staticThrust(cfg.real, w) / 9.81 * 1000;
+		CHECK(std::abs(grams - 1359) < 1359 * 0.03 && std::abs(w * 60 / (2 * Pi) - 31268) < 31268 * 0.03, "full throttle matches the bench test (1,359 g, 31,268 rpm)");
+		const double h = realHoverThrottle(cfg);
+		CHECK(h > 0.18 && h < 0.32, "hovers at 18-32 % throttle, like a 6S 5-inch freestyle quad");
+	}
+	{
+		RealSim s(cfg);
+		s.run(Sticks{}, 0.2);
+		s.run(Sticks{ realHoverThrottle(cfg, s.d.battery.cellVoltage()), 0, 0, 0 }, 3);
+		CHECK(std::abs(s.d.state.v.y) < 1.5, "holds nearly still at the hover throttle");
+		CHECK(s.d.battery.current > 4 && s.d.battery.current < 12, "draws 4-12 A in a hover");
+		CHECK(s.rpm() > 8000 && s.rpm() < 14000, "hovers at 8,000-14,000 rpm");
+	}
+	{
+		RealSim s(cfg);
+		s.run(Sticks{}, 0.2);
+		s.run(Sticks{ 0.25, 0, 0, 0 }, 1);
+		double peakAmps = 0, lowCell = 9;
+		for (int i = 0; i < 50; i++)
+		{
+			s.run(Sticks{ 1, 0, 0, 0 }, 0.02);
+			peakAmps = std::max(peakAmps, s.d.battery.current);
+			lowCell = std::min(lowCell, s.d.battery.cellVoltage());
+		}
+		CHECK(s.d.state.v.y > 22 && s.d.state.v.y < 38, "a punch-out reaches 80-140 km/h straight up in a second");
+		CHECK(peakAmps > 90 && peakAmps < 180, "a punch-out draws 90-180 A");
+		CHECK(lowCell > 3.4 && lowCell < 3.95, "a fresh pack sags to 3.4-3.95 V a cell in a punch-out");
+	}
+	{
+		// spool-up from idle and spool-down with active braking
+		RealSim s(cfg);
+		s.run(Sticks{}, 0.3);
+		const double w0 = s.d.real.omega[0];
+		std::vector<double> w;
+		for (int i = 0; i < 300; i++)
+		{
+			s.d.step(1.0 / 500, Sticks{ 1, 0, 0, 0 }, true, s.world);
+			w.push_back(s.d.real.omega[0]);
+		}
+		int t50 = -1, t90 = -1;
+		for (int i = 0; i < 300; i++)
+		{
+			const double f = (w[i] - w0) / (w.back() - w0);
+			if (t50 < 0 && f > 0.5) t50 = (i + 1) * 2;
+			if (t90 < 0 && f > 0.9) t90 = (i + 1) * 2;
+		}
+		CHECK(t50 >= 10 && t50 <= 50 && t90 >= 40 && t90 <= 150, "motors spool up from idle like a 2207 (half in 10-50 ms, 90 % in 40-150 ms)");
+		const double top = s.d.real.omega[0];
+		int down = -1;
+		for (int i = 0; i < 100 && down < 0; i++)
+		{
+			s.d.step(1.0 / 500, Sticks{}, true, s.world);
+			if (s.d.real.omega[0] < top / 2) down = (i + 1) * 2;
+		}
+		CHECK(down > 5 && down < 60, "and brake to half speed in 5-60 ms");
+	}
+	{
+		// full throttle at a steep fixed tilt: the top speed of a 6S freestyle quad
+		RealSim s(cfg);
+		s.d.setMode(FlightMode::Acro);
+		s.run(Sticks{}, 0.1);
+		s.d.state.q = quatFromAxisAngle(1, 0, 0, -75 * Deg);
+		for (int i = 0; i < 4000; i++)
+		{
+			const Vec3 fwd = rotateVec(s.d.state.q, Vec3{ 0, 0, -1 });
+			const double pitch = std::asin(clamp(fwd.y, -1, 1)) / Deg;
+			s.d.step(1.0 / 500, Sticks{ 1, 0, clamp((75 + pitch) * 0.02, -1, 1), 0 }, true, s.world);
+		}
+		const double kmh = -s.d.state.v.z * 3.6;
+		CHECK(kmh > 110 && kmh < 170, "tops out at 110-170 km/h");
+	}
+	{
+		// Betaflight's default PIDs fly it: a full roll stick is followed quickly, without ringing
+		RealSim s(cfg);
+		s.d.setMode(FlightMode::Acro);
+		const double h = realHoverThrottle(cfg);
+		s.run(Sticks{}, 0.1);
+		s.run(Sticks{ h, 0, 0, 0 }, 0.5);
+		double peak = 0;
+		int t90 = -1;
+		for (int i = 0; i < 300; i++)
+		{
+			s.d.step(1.0 / 500, Sticks{ h, 1, 0, 0 }, true, s.world);
+			const double r = -s.d.state.w.z / Deg;
+			peak = std::max(peak, r);
+			if (t90 < 0 && r > 0.9 * 670) t90 = (i + 1) * 2;
+		}
+		const double end = -s.d.state.w.z / Deg;
+		CHECK(t90 > 15 && t90 < 90, "reaches 90 % of a full roll rate in 15-90 ms on Betaflight defaults");
+		CHECK(peak < 670 * 1.1 && std::abs(end - 670) < 670 * 0.03, "and holds it without overshooting by more than 10 %");
+	}
+	{
+		RealSim s(cfg);
+		s.d.setMode(FlightMode::Acro);
+		s.run(Sticks{}, 0.1);
+		s.run(Sticks{ 0, 1, 0, 0 }, 0.6);
+		CHECK(-s.d.state.w.z / Deg > 600, "air mode: full roll rate at zero throttle");
+	}
+	{
+		RealSim s(cfg);
+		s.d.setMode(FlightMode::Angle);
+		s.run(Sticks{}, 0.1);
+		s.d.state.q = quatFromAxisAngle(0, 0, 1, 40 * Deg);
+		s.run(Sticks{ realHoverThrottle(cfg), 0, 0, 0 }, 2);
+		CHECK(tiltDeg(s.d.state) < 3, "angle mode levels itself from 40 degrees");
+		s.d.state.q = quatFromAxisAngle(0, 0, 1, 179 * Deg);
+		s.run(Sticks{ realHoverThrottle(cfg), 0, 0, 0 }, 2);
+		CHECK(tiltDeg(s.d.state) < 5, "angle mode recovers from upside down");
+	}
+	{
+		// prop wash: sinking into its own downwash shakes it; with forward speed it flies out of it
+		auto shake = [&cfg](double sink, double forward) {
+			RealSim s(cfg);
+			s.d.setMode(FlightMode::Angle);
+			s.run(Sticks{}, 0.1);
+			const double h = realHoverThrottle(cfg, 4.15);
+			s.run(Sticks{ h, 0, 0, 0 }, 1);
+			s.d.state.v.y = -sink;
+			s.d.state.v.z = -forward;
+			double sum = 0;
+			int n = 0;
+			for (int i = 0; i < 500; i++)
+			{
+				s.d.step(1.0 / 500, Sticks{ clamp(h + 0.05 * (-sink - s.d.state.v.y), 0, 1), 0, 0, 0 }, true, s.world);
+				if (i < 100) continue;
+				sum += s.d.state.w.x * s.d.state.w.x + s.d.state.w.z * s.d.state.w.z;
+				n++;
+			}
+			return std::sqrt(sum / n) / Deg;
+		};
+		const double still = shake(0, 0);
+		const double washed = shake(6, 0);
+		const double through = shake(6, 18);
+		CHECK(still < 0.5, "no prop wash in a steady hover");
+		CHECK(washed > 10, "prop wash shakes it when sinking into its own air");
+		CHECK(through < washed / 3, "flying forward leaves the prop wash behind");
+	}
+	{
+		// ground effect: a little more lift just over the ground
+		RealSim low(cfg, 0);
+		low.run(Sticks{}, 0.1);
+		const double h = realHoverThrottle(cfg, low.d.battery.cellVoltage());
+		low.run(Sticks{ h, 0, 0, 0 }, 0.4);
+		RealSim high(cfg);
+		high.run(Sticks{}, 0.1);
+		high.run(Sticks{ h, 0, 0, 0 }, 0.4);
+		CHECK(low.d.state.v.y > high.d.state.v.y + 0.05, "ground effect lifts it near the ground");
+	}
+	{
+		// same flight whatever the frame rate
+		auto flyAt = [&cfg](double fps) {
+			RealSim s(cfg);
+			s.run(Sticks{}, 0.1);
+			FixedStep fixed(500);
+			for (int frame = 0; frame < static_cast<int>(std::lround(1.5 * fps)); frame++)
+				fixed.advance(1 / fps, [&](double dt) { s.d.step(dt, Sticks{ 0.5, 0.3, 0.2, 0.1 }, true, s.world); });
+			return s.d.state.p;
+		};
+		const Vec3 a = flyAt(30), b = flyAt(144);
+		CHECK(lengthVec(Vec3{ a.x - b.x, a.y - b.y, a.z - b.z }) < 0.05, "same real flight at 30 and 144 fps");
+	}
+}
+
 int main(int argc, char** argv)
 {
 	flightTests();
+	realTests();
 	batteryTests();
 	collisionTests();
 	traceTests(argc > 1 ? argv[1] : "traces");
