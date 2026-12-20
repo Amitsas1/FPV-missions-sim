@@ -341,6 +341,9 @@ def far_material(tex, colours, layout):
     link(const(m, 1.45, -450, 340), "", lerp, "B")
     link(t, "G", lerp, "Alpha")
     base = mul(m, c, "RGB", lerp, "", -150, -50)
+    if os.environ.get("FPV_FAR_DEBUG") == "1":
+        # shows where the picture is read: red = west to east, green = south to north
+        base = uv
     to(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
     to(const(m, 0.93, -150, 200), "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.recompile_material(m)
@@ -573,6 +576,10 @@ def relight():
     old = [a for a in actors.get_all_level_actors() if str(a.get_folder_path()) == "Village/Sky"]
     actors.destroy_actors(old)
     sky_and_light()
+    with open(os.path.join(SRC, "layout.json")) as f:
+        layout = json.load(f)
+    far_material(lib.load_asset(f"{ROOT}/Textures/scrub/T_scrub_color"), lib.load_asset(f"{ROOT}/Far/T_FarColor"), layout)
+    lib.save_asset(f"{ROOT}/Materials/M_Far")
     levels.save_current_level()
     log("done")
 
