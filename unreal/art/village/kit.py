@@ -833,19 +833,19 @@ def far_land(name):
     me = mesh_from_arrays(name, verts, quads.ravel(), np.arange(len(quads)) * 4, np.full(len(quads), 4))
     me.validate()
     me.update()
-    # colours: dry grass and scrub, rock on the steep, pine and oak woods in patches, sand at the shore
+    # colours, as Lebanese hills look from afar: grey-green maquis, darker pine and oak woods in patches,
+    # pale limestone on the steep, straw-coloured dry grass here and there, sand only at the shore
     gy, gx = np.gradient(Z, step)
     slope = np.hypot(gx, gy)
-    wood = L.smoothstep(0.1, 0.45, L.vnoise(X, Y, 700, 77)) * L.smoothstep(150, 400, Z)
+    wood = L.smoothstep(0.25, 0.6, L.vnoise(X, Y, 700, 77)) * L.smoothstep(150, 400, Z)
+    straw = L.smoothstep(0.55, 0.8, L.vnoise(X, Y, 330, 41)) * (1 - wood)
     rock = L.smoothstep(0.35, 0.8, slope)
     sand = L.smoothstep(12, 2, Z)
-    villages = (L.vnoise(X, Y, 260, 91) > 0.62) & (Z > 120) & (slope < 0.3)
-    base = np.array([0.52, 0.45, 0.31])
-    col = base[None, None, :] * (0.85 + 0.3 * L.vnoise(X, Y, 120, 5)[..., None])
-    col = col * (1 - wood[..., None]) + np.array([0.13, 0.17, 0.1])[None, None, :] * wood[..., None]
-    col = col * (1 - rock[..., None]) + np.array([0.62, 0.6, 0.55])[None, None, :] * rock[..., None]
-    col = col * (1 - sand[..., None]) + np.array([0.7, 0.64, 0.5])[None, None, :] * sand[..., None]
-    col = np.where(villages[..., None], np.array([0.8, 0.76, 0.68])[None, None, :], col)
+    col = np.array([0.24, 0.25, 0.17])[None, None, :] * (0.8 + 0.4 * L.vnoise(X, Y, 120, 5)[..., None])
+    col = col * (1 - straw[..., None]) + np.array([0.46, 0.4, 0.27])[None, None, :] * straw[..., None]
+    col = col * (1 - wood[..., None]) + np.array([0.08, 0.11, 0.06])[None, None, :] * wood[..., None]
+    col = col * (1 - rock[..., None]) + np.array([0.55, 0.53, 0.48])[None, None, :] * rock[..., None]
+    col = col * (1 - sand[..., None]) + np.array([0.62, 0.57, 0.45])[None, None, :] * sand[..., None]
     attr = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
     rgba = np.concatenate([col.reshape(-1, 3), np.ones((nx * ny, 1))], axis=1).astype(np.float32)
     attr.data.foreach_set("color", rgba.ravel())

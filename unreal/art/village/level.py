@@ -243,6 +243,52 @@ def flat_material():
     return m
 
 
+def scan_material(name, leaves):
+    """M_Scan / M_ScanLeaves: a Poly Haven model's own textures (glTF: OpenGL normals, AO-roughness-metal).
+    Leaves are modelled, not cut out of cards: solid, both sides, lit through."""
+    m = new_material(name)
+    if leaves:
+        m.set_editor_property("two_sided", True)
+        m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+    col = node(m, unreal.MaterialExpressionTextureSampleParameter2D, -700, -200, parameter_name="Color",
+               sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    nor = node(m, unreal.MaterialExpressionTextureSampleParameter2D, -700, 100, parameter_name="Normal",
+               sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+    arm = node(m, unreal.MaterialExpressionTextureSampleParameter2D, -700, 400, parameter_name="ARM",
+               sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    tint = node(m, unreal.MaterialExpressionVectorParameter, -700, -400, parameter_name="Tint", default_value=unreal.LinearColor(1, 1, 1, 1))
+    base = mul(m, col, "RGB", tint, "", -400, -250)
+    to(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    # OpenGL normal maps: green points the other way in Unreal
+    flip = node(m, unreal.MaterialExpressionConstant3Vector, -700, 250, constant=unreal.LinearColor(1, -1, 1, 1))
+    to(mul(m, nor, "RGB", flip, "", -400, 100), "", unreal.MaterialProperty.MP_NORMAL)
+    to(arm, "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+    to(arm, "G", unreal.MaterialProperty.MP_ROUGHNESS)
+    to(arm, "B", unreal.MaterialProperty.MP_METALLIC)
+    if leaves:
+        to(mul(m, base, "", const(m, 0.7, -500, 550), "", -250, 500), "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    mel.recompile_material(m)
+    return m
+
+
+def scan_slots(key, mesh, m_scan, m_leaves):
+    """Gives each slot of a Poly Haven model our scan material with the textures its glTF material had
+    (the importer's own materials are kept in the model's folder as the record of which textures go where)."""
+    imported = {i.get_name(): i for i in assets_of(f"{ROOT}/PolyHaven/{key}", unreal.MaterialInstanceConstant)}
+    for i, slot in enumerate(mesh.get_editor_property("static_materials")):
+        name = str(slot.get_editor_property("material_slot_name"))
+        src = imported.get(name)
+        if not src:
+            log(f"{key}: slot {name} has no imported material to take textures from")
+            continue
+        tex = {str(p.parameter_info.name): p.parameter_value for p in src.get_editor_property("texture_parameter_values")}
+        leaves = "leaves" in name.lower() or key == "shrub"
+        mi = instance(m_leaves if leaves else m_scan, f"MI_{key}_{i}",
+                      textures={"Color": tex.get("BaseColorTexture"), "Normal": tex.get("NormalTexture"),
+                                "ARM": tex.get("MetallicRoughnessTexture")})
+        mesh.set_material(i, mi)
+
+
 def foliage_material(tex):
     """M_Foliage: leaf cards, cut out by the texture's alpha, lit through from behind."""
     m = new_material("M_Foliage")
@@ -338,7 +384,8 @@ def instance(parent, name, scalars=None, vectors=None, textures=None):
     for k, v in (vectors or {}).items():
         mel.set_material_instance_vector_parameter_value(mi, k, unreal.LinearColor(*v, 1.0))
     for k, v in (textures or {}).items():
-        mel.set_material_instance_texture_parameter_value(mi, k, v)
+        if v:
+            mel.set_material_instance_texture_parameter_value(mi, k, v)
     mel.update_material_instance(mi)
     return mi
 
@@ -468,7 +515,7 @@ def setp(obj, **props):
 
 
 def sky_and_light():
-    sun = spawn(unreal.DirectionalLight, unreal.Vector(0, 0, 120000), yaw=110.0, pitch=-9.0, label="Sun", folder="Village/Sky")
+    sun = spawn(unreal.DirectionalLight, unreal.Vector(0, 0, 120000), yaw=110.0, pitch=-17.0, label="Sun", folder="Village/Sky")
     lc = sun.get_component_by_class(unreal.DirectionalLightComponent)
     lc.set_mobility(unreal.ComponentMobility.MOVABLE)
     setp(lc, intensity=100000.0, atmosphere_sun_light=True, light_source_angle=0.53)
@@ -558,10 +605,12 @@ def build():
 
     # --- Poly Haven models (imported once)
     ph = {}
+    m_scan, m_leaves = scan_material("M_Scan", False), scan_material("M_ScanLeaves", True)
     for key in MODELS:
         mesh = import_ph_model(key)
         solid = key in ("boulder", "boulders", "chair")
         setup_mesh(mesh, nanite=key != "chair", collision="complex" if solid else None)
+        scan_slots(key, mesh, m_scan, m_leaves)
         ph[key] = mesh
         log(f"model {key}: height {mesh_height(mesh) / 100:.2f} m")
     lib.save_directory(f"{ROOT}/PolyHaven", only_if_is_dirty=True, recursive=True)
