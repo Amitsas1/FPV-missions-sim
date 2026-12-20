@@ -1,0 +1,887 @@
+"""
+Kfar Zeitoun: the terrain and the layout of the village, generated from a seed.
+
+    python layout.py <out_dir> [--preview]
+
+Writes to <out_dir>:
+    heights.png          16-bit landscape heightmap, 2017 x 2017 (0.5 m apart): row = east index, column = north index,
+                         the layout Unreal's landscape import reads (value = 32768 + (h - BASE_Z) * 128 for 1 m scale Z steps)
+    w_<layer>.png        8-bit weightmaps for the landscape layers (same layout), summing to 255
+    layout.json          houses, scattered things (trees, rocks, terrace walls), poles and wires, start spot, tour cameras
+    preview.png          (with --preview, needs PIL) a shaded map with the layout drawn on it
+
+Numpy only (Blender's Python runs it too: kit.py imports it).
+
+Village frame: x east, y north, z up, metres; (0, 0) is the landscape's south-west corner. The landscape is centred
+on Unreal's origin: Unreal X = (y - SIZE/2) * 100, Y = (x - SIZE/2) * 100, Z = z * 100.
+A thing facing direction f (radians from east, counter-clockwise) whose mesh faces Unreal local +Y has yaw -f
+(in degrees); layout.json stores that yaw directly.
+"""
+
+import json
+import math
+import os
+import struct
+import sys
+import zlib
+
+import numpy as np
+
+SIZE = 1008.0  # metres along each side of the landscape
+RES = 2017  # vertices along each side: 32 components of 63 quads
+CELL = SIZE / (RES - 1)  # 0.5 m
+BASE_Z = 650.0  # the landscape's Location.Z; it holds heights from BASE_Z - 256 to BASE_Z + 256
+CENTER = (560.0, 540.0)  # the church square
+STEP = 2.2  # height of one terrace
+SEED = 1961
+EDGE = 90.0  # outer band (m) where the landscape fades into the smooth far terrain, to meet the far mesh
+
+LAYERS = ["grass", "scrub", "soil", "rock", "road", "gravel", "forest"]
+
+# the building kit: footprint (w along local x, d along local y, metres), as kit.py builds them.
+# Local axes: origin at the footprint's centre on the ground floor; the front faces local -y in Blender,
+# which is Unreal's local +Y after import.
+KIT = {
+    "stone_1": dict(w=11.0, d=9.0),
+    "stone_2": dict(w=12.0, d=10.0),
+    "stone_3": dict(w=9.0, d=8.0),
+    "stone_4": dict(w=13.0, d=11.0),
+    "concrete_1": dict(w=10.0, d=9.0),
+    "concrete_2": dict(w=12.0, d=10.0),
+    "concrete_3": dict(w=11.0, d=11.0),
+    "concrete_4": dict(w=14.0, d=9.0),
+    "concrete_5": dict(w=9.0, d=8.0),
+    "concrete_6": dict(w=13.0, d=12.0),
+    "shop_1": dict(w=12.0, d=10.0),
+    "shop_2": dict(w=16.0, d=10.0),
+    "church": dict(w=12.0, d=24.0),
+}
+
+# the coast road: from the west edge up the slope in switchbacks to the square, on to the pine ridge
+MAIN_ROAD = [
+    (-30, 470), (40, 462), (85, 500), (112, 600), (128, 690), (146, 738), (176, 742), (190, 712),
+    (204, 610), (222, 500), (240, 410), (262, 372), (292, 374), (306, 410), (322, 510), (338, 610),
+    (356, 690), (380, 726), (414, 726), (430, 690), (446, 620), (470, 560), (510, 540), (560, 540),
+    (586, 590), (604, 650), (600, 720), (590, 800), (585, 900), (590, 1040),
+]
+# village lanes (narrow, steeper)
+LANES = [
+    [(560, 540), (556, 490), (540, 440), (500, 400), (440, 380)],
+    [(510, 540), (490, 600), (474, 660), (450, 700)],
+    [(604, 650), (570, 680), (530, 720), (480, 760)],
+    [(586, 590), (640, 570), (690, 560), (746, 580), (780, 640), (800, 700)],
+    [(556, 490), (610, 480), (660, 470), (700, 440)],
+    [(470, 560), (430, 520), (400, 470), (390, 420)],
+    [(600, 720), (650, 740), (700, 740), (760, 730)],
+]
+ROAD_HALF = 3.2
+LANE_HALF = 1.9
+
+# ------------------------------------------------------------------ noise
+
+
+def _lattice(ix, iy, seed):
+    h = (ix.astype(np.int64) * 374761393 + iy.astype(np.int64) * 668265263 + seed * 982451653) & 0xFFFFFFFF
+    h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
+    h = h ^ (h >> 16)
+    return (h & 0xFFFF) / 32767.5 - 1.0
+
+
+def vnoise(x, y, scale, seed):
+    """Smooth value noise in -1..1 at points (x, y) (broadcastable arrays), features about `scale` metres apart."""
+    X = np.asarray(x, dtype=np.float64) / scale
+    Y = np.asarray(y, dtype=np.float64) / scale
+    X, Y = np.broadcast_arrays(X, Y)
+    x0 = np.floor(X)
+    y0 = np.floor(Y)
+    fx = X - x0
+    fy = Y - y0
+    ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10)
+    uy = fy * fy * fy * (fy * (fy * 6 - 15) + 10)
+    x0 = x0.astype(np.int64)
+    y0 = y0.astype(np.int64)
+    a = _lattice(x0, y0, seed)
+    b = _lattice(x0 + 1, y0, seed)
+    c = _lattice(x0, y0 + 1, seed)
+    d = _lattice(x0 + 1, y0 + 1, seed)
+    return (a + (b - a) * ux) * (1 - uy) + (c + (d - c) * ux) * uy
+
+
+def fbm(x, y, octaves, seed):
+    out = 0.0
+    for i, (scale, amp) in enumerate(octaves):
+        out = out + amp * vnoise(x, y, scale, seed + 101 * i)
+    return out
+
+
+def smoothstep(a, b, v):
+    t = np.clip((np.asarray(v, dtype=np.float64) - a) / (b - a), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+# ------------------------------------------------------------------ the land
+
+LARGE = [(900, 30.0), (420, 14.0), (190, 7.0)]  # shapes the far terrain shares
+FINE = [(85, 3.2), (38, 1.5), (16, 0.6), (6.5, 0.22), (2.4, 0.07)]
+
+
+def ravine_centre(x):
+    return 215 + 30 * np.sin(np.asarray(x) / 170.0) + 0.04 * (np.asarray(x) - 500)
+
+
+def far_height(x, y):
+    """The smooth land: the long slope from the coast (far west) up to Mount Lebanon (far east), with spurs,
+    gullies, the ravine and the pine ridge. Valid anywhere; the far mesh samples it, the landscape adds detail."""
+    x = np.asarray(x, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    h = 900 + 900 * np.tanh((x - 1400) / 3000.0)
+    h = h - 140 * smoothstep(-3600, -6200, x)  # the coast and the sea floor
+    # spurs and gullies running down the slope
+    h = h + 11 * np.sin(2 * np.pi * y / 430 + 0.8 + 0.002 * x) * smoothstep(-900, 300, x)
+    # the ravine south of the village, deeper uphill
+    d = np.abs(y - ravine_centre(x))
+    depth = 42 * (0.45 + 0.55 * smoothstep(-300, 1000, x)) * smoothstep(-1500, -200, x)
+    h = h - depth * np.clip(1 - np.sqrt(d * d + 9) / 75.0, 0, 1) ** 1.5
+    # the pine ridge north-east of the village
+    h = h + 34 * np.exp(-((x - 910) ** 2 + (y - 830) ** 2) / 270.0**2)
+    h = h + fbm(x, y, LARGE, SEED)
+    return h
+
+
+def village_flatten(x, y, h, hc):
+    """Ease the slope on the spur the village sits on."""
+    r2 = (x - CENTER[0]) ** 2 + (y - CENTER[1]) ** 2
+    return h - 0.42 * (h - hc) * np.exp(-r2 / 200.0**2)
+
+
+# ------------------------------------------------------------------ roads
+
+
+def catmull(points, step=1.0):
+    P = np.array(points, dtype=np.float64)
+    P = np.vstack([2 * P[0] - P[1], P, 2 * P[-1] - P[-2]])
+    out = []
+    for i in range(1, len(P) - 2):
+        p0, p1, p2, p3 = P[i - 1], P[i], P[i + 1], P[i + 2]
+        n = max(2, int(np.linalg.norm(p2 - p1) / step))
+        for t in np.linspace(0, 1, n, endpoint=False):
+            t2, t3 = t * t, t * t * t
+            out.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3))
+    out.append(P[-2])
+    return np.array(out)
+
+
+def resample(path, step):
+    seg = np.linalg.norm(np.diff(path, axis=0), axis=1)
+    s = np.concatenate([[0], np.cumsum(seg)])
+    n = max(2, int(s[-1] / step) + 1)
+    t = np.linspace(0, s[-1], n)
+    return np.stack([np.interp(t, s, path[:, 0]), np.interp(t, s, path[:, 1])], axis=1)
+
+
+def grade_profile(path, z, max_grade, smooth_m):
+    """Smooth the heights along a path and keep its grade under max_grade."""
+    seg = np.linalg.norm(np.diff(path, axis=0), axis=1)
+    ds = float(np.mean(seg)) if len(seg) else 1.0
+    k = max(1, int(smooth_m / ds))
+    w = np.exp(-0.5 * (np.arange(-2 * k, 2 * k + 1) / k) ** 2)
+    w /= w.sum()
+    zp = np.pad(z, 2 * k, mode="edge")
+    z = np.convolve(zp, w, mode="valid")
+    for _ in range(2):
+        for i in range(1, len(z)):
+            z[i] = np.clip(z[i], z[i - 1] - max_grade * seg[i - 1], z[i - 1] + max_grade * seg[i - 1])
+        for i in range(len(z) - 2, -1, -1):
+            z[i] = np.clip(z[i], z[i + 1] - max_grade * seg[i], z[i + 1] + max_grade * seg[i])
+    return z
+
+
+class Grid:
+    """Heights and masks on the landscape's vertices: arrays [north index, east index]."""
+
+    def __init__(self):
+        self.x = (np.arange(RES) * CELL)[None, :]
+        self.y = (np.arange(RES) * CELL)[:, None]
+
+    def sample(self, arr, x, y):
+        """Bilinear sample of a grid array at village points."""
+        fx = np.clip(np.asarray(x) / CELL, 0, RES - 1.001)
+        fy = np.clip(np.asarray(y) / CELL, 0, RES - 1.001)
+        i0 = np.floor(fx).astype(int)
+        j0 = np.floor(fy).astype(int)
+        tx = fx - i0
+        ty = fy - j0
+        a = arr[j0, i0]
+        b = arr[j0, i0 + 1]
+        c = arr[j0 + 1, i0]
+        d = arr[j0 + 1, i0 + 1]
+        return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty
+
+
+def stamp_paths(paths, shape):
+    """Distance from every vertex to the nearest path, with that path's height and half width there."""
+    D = np.full(shape, np.inf)
+    Z = np.zeros(shape)
+    HW = np.zeros(shape)
+    reach = 40.0
+    for pts, zs, hw in paths:
+        for i in range(len(pts) - 1):
+            a, b = pts[i], pts[i + 1]
+            x0 = max(0, int((min(a[0], b[0]) - reach) / CELL))
+            x1 = min(RES, int((max(a[0], b[0]) + reach) / CELL) + 2)
+            y0 = max(0, int((min(a[1], b[1]) - reach) / CELL))
+            y1 = min(RES, int((max(a[1], b[1]) + reach) / CELL) + 2)
+            if x0 >= x1 or y0 >= y1:
+                continue
+            X = (np.arange(x0, x1) * CELL)[None, :]
+            Y = (np.arange(y0, y1) * CELL)[:, None]
+            ab = b - a
+            L2 = float(ab @ ab) or 1e-9
+            t = np.clip(((X - a[0]) * ab[0] + (Y - a[1]) * ab[1]) / L2, 0, 1)
+            dx = X - (a[0] + t * ab[0])
+            dy = Y - (a[1] + t * ab[1])
+            d = np.sqrt(dx * dx + dy * dy)
+            sub = D[y0:y1, x0:x1]
+            closer = d < sub
+            sub[closer] = d[closer]
+            Z[y0:y1, x0:x1][closer] = (zs[i] + t * (zs[i + 1] - zs[i]))[closer]
+            HW[y0:y1, x0:x1][closer] = hw
+    return D, Z, HW
+
+
+# ------------------------------------------------------------------ contours (terrace walls)
+
+
+def integer_contours(q, valid, cell):
+    """Segments where q crosses an integer, on a grid of spacing `cell`, kept where `valid` (cell mask).
+    Returns chains of points (lists of (x, y)) and their integer levels."""
+    ny, nx = q.shape
+    fq = np.floor(q)
+
+    def crossings(qa, qb, fa, fb):
+        lev = np.maximum(fa, fb)
+        c = fa != fb
+        t = np.where(c, (lev - qa) / np.where(qb - qa == 0, 1e-9, qb - qa), 0)
+        return c, np.clip(t, 0, 1), lev
+
+    # horizontal edges (j, i)-(j, i+1) and vertical edges (j, i)-(j+1, i)
+    hc, ht, hl = crossings(q[:, :-1], q[:, 1:], fq[:, :-1], fq[:, 1:])
+    vc, vt, vl = crossings(q[:-1, :], q[1:, :], fq[:-1, :], fq[1:, :])
+    # per cell: bottom = h[j, i], top = h[j+1, i], left = v[j, i], right = v[j, i+1]
+    C = np.stack([hc[:-1, :], vc[:, 1:], hc[1:, :], vc[:, :-1]])
+    Lv = np.stack([hl[:-1, :], vl[:, 1:], hl[1:, :], vl[:, :-1]])
+    ok = (C.sum(axis=0) == 2) & valid
+    J, I = np.nonzero(ok)
+    edges_of = []
+    for k in range(4):
+        edges_of.append(C[k][J, I])
+    # the two crossed edges of each cell, as keys ('h' or 'v', j, i)
+    keys = []
+    levels = []
+    for n in range(len(J)):
+        j, i = J[n], I[n]
+        ks = []
+        lv = None
+        for k in range(4):
+            if C[k][j, i]:
+                if k == 0:
+                    ks.append(("h", j, i))
+                elif k == 1:
+                    ks.append(("v", j, i + 1))
+                elif k == 2:
+                    ks.append(("h", j + 1, i))
+                else:
+                    ks.append(("v", j, i))
+                lv = Lv[k][j, i] if lv is None else lv
+        if Lv[[k for k in range(4) if C[k][j, i]][0]][j, i] != Lv[[k for k in range(4) if C[k][j, i]][1]][j, i]:
+            continue
+        keys.append(tuple(ks))
+        levels.append(lv)
+
+    def point(key):
+        kind, j, i = key
+        if kind == "h":
+            return ((i + ht[j, i]) * cell, j * cell)
+        return (i * cell, (j + vt[j, i]) * cell)
+
+    # join the segments into chains through their shared edges
+    adj = {}
+    for n, (a, b) in enumerate(keys):
+        adj.setdefault(a, []).append(n)
+        adj.setdefault(b, []).append(n)
+    used = np.zeros(len(keys), bool)
+    chains = []
+    for n0 in range(len(keys)):
+        if used[n0]:
+            continue
+        used[n0] = True
+        a, b = keys[n0]
+        chain = [a, b]
+        for direction in (0, 1):
+            end = chain[-1] if direction == 0 else chain[0]
+            while True:
+                nxt = [m for m in adj.get(end, []) if not used[m]]
+                if not nxt:
+                    break
+                m = nxt[0]
+                used[m] = True
+                p, r = keys[m]
+                end = r if p == end else p
+                if direction == 0:
+                    chain.append(end)
+                else:
+                    chain.insert(0, end)
+        chains.append(([point(k) for k in chain], levels[n0]))
+    return chains
+
+
+# ------------------------------------------------------------------ the build
+
+
+def build(out_dir, preview=False):
+    os.makedirs(out_dir, exist_ok=True)
+    rng = np.random.default_rng(SEED)
+    G = Grid()
+    X, Y = G.x, G.y
+
+    # --- heights: smooth land, eased under the village, fine detail fading out at the edges
+    hc = float(far_height(CENTER[0], CENTER[1]))
+    smooth = village_flatten(X, Y, far_height(X, Y), hc)
+    edge_d = np.minimum(np.minimum(X, SIZE - X), np.minimum(Y, SIZE - Y))
+    inner = smoothstep(0, EDGE, edge_d)
+    gy, gx = np.gradient(smooth, CELL)
+    grade = np.hypot(gx, gy)
+
+    # --- the terraces: steps STEP high where the slope is gentle enough to farm, risers about 0.7 m deep
+    rav = np.abs(Y - ravine_centre(X))
+    ridge = np.exp(-((X - 910) ** 2 + (Y - 830) ** 2) / 210.0**2)
+    r_c = np.hypot(X - CENTER[0], Y - CENTER[1])
+    terrace = (
+        smoothstep(0.05, 0.10, grade) * (1 - smoothstep(0.55, 0.75, grade))
+        * smoothstep(55, 85, rav) * (1 - smoothstep(0.35, 0.55, ridge)) * smoothstep(110, 150, r_c) * inner
+    )
+    # some hillsides were never terraced
+    terrace *= smoothstep(-0.35, -0.1, vnoise(X, Y, 160, SEED + 7))
+    W = np.clip(0.7 * grade / STEP, 0.03, 0.35)
+    q = smooth / STEP + W / 2  # walls stand where q crosses an integer
+    k = np.floor(smooth / STEP)
+    frac = smooth / STEP - k
+    terraced = STEP * (k + smoothstep(1 - W, 1, frac))
+    fine = fbm(X, Y, FINE, SEED + 1)
+    h = smooth + fine * inner
+    h = h + terrace * (terraced + 0.12 * fine - h)
+
+    # --- roads and lanes, cut and filled into the slope
+    road = resample(catmull(MAIN_ROAD, 1.0), 1.0)
+    road_z = grade_profile(road, G.sample(smooth, road[:, 0], road[:, 1]), 0.12, 30)
+    lanes = []
+    for pts in LANES:
+        p = resample(catmull(pts, 1.0), 1.0)
+        zl = grade_profile(p, G.sample(smooth, p[:, 0], p[:, 1]), 0.17, 12)
+        lanes.append((p, zl))
+    # lanes start and end on the road: pin their ends to it
+    Droad, _, _ = stamp_paths([(road, road_z, ROAD_HALF)], h.shape)
+    paths = [(road, road_z, ROAD_HALF)]
+    for p, zl in lanes:
+        for end in (0, -1):
+            dists = np.hypot(road[:, 0] - p[end, 0], road[:, 1] - p[end, 1])
+            if dists.min() < 8:
+                zl[end] = road_z[int(np.argmin(dists))]
+        zl = grade_profile(p, zl, 0.2, 4)
+        paths.append((p, zl, LANE_HALF))
+    D, ZR, HW = stamp_paths(paths, h.shape)
+    cut = road_z - G.sample(smooth, road[:, 0], road[:, 1])
+    print(f"road {len(road)} m, cut {cut.min():.1f} m, fill {cut.max():.1f} m")
+    shoulder = HW + 1.5
+    dz = h - ZR
+    bank = 2.5 + 1.1 * np.abs(dz)
+    w_road = 1 - smoothstep(shoulder, shoulder + bank, D)
+    h = h + w_road * (ZR - h)
+
+    # --- the square in front of the church
+    sq_r = np.hypot(X - CENTER[0], Y - CENTER[1])
+    sq_z = float(G.sample(h, CENTER[0], CENTER[1]))
+    w_sq = 1 - smoothstep(22, 34, sq_r)
+    h = h + w_sq * (sq_z - h)
+
+    # --- houses
+    houses = place_houses(rng, G, h, D, HW, road, lanes, sq_z)
+    for hs in houses:
+        flatten_pad(G, h, hs)
+
+    # --- weightmaps
+    gy2, gx2 = np.gradient(h, CELL)
+    slope = np.hypot(gx2, gy2)
+    olive_patch = smoothstep(-0.2, 0.05, vnoise(X, Y, 90, SEED + 11))
+    forest = np.clip(smoothstep(0.3, 0.5, ridge) + smoothstep(70, 30, rav) * smoothstep(0.25, 0.45, grade) * 0.9, 0, 1)
+    forest *= 1 - w_road
+    wt = {name: np.zeros_like(h) for name in LAYERS}
+    paved = (1 - smoothstep(HW - 0.3, HW + 0.2, D)) * (HW > ROAD_HALF - 0.1)
+    paved = np.maximum(paved, 1 - smoothstep(21, 23, sq_r))
+    lane = (1 - smoothstep(HW - 0.2, HW + 0.3, D)) * (HW < ROAD_HALF - 0.1)
+    shoulder_w = (1 - smoothstep(HW + 0.5, HW + 2.2, D)) * (1 - paved) * (1 - lane)
+    wt["road"] = paved
+    wt["gravel"] = np.clip(lane + shoulder_w + smoothstep(6, 2, rav) * (1 - paved), 0, 1)
+    rest = 1 - np.clip(wt["road"] + wt["gravel"], 0, 1)
+    rock = smoothstep(0.75, 1.15, slope) * (1 - terrace)
+    rock = np.maximum(rock, smoothstep(55, 25, rav) * smoothstep(0.35, 0.7, slope))
+    wt["rock"] = rest * rock
+    rest2 = rest * (1 - rock)
+    soil = smoothstep(0.4, 0.7, terrace) * olive_patch
+    wt["soil"] = rest2 * soil
+    rest3 = rest2 * (1 - soil)
+    wt["forest"] = rest3 * forest
+    rest4 = rest3 * (1 - forest)
+    scrub = np.clip(0.35 + 0.65 * vnoise(X, Y, 45, SEED + 13) + 0.5 * smoothstep(0.4, 0.8, slope), 0, 1)
+    # dusty ground around the houses
+    near_house = village_dust(G, houses, h.shape)
+    scrub = np.maximum(scrub, near_house)
+    wt["scrub"] = rest4 * scrub
+    wt["grass"] = rest4 * (1 - scrub)
+
+    # --- things standing on the land
+    occupied = occupancy(G, houses, D, HW)
+    scatter = {}
+    walls = terrace_walls(G, q, terrace, h, slope, smooth)
+    scatter["wall"] = walls
+    scatter.update(trees(rng, G, h, terrace, q, grade, olive_patch, forest, occupied, rav, slope, houses))
+    poles, wires = power_lines(rng, G, h, road, road_z)
+
+    # --- the start: on the square, facing down the slope to the sea (west)
+    start = dict(x=CENTER[0] - 6, y=CENTER[1] - 2, z=sq_z, yaw=-90.0)
+    tour = tour_cameras(G, h, start)
+
+    # --- write
+    hmax, hmin = float(h.max()), float(h.min())
+    assert BASE_Z - 255 < hmin and hmax < BASE_Z + 255, (hmin, hmax)
+    stored = np.clip(np.round(32768 + (h - BASE_Z) * 128), 0, 65535).astype(np.uint16)
+    write_png(os.path.join(out_dir, "heights.png"), stored.T, 16)
+    total = sum(wt.values())
+    total = np.where(total <= 1e-6, 1, total)
+    for i, name in enumerate(LAYERS):
+        v = np.round(wt[name] / total * 255).astype(np.int32)
+        write_png(os.path.join(out_dir, f"w_{name}.png"), np.clip(v, 0, 255).astype(np.uint8).T, 8)
+    layout = dict(
+        size=SIZE, res=RES, cell=CELL, base_z=BASE_Z, seed=SEED, layers=LAYERS,
+        houses=houses, scatter=scatter, poles=poles, wires=wires, start=start, tour=tour,
+        heights=dict(min=hmin, max=hmax),
+        road=[[float(a), float(b), float(c)] for (a, b), c in zip(road[::4], road_z[::4])],
+    )
+    with open(os.path.join(out_dir, "layout.json"), "w") as f:
+        json.dump(layout, f, separators=(",", ":"))
+    counts = {k: len(v) for k, v in scatter.items()}
+    print(f"LAYOUT heights {hmin:.1f}..{hmax:.1f} m, {len(houses)} houses, {len(poles)} poles, {len(wires)} wires, scatter {counts}")
+    if preview:
+        draw_preview(os.path.join(out_dir, "preview.png"), h, wt, layout)
+    return layout, h
+
+
+# ------------------------------------------------------------------ houses
+
+
+def facing_yaw(f):
+    return -math.degrees(f)
+
+
+def house_corners(x, y, f, w, d):
+    """Footprint corners of a house at (x, y) whose front faces direction f."""
+    fx, fy = math.cos(f), math.sin(f)  # front
+    sx, sy = math.sin(f), -math.cos(f)  # its right-hand side seen from the front... any side axis will do
+    out = []
+    for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+        out.append((x + fx * b * d / 2 + sx * a * w / 2, y + fy * b * d / 2 + sy * a * w / 2))
+    return out
+
+
+def choose_kit(rng, r, near_road):
+    if r < 110 and near_road and rng.random() < 0.45:
+        return rng.choice(["shop_1", "shop_2"])
+    p_stone = 0.55 if r < 150 else 0.22
+    if rng.random() < p_stone:
+        return rng.choice(["stone_1", "stone_2", "stone_3", "stone_4"])
+    return rng.choice(["concrete_1", "concrete_2", "concrete_3", "concrete_4", "concrete_5", "concrete_6"], p=[0.2, 0.2, 0.2, 0.15, 0.15, 0.1])
+
+
+def place_houses(rng, G, h, D, HW, road, lanes, sq_z):
+    houses = []
+    # the church: east of the square, its front facing the square (west)
+    cx, cy = CENTER[0] + 36, CENTER[1] - 4
+    houses.append(dict(kit="church", x=cx, y=cy, z=sq_z, yaw=facing_yaw(math.pi), f=math.pi))
+
+    def fits(x, y, f, kit, z):
+        w, d = KIT[kit]["w"], KIT[kit]["d"]
+        rad = 0.5 * math.hypot(w, d)
+        if not (40 < x < SIZE - 40 and 40 < y < SIZE - 40):
+            return False
+        if abs(y - float(ravine_centre(x))) < 60:
+            return False
+        for o in houses:
+            ow, od = KIT[o["kit"]]["w"], KIT[o["kit"]]["d"]
+            if math.hypot(o["x"] - x, o["y"] - y) < rad + 0.5 * math.hypot(ow, od) * 0.92 + 1.5:
+                return False
+        pts = house_corners(x, y, f, w * 1.05, d * 1.05)
+        pts += [(x, y)] + [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(pts, pts[1:] + pts[:1])]
+        px = np.array([p[0] for p in pts])
+        py = np.array([p[1] for p in pts])
+        if np.any(G.sample(D, px, py) < G.sample(HW, px, py) + 1.2):
+            return False
+        hz = G.sample(h, px, py)
+        if hz.min() < z - 5.0 or hz.max() > z + 7.0:
+            return False
+        return True
+
+    def try_side(p, tangent, side, r, base):
+        n = np.array([-tangent[1], tangent[0]]) * side
+        kit = choose_kit(rng, r, True)
+        d = KIT[kit]["d"]
+        setback = base + 2.0 + d / 2 + rng.uniform(0, 3.5 if kit.startswith("shop") else 7)
+        x, y = p + n * setback
+        f = math.atan2(-n[1], -n[0])  # facing the road
+        f += rng.normal(0, 0.06)
+        z = float(G.sample(h, x, y))
+        if fits(x, y, f, kit, z):
+            houses.append(dict(kit=kit, x=float(x), y=float(y), z=z, yaw=facing_yaw(f), f=f))
+
+    for pts, half, spacing, radius in [(road, ROAD_HALF, 17, 270)] + [(p, LANE_HALF, 15, 270) for p, _ in lanes]:
+        s = rng.uniform(0, spacing)
+        seg = np.linalg.norm(np.diff(pts, axis=0), axis=1)
+        cum = np.concatenate([[0], np.cumsum(seg)])
+        while s < cum[-1]:
+            i = int(np.searchsorted(cum, s)) - 1
+            i = max(0, min(i, len(pts) - 2))
+            p = pts[i]
+            tangent = (pts[i + 1] - pts[i]) / max(seg[i], 1e-6)
+            r = math.hypot(p[0] - CENTER[0], p[1] - CENTER[1])
+            if r < radius or rng.random() < 0.12:
+                for side in (1, -1):
+                    if rng.random() < (0.9 if r < 180 else 0.6):
+                        try_side(p, tangent, side, r, half)
+            s += spacing * rng.uniform(0.75, 1.3)
+    # a second row behind the first, up and down the slope, in the village
+    for _ in range(320):
+        a = rng.uniform(0, 2 * math.pi)
+        r = 60 + 170 * math.sqrt(rng.random())
+        x, y = CENTER[0] + r * math.cos(a), CENTER[1] + r * math.sin(a)
+        gy = float(G.sample(h, x, y + 1) - G.sample(h, x, y - 1))
+        gx = float(G.sample(h, x + 1, y) - G.sample(h, x - 1, y))
+        f = math.atan2(-gy, -gx) + rng.normal(0, 0.25)  # facing down the slope, to the view
+        kit = choose_kit(rng, r, False)
+        z = float(G.sample(h, x, y))
+        if fits(x, y, f, kit, z):
+            houses.append(dict(kit=kit, x=float(x), y=float(y), z=z, yaw=facing_yaw(f), f=f))
+    return houses
+
+
+def flatten_pad(G, h, hs):
+    """Cut the slope down to the floor level under a house (the downhill side stays: the plinth covers it)."""
+    w, d = KIT[hs["kit"]]["w"], KIT[hs["kit"]]["d"]
+    f = hs["f"]
+    reach = 0.5 * math.hypot(w, d) + 7
+    x0, x1 = int((hs["x"] - reach) / CELL), int((hs["x"] + reach) / CELL) + 2
+    y0, y1 = int((hs["y"] - reach) / CELL), int((hs["y"] + reach) / CELL) + 2
+    x0, y0 = max(0, x0), max(0, y0)
+    x1, y1 = min(RES, x1), min(RES, y1)
+    Xs = (np.arange(x0, x1) * CELL)[None, :] - hs["x"]
+    Ys = (np.arange(y0, y1) * CELL)[:, None] - hs["y"]
+    u = Xs * math.cos(f) + Ys * math.sin(f)  # along the front direction (depth)
+    v = Xs * math.sin(f) - Ys * math.cos(f)  # across (width)
+    ex = np.maximum(np.abs(v) - w / 2 - 0.6, 0)
+    ey = np.maximum(np.abs(u) - d / 2 - 0.6, 0)
+    dist = np.hypot(ex, ey)
+    wgt = 1 - smoothstep(0, 5, dist)
+    sub = h[y0:y1, x0:x1]
+    cut = np.maximum(sub - (hs["z"] - 0.05), 0)
+    sub -= wgt * cut
+
+
+def village_dust(G, houses, shape):
+    out = np.zeros(shape)
+    for hs in houses:
+        w, d = KIT[hs["kit"]]["w"], KIT[hs["kit"]]["d"]
+        r = 0.5 * math.hypot(w, d) + 6
+        x0, x1 = max(0, int((hs["x"] - r) / CELL)), min(RES, int((hs["x"] + r) / CELL) + 2)
+        y0, y1 = max(0, int((hs["y"] - r) / CELL)), min(RES, int((hs["y"] + r) / CELL) + 2)
+        Xs = (np.arange(x0, x1) * CELL)[None, :] - hs["x"]
+        Ys = (np.arange(y0, y1) * CELL)[:, None] - hs["y"]
+        v = 1 - smoothstep(r - 6, r, np.hypot(Xs, Ys))
+        out[y0:y1, x0:x1] = np.maximum(out[y0:y1, x0:x1], v)
+    return out
+
+
+def occupancy(G, houses, D, HW):
+    """1 m grid: True where nothing may be planted (roads, houses)."""
+    n = int(SIZE) + 1
+    occ = (D[::2, ::2] < HW[::2, ::2] + 1.8)[:n, :n].copy()
+    for hs in houses:
+        w, d = KIT[hs["kit"]]["w"], KIT[hs["kit"]]["d"]
+        r = 0.5 * math.hypot(w, d) + 1.5
+        x0, x1 = max(0, int(hs["x"] - r)), min(n, int(hs["x"] + r) + 2)
+        y0, y1 = max(0, int(hs["y"] - r)), min(n, int(hs["y"] + r) + 2)
+        Xs = np.arange(x0, x1)[None, :] - hs["x"]
+        Ys = np.arange(y0, y1)[:, None] - hs["y"]
+        occ[y0:y1, x0:x1] |= np.hypot(Xs, Ys) < r
+    r = 24
+    Xs = np.arange(n)[None, :] - CENTER[0]
+    Ys = np.arange(n)[:, None] - CENTER[1]
+    occ |= np.hypot(Xs, Ys) < r
+    return occ
+
+
+# ------------------------------------------------------------------ terrace walls, trees, rocks
+
+
+def terrace_walls(G, q, terrace, h, slope, smooth):
+    """Dry-stone walls along each terrace riser, their face to the valley: pieces 3 m long, [x, y, z, yaw, length scale]."""
+    sgy, sgx = np.gradient(smooth, CELL)
+    s = 2  # every 2nd vertex: a 1 m grid
+    qq = q[::s, ::s]
+    tt = terrace[::s, ::s]
+    valid = (tt[:-1, :-1] > 0.5) & (tt[1:, 1:] > 0.5) & (tt[1:, :-1] > 0.5) & (tt[:-1, 1:] > 0.5)
+    chains = integer_contours(qq, valid, CELL * s)
+    out = []
+    piece = 3.0
+    for pts, level in chains:
+        P = np.array(pts)
+        if len(P) < 3:
+            continue
+        seg = np.linalg.norm(np.diff(P, axis=0), axis=1)
+        L = seg.sum()
+        if L < 2.0:
+            continue
+        n = max(1, int(round(L / piece)))
+        R = resample(P, L / n)
+        for a, b in zip(R[:-1], R[1:]):
+            m = (a + b) / 2
+            length = float(np.linalg.norm(b - a))
+            f = math.atan2(b[1] - a[1], b[0] - a[0])
+            # face down the slope
+            down = (-float(G.sample(sgx, m[0], m[1])), -float(G.sample(sgy, m[0], m[1])))
+            front = f + math.pi / 2
+            if math.cos(front) * down[0] + math.sin(front) * down[1] < 0:
+                front += math.pi
+            # the wall's base: the lower terrace
+            z_low = STEP * (level - 1)
+            out.append([round(float(m[0]), 2), round(float(m[1]), 2), round(float(z_low), 2), round(facing_yaw(front), 1), round(length / piece, 3)])
+    return out
+
+
+def trees(rng, G, h, terrace, q, grade, olive_patch, forest, occ, rav, slope, houses):
+    out = {k: [] for k in ("olive_a", "olive_b", "olive_c", "pine", "cypress", "boulder", "boulders", "shrub", "chair")}
+    n = occ.shape[0]
+
+    def free(x, y):
+        i, j = int(round(x)), int(round(y))
+        return 0 <= i < n and 0 <= j < n and not occ[j, i]
+
+    def put(kind, x, y, scale, sink=0.0):
+        z = float(G.sample(h, x, y)) - sink
+        out[kind].append([round(x, 2), round(y, 2), round(z, 2), round(float(rng.uniform(-180, 180)), 1), round(scale, 3)])
+        i, j = int(round(x)), int(round(y))
+        occ[max(0, j - 1):j + 2, max(0, i - 1):i + 2] = True
+
+    # olives in rows on the terraces, away from the risers
+    spacing = 6.5
+    for gy in np.arange(20, SIZE - 20, spacing):
+        for gx in np.arange(20, SIZE - 20, spacing):
+            x = gx + rng.uniform(-1.6, 1.6)
+            y = gy + rng.uniform(-1.6, 1.6)
+            t = float(G.sample(terrace, x, y))
+            if t < 0.6 or float(G.sample(olive_patch, x, y)) < 0.5:
+                continue
+            qv = float(G.sample(q, x, y))
+            fq = qv - math.floor(qv)
+            if not free(x, y):
+                continue
+            # metres to the nearest riser, from the terrace's own run length
+            gr = max(float(G.sample(grade, x, y)), 0.04)
+            run_m = STEP / gr
+            if min(fq, 1 - fq) * run_m < 2.4:
+                continue
+            kind = rng.choice(["olive_a", "olive_b", "olive_c"], p=[0.45, 0.4, 0.15])
+            put(kind, x, y, float(rng.uniform(0.75, 1.1)), 0.1)
+    # pines on the ridge and down the ravine sides
+    for gy in np.arange(10, SIZE - 10, 7.0):
+        for gx in np.arange(10, SIZE - 10, 7.0):
+            x = gx + rng.uniform(-3, 3)
+            y = gy + rng.uniform(-3, 3)
+            p = float(G.sample(forest, x, y))
+            if rng.random() > p * 0.85 or not free(x, y):
+                continue
+            put("pine", x, y, float(rng.uniform(0.8, 1.3)), 0.2)
+    # cypresses beside houses and the church
+    for hs in houses:
+        w, d = KIT[hs["kit"]]["w"], KIT[hs["kit"]]["d"]
+        count = 3 if hs["kit"] == "church" else (1 if rng.random() < 0.35 else 0) + (1 if rng.random() < 0.15 else 0)
+        for c in range(count):
+            f = hs["f"] + math.pi + rng.uniform(-1.2, 1.2)
+            r = 0.5 * math.hypot(w, d) + rng.uniform(2.5, 5)
+            x, y = hs["x"] + r * math.cos(f), hs["y"] + r * math.sin(f)
+            if free(x, y):
+                put("cypress", x, y, float(rng.uniform(0.8, 1.25)), 0.1)
+    # boulders on the steep and rocky ground
+    for _ in range(2600):
+        x, y = rng.uniform(15, SIZE - 15, 2)
+        s = float(G.sample(slope, x, y))
+        if s < 0.6 and float(G.sample(rav, x, y)) > 40:
+            continue
+        if not free(x, y):
+            continue
+        put("boulder" if rng.random() < 0.6 else "boulders", x, y, float(rng.uniform(0.4, 1.4)), 0.35)
+    # shrubs on the open slopes
+    for _ in range(9000):
+        x, y = rng.uniform(15, SIZE - 15, 2)
+        if float(G.sample(terrace, x, y)) > 0.6 and float(G.sample(olive_patch, x, y)) > 0.5:
+            continue
+        if not free(x, y):
+            continue
+        put("shrub", x, y, float(rng.uniform(0.8, 2.2)), 0.05)
+    # white plastic chairs by some front doors
+    for hs in houses:
+        if hs["kit"] == "church" or rng.random() > 0.3:
+            continue
+        d = KIT[hs["kit"]]["d"]
+        f = hs["f"]
+        for c in range(int(rng.integers(1, 4))):
+            side = rng.uniform(-3, 3)
+            x = hs["x"] + math.cos(f) * (d / 2 + 1.6) + math.sin(f) * side
+            y = hs["y"] + math.sin(f) * (d / 2 + 1.6) - math.cos(f) * side
+            z = hs["z"]
+            out["chair"].append([round(x, 2), round(y, 2), round(z, 2), round(facing_yaw(f) + float(rng.uniform(-40, 40)), 1), 1.0])
+    return out
+
+
+def power_lines(rng, G, h, road, road_z):
+    """Poles beside the main road every ~38 m, and the sagging cables between them."""
+    poles = []
+    seg = np.linalg.norm(np.diff(road, axis=0), axis=1)
+    cum = np.concatenate([[0], np.cumsum(seg)])
+    s = 10.0
+    while s < cum[-1]:
+        i = max(0, min(int(np.searchsorted(cum, s)) - 1, len(road) - 2))
+        p = road[i]
+        t = (road[i + 1] - road[i]) / max(seg[i], 1e-6)
+        n = np.array([-t[1], t[0]])
+        x, y = p + n * (ROAD_HALF + 2.3)
+        if 3 < x < SIZE - 3 and 3 < y < SIZE - 3:
+            z = float(G.sample(h, x, y))
+            f = math.atan2(t[1], t[0])
+            poles.append([round(float(x), 2), round(float(y), 2), round(z, 2), round(facing_yaw(f), 1)])
+        s += rng.uniform(34, 42)
+    wires = []
+    for a, b in zip(poles[:-1], poles[1:]):
+        if math.hypot(a[0] - b[0], a[1] - b[1]) > 60:
+            continue
+        for k, off in enumerate((-0.9, 0.0, 0.9)):
+            pa = pole_top(a, off)
+            pb = pole_top(b, off)
+            wires.append([*pa, *pb])
+    return poles, wires
+
+
+POLE_HEIGHT = 9.0
+
+
+def pole_top(p, off):
+    """Where a cable hangs on the pole's cross-arm: off metres along the arm."""
+    yaw = math.radians(-p[3])  # back to the village frame direction the road runs
+    # the cross-arm runs across the road
+    ax, ay = -math.sin(yaw), math.cos(yaw)
+    return [round(p[0] + ax * off, 2), round(p[1] + ay * off, 2), round(p[2] + POLE_HEIGHT - 0.35, 2)]
+
+
+def tour_cameras(G, h, start):
+    """Viewpoints for the screenshot tour: [name, x, y, z, yaw, pitch] (Unreal yaw and pitch, degrees)."""
+    def cam(name, x, y, above, look_x, look_y, look_z_above):
+        z = float(G.sample(h, x, y)) + above
+        lz = float(G.sample(h, look_x, look_y)) + look_z_above
+        dx, dy, dz = look_x - x, look_y - y, lz - z
+        f = math.atan2(dy, dx)
+        yaw = math.degrees(math.atan2(math.cos(f), math.sin(f)))  # Unreal yaw of a camera looking along f
+        pitch = math.degrees(math.atan2(dz, math.hypot(dx, dy)))
+        return dict(name=name, x=round(x, 2), y=round(y, 2), z=round(z, 2), yaw=round(yaw, 2), pitch=round(pitch, 2))
+
+    cx, cy = CENTER
+    return [
+        cam("01_square", cx - 14, cy - 6, 1.6, cx + 36, cy - 4, 8),
+        cam("02_over_village", cx - 230, cy - 120, 70, cx + 20, cy + 20, 0),
+        cam("03_fpv_low", cx - 60, cy + 40, 6, cx - 200, cy + 10, -10),
+        cam("04_terraces", 300, 700, 12, 430, 760, 0),
+        cam("05_aerial", cx + 260, cy - 60, 160, cx - 120, cy + 20, 0),
+        cam("06_ravine", 380, 205, 25, 620, 230, 10),
+        cam("07_ridge", 880, 760, 30, 560, 540, 0),
+    ]
+
+
+# ------------------------------------------------------------------ files
+
+
+def write_png(path, arr, bits):
+    arr = np.ascontiguousarray(arr)
+    hgt, wid = arr.shape
+    if bits == 16:
+        raw = arr.astype(">u2").tobytes()
+        row = wid * 2
+    else:
+        raw = arr.astype(np.uint8).tobytes()
+        row = wid
+    data = b"".join(b"\x00" + raw[i * row:(i + 1) * row] for i in range(hgt))
+
+    def chunk(kind, payload):
+        c = struct.pack(">I", len(payload)) + kind + payload
+        return c + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
+
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", wid, hgt, bits, 0, 0, 0, 0))
+    png += chunk(b"IDAT", zlib.compress(data, 6)) + chunk(b"IEND", b"")
+    with open(path, "wb") as f:
+        f.write(png)
+
+
+def draw_preview(path, h, wt, layout):
+    from PIL import Image, ImageDraw
+
+    s = 2  # 1 m per pixel
+    hh = h[::s, ::s]
+    gy, gx = np.gradient(hh, 1.0)
+    light = np.clip(0.55 + 0.9 * (-gx * 0.7 + gy * 0.5) / np.sqrt(1 + gx * gx + gy * gy), 0, 1)
+    colours = dict(grass=(196, 178, 128), scrub=(160, 140, 100), soil=(150, 80, 50), rock=(205, 200, 190),
+                   road=(60, 60, 60), gravel=(170, 160, 140), forest=(60, 80, 50))
+    rgb = np.zeros(hh.shape + (3,))
+    tot = sum(w[::s, ::s] for w in wt.values()) + 1e-6
+    for name, w in wt.items():
+        rgb += (w[::s, ::s] / tot)[..., None] * np.array(colours[name])
+    band = (np.floor(hh / 10) % 2) * 0.06
+    rgb = rgb * (light[..., None] * 0.85 + 0.15) * (1 - band[..., None])
+    img = Image.fromarray(np.clip(rgb[::-1], 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(img)
+    N = img.size[1]
+
+    def P(x, y):
+        return (x, N - 1 - y)
+
+    for wl in layout["scatter"]["wall"]:
+        d.point(P(wl[0], wl[1]), fill=(240, 230, 210))
+    tree_col = dict(olive_a=(90, 110, 60), olive_b=(90, 110, 60), olive_c=(90, 110, 60), pine=(30, 60, 30), cypress=(10, 40, 20))
+    for kind, col in tree_col.items():
+        for t in layout["scatter"][kind]:
+            x, y = P(t[0], t[1])
+            d.ellipse([x - 1.5, y - 1.5, x + 1.5, y + 1.5], fill=col)
+    for hs in layout["houses"]:
+        k = KIT[hs["kit"]]
+        pts = [P(*p) for p in house_corners(hs["x"], hs["y"], hs["f"], k["w"], k["d"])]
+        col = (200, 90, 60) if hs["kit"].startswith("stone") else (235, 235, 225) if hs["kit"].startswith("conc") else (120, 170, 220) if hs["kit"].startswith("shop") else (255, 220, 120)
+        d.polygon(pts, fill=col, outline=(40, 40, 40))
+        fx, fy = math.cos(hs["f"]), math.sin(hs["f"])
+        d.line([P(hs["x"], hs["y"]), P(hs["x"] + fx * 6, hs["y"] + fy * 6)], fill=(0, 0, 0))
+    for p in layout["poles"]:
+        x, y = P(p[0], p[1])
+        d.rectangle([x - 1, y - 1, x + 1, y + 1], fill=(20, 20, 20))
+    for c in layout["tour"]:
+        x, y = P(c["x"], c["y"])
+        d.ellipse([x - 4, y - 4, x + 4, y + 4], outline=(255, 0, 255), width=2)
+        d.text((x + 5, y - 5), c["name"][:2], fill=(255, 0, 255))
+    img.save(path)
+
+
+if __name__ == "__main__":
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    build(args[0] if args else "village_out", preview="--preview" in sys.argv)

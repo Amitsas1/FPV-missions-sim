@@ -6,6 +6,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
@@ -15,6 +16,7 @@
 #include "StaticMeshCompiler.h"
 #endif
 #include "FPVMissions.h"
+#include "FpvScatter.h"
 #include "FpvUnits.h"
 
 namespace
@@ -162,9 +164,10 @@ void AFpvDronePawn::BuildTestCourse()
 	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 	FinishMeshes({ Cube });
 	std::vector<fpv::AABB> Boxes;
-	// the course is laid out ahead of the start spot, whichever way it faces
+	// the course is laid out ahead of the start spot, whichever way it faces; only on the plain test map (the village has its own world)
 	const fpv::Turn T = fpv::makeTurn(0, 0, SpawnYaw);
-	for (const FCourseBox& C : CourseLayout())
+	const bool bTestMap = GetWorld()->GetMapName().Contains(TEXT("Template"));
+	for (const FCourseBox& C : bTestMap ? CourseLayout() : TArray<FCourseBox>())
 	{
 		fpv::AABB B = fpv::box(C.X0, C.Y0, C.Z0, C.X1, C.Y1, C.Z1);
 		B.turned = true;
@@ -196,6 +199,16 @@ void AFpvDronePawn::BuildTestCourse()
 	CourseBoxes = MakeUnique<fpv::CollisionWorld>(std::move(Boxes), 0.0);
 	Scene = MakeUnique<FFpvSceneWorld>(GetWorld(), Origin);
 	Scene->Ignore.Add(this);
+
+	// leaves and wires: soft zones from the village's trees and power lines
+	std::vector<fpv::SoftZone> Zones;
+	for (TActorIterator<AFpvScatter> It(GetWorld()); It; ++It) It->AddSoftZones(Zones, Origin);
+	for (TActorIterator<AFpvSoftLines> It(GetWorld()); It; ++It) It->AddSoftZones(Zones, Origin);
+	if (!Zones.empty())
+	{
+		UE_LOG(LogFpv, Display, TEXT("Soft zones: %d (leaves and wires)"), int32(Zones.size()));
+		Scene->Foliage = MakeUnique<fpv::Foliage>(std::move(Zones));
+	}
 }
 
 void AFpvDronePawn::PossessedBy(AController* NewController)

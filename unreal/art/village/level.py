@@ -1,0 +1,649 @@
+"""
+Builds the village level /Game/Art/Maps/Village inside the Unreal editor, from what kit.py (Blender) and
+fetch.py (Poly Haven) made:
+
+    set FPV_VILLAGE_DIR=<kit.py's output>      (layout.json, heights.png, w_*.png, *.glb)
+    set FPV_POLYHAVEN_DIR=<fetch.py's cache>
+    UnrealEditor FPVMissions.uproject /Engine/Maps/Templates/Template_Default -ExecutePythonScript=unreal/art/village/level.py
+
+`fpv.ps1 village` does all of it. Everything it makes lives under /Game/Art (generated, not in git).
+Poly Haven textures and models are imported once and kept; the village's own meshes, its materials and
+the map are made again on every run. Logs "FPVVILLAGE done" when it has saved, then closes the editor.
+"""
+
+import json
+import math
+import os
+import sys
+import traceback
+
+import unreal
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from assets import MODELS, TEXTURES  # noqa: E402
+
+SRC = os.environ.get("FPV_VILLAGE_DIR", "")
+PH = os.environ.get("FPV_POLYHAVEN_DIR", "")
+ROOT = "/Game/Art/Village"
+MAP = "/Game/Art/Maps/Village"
+
+tools = unreal.AssetToolsHelpers.get_asset_tools()
+lib = unreal.EditorAssetLibrary
+mel = unreal.MaterialEditingLibrary
+meshes_sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+land_sub = unreal.get_editor_subsystem(unreal.LandscapeEditorSubsystem)
+
+
+def log(msg):
+    unreal.log(f"FPVVILLAGE {msg}")
+
+
+# ---------------------------------------------------------------- importing
+
+
+def import_file(path, dest, name=None):
+    task = unreal.AssetImportTask()
+    task.filename = path
+    task.destination_path = dest
+    if name:
+        task.destination_name = name
+    task.automated = True
+    task.save = False
+    task.replace_existing = True
+    tools.import_asset_tasks([task])
+    return list(task.get_editor_property("imported_object_paths"))
+
+
+def assets_of(folder, cls):
+    out = []
+    for p in lib.list_assets(folder, recursive=True):
+        a = lib.load_asset(p)
+        if isinstance(a, cls):
+            out.append(a)
+    return out
+
+
+def import_texture(key):
+    ph_id, _size = TEXTURES[key]
+    folder = f"{ROOT}/Textures/{key}"
+    src = os.path.join(PH, "textures", ph_id)
+    out = {}
+    for kind, suffix in (("color", "_diff_2k.jpg"), ("normal", "_nor_dx_2k.jpg"), ("arm", "_arm_2k.jpg")):
+        name = f"T_{key}_{kind}"
+        path = f"{folder}/{name}"
+        if not lib.does_asset_exist(path):
+            file = os.path.join(src, ph_id + suffix)
+            if not os.path.exists(file):
+                raise RuntimeError(f"missing {file}: run fetch.py first")
+            import_file(file, folder, name)
+            tex = lib.load_asset(path)
+            if not tex:
+                raise RuntimeError(f"{file}: not imported as {path}")
+            if kind == "normal":
+                tex.set_editor_property("srgb", False)
+                tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+            elif kind == "arm":
+                tex.set_editor_property("srgb", False)
+                tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
+            lib.save_asset(path)
+        out[kind] = lib.load_asset(path)
+    return out
+
+
+def import_mesh(file, folder, name):
+    """Imports one file into its own folder (emptied first) and returns its static mesh, renamed to name."""
+    if lib.does_directory_exist(folder):
+        lib.delete_directory(folder)
+    import_file(file, folder)
+    found = assets_of(folder, unreal.StaticMesh)
+    if not found:
+        raise RuntimeError(f"{file}: no static mesh imported")
+    if len(found) > 1:
+        log(f"{file}: {len(found)} meshes, using the first: {[m.get_name() for m in found]}")
+    mesh = found[0]
+    target = f"{folder}/{name}"
+    if mesh.get_path_name().split(".")[0] != target:
+        lib.rename_asset(mesh.get_path_name(), target)
+    return lib.load_asset(target)
+
+
+def import_ph_model(key):
+    """A Poly Haven model, imported once and kept."""
+    folder = f"{ROOT}/PolyHaven/{key}"
+    target = f"{folder}/SM_{key}"
+    if lib.does_asset_exist(target):
+        return lib.load_asset(target)
+    # join_models.py made it one mesh with its textures inside
+    mesh = import_mesh(os.path.join(PH, "joined", f"{key}.glb"), folder, f"SM_{key}")
+    lib.save_directory(folder, only_if_is_dirty=False, recursive=True)
+    return mesh
+
+
+def setup_mesh(mesh, nanite=False, collision=None):
+    """collision: None, 'box', 'complex' (the mesh itself) or 'convex' (a few hulls)."""
+    ns = mesh.get_editor_property("nanite_settings")
+    ns.enabled = nanite
+    meshes_sub.set_nanite_settings(mesh, ns, True)
+    meshes_sub.remove_collisions(mesh)
+    if collision == "box":
+        meshes_sub.add_simple_collisions(mesh, unreal.ScriptCollisionShapeType.BOX)
+    elif collision == "convex":
+        meshes_sub.set_convex_decomposition_collisions(mesh, 8, 24, 200000)
+    meshes_sub.set_collision_complexity(mesh, unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE if collision == "complex" else unreal.CollisionTraceFlag.CTF_USE_DEFAULT)
+
+
+def mesh_height(mesh):
+    box = mesh.get_bounding_box()
+    return box.max.z - box.min.z
+
+
+# ---------------------------------------------------------------- materials
+
+
+def new_material(name):
+    """An empty material: made, or emptied when it is there from an earlier run (its users keep it)."""
+    folder = f"{ROOT}/Materials"
+    path = f"{folder}/{name}"
+    if lib.does_asset_exist(path):
+        m = lib.load_asset(path)
+        mel.delete_all_material_expressions(m)
+    else:
+        m = tools.create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
+    for flag in ("used_with_instanced_static_meshes", "used_with_nanite"):
+        try:
+            m.set_editor_property(flag, True)
+        except Exception:
+            pass
+    return m
+
+
+def node(m, cls, x, y, **props):
+    e = mel.create_material_expression(m, cls, x, y)
+    for k, v in props.items():
+        e.set_editor_property(k, v)
+    return e
+
+
+def link(a, out, b, inp):
+    if not mel.connect_material_expressions(a, out, b, inp):
+        raise RuntimeError(f"could not link {a.get_name()}.{out} -> {b.get_name()}.{inp}")
+
+
+def to(a, out, prop):
+    if not mel.connect_material_property(a, out, prop):
+        raise RuntimeError(f"could not link {a.get_name()}.{out} -> {prop}")
+
+
+def const(m, v, x, y):
+    return node(m, unreal.MaterialExpressionConstant, x, y, r=float(v))
+
+
+def mul(m, a, aout, b, bout, x, y):
+    e = node(m, unreal.MaterialExpressionMultiply, x, y)
+    link(a, aout, e, "A")
+    link(b, bout, e, "B")
+    return e
+
+
+def add(m, a, aout, b, bout, x, y):
+    e = node(m, unreal.MaterialExpressionAdd, x, y)
+    link(a, aout, e, "A")
+    link(b, bout, e, "B")
+    return e
+
+
+def tex_param(m, name, tex, kind, x, y, shared=False):
+    st = {"color": unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, "normal": unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL,
+          "arm": unreal.MaterialSamplerType.SAMPLERTYPE_MASKS}[kind]
+    e = node(m, unreal.MaterialExpressionTextureSampleParameter2D, x, y, parameter_name=name, texture=tex, sampler_type=st)
+    if shared:
+        e.set_editor_property("sampler_source", unreal.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)
+    return e
+
+
+def surface_material(tex):
+    """M_Surface: a scanned surface (colour, normal, AO-roughness-metal) tiled in metres (the meshes' UVs are metres)."""
+    m = new_material("M_Surface")
+    tc = node(m, unreal.MaterialExpressionTextureCoordinate, -1100, 0)
+    til = node(m, unreal.MaterialExpressionScalarParameter, -1100, 150, parameter_name="Tiling", default_value=0.5)
+    uv = mul(m, tc, "", til, "", -900, 50)
+    col = tex_param(m, "Color", tex["color"], "color", -650, -250)
+    nor = tex_param(m, "Normal", tex["normal"], "normal", -650, 50)
+    arm = tex_param(m, "ARM", tex["arm"], "arm", -650, 350)
+    for t in (col, nor, arm):
+        link(uv, "", t, "UVs")
+    tint = node(m, unreal.MaterialExpressionVectorParameter, -650, -450, parameter_name="Tint", default_value=unreal.LinearColor(1, 1, 1, 1))
+    base = mul(m, col, "RGB", tint, "", -350, -300)
+    to(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    to(nor, "RGB", unreal.MaterialProperty.MP_NORMAL)
+    to(arm, "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+    rm = node(m, unreal.MaterialExpressionScalarParameter, -650, 600, parameter_name="RoughnessScale", default_value=1.0)
+    rough = mul(m, arm, "G", rm, "", -350, 450)
+    to(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    to(arm, "B", unreal.MaterialProperty.MP_METALLIC)
+    mel.recompile_material(m)
+    return m
+
+
+def flat_material():
+    """M_Flat: one colour (painted metal, glass, plastic)."""
+    m = new_material("M_Flat")
+    c = node(m, unreal.MaterialExpressionVectorParameter, -500, -100, parameter_name="Color", default_value=unreal.LinearColor(0.5, 0.5, 0.5, 1))
+    r = node(m, unreal.MaterialExpressionScalarParameter, -500, 100, parameter_name="Roughness", default_value=0.5)
+    me = node(m, unreal.MaterialExpressionScalarParameter, -500, 200, parameter_name="Metallic", default_value=0.0)
+    sp = node(m, unreal.MaterialExpressionScalarParameter, -500, 300, parameter_name="Specular", default_value=0.5)
+    to(c, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    to(r, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    to(me, "", unreal.MaterialProperty.MP_METALLIC)
+    to(sp, "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.recompile_material(m)
+    return m
+
+
+def foliage_material(tex):
+    """M_Foliage: leaf cards, cut out by the texture's alpha, lit through from behind."""
+    m = new_material("M_Foliage")
+    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    m.set_editor_property("two_sided", True)
+    m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+    t = node(m, unreal.MaterialExpressionTextureSampleParameter2D, -600, 0, parameter_name="Color", texture=tex)
+    tint = node(m, unreal.MaterialExpressionVectorParameter, -600, -250, parameter_name="Tint", default_value=unreal.LinearColor(1.15, 1.15, 1.0, 1))
+    base = mul(m, t, "RGB", tint, "", -300, -100)
+    to(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    to(t, "A", unreal.MaterialProperty.MP_OPACITY_MASK)
+    ss = mul(m, base, "", const(m, 0.6, -500, 250), "", -300, 200)
+    to(ss, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    to(const(m, 0.75, -300, 350), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.recompile_material(m)
+    return m
+
+
+def far_material(tex):
+    """M_Far: the far land's vertex colours, broken up by a ground texture."""
+    m = new_material("M_Far")
+    vc = node(m, unreal.MaterialExpressionVertexColor, -700, -200)
+    tc = node(m, unreal.MaterialExpressionTextureCoordinate, -900, 100)
+    uv = mul(m, tc, "", const(m, 2.5, -900, 220), "", -750, 100)
+    t = node(m, unreal.MaterialExpressionTextureSample, -550, 100, texture=tex)
+    link(uv, "", t, "UVs")
+    lerp = node(m, unreal.MaterialExpressionLinearInterpolate, -300, 100)
+    link(const(m, 0.7, -450, 280), "", lerp, "A")
+    link(const(m, 1.45, -450, 340), "", lerp, "B")
+    link(t, "G", lerp, "Alpha")
+    base = mul(m, vc, "", lerp, "", -150, -50)
+    to(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    to(const(m, 0.93, -150, 200), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.recompile_material(m)
+    return m
+
+
+def landscape_material(textures, layers):
+    """M_Landscape: one scanned surface per layer, blended by the painted weights, tiled in world metres,
+    each broken up by its own colour at a much larger scale so the tiling does not show from the air."""
+    m = new_material("M_Landscape")
+    wp = node(m, unreal.MaterialExpressionWorldPosition, -2600, 0)
+    xy = node(m, unreal.MaterialExpressionComponentMask, -2400, 0, r=True, g=True, b=False, a=False)
+    link(wp, "", xy, "")
+    acc = {}
+    y = -1800
+    for i, name in enumerate(layers):
+        tex = textures[name]
+        size = TEXTURES[name][1]
+        uv = mul(m, xy, "", const(m, 1.0 / (size * 100.0), -2200, y + 120), "", -2000, y)
+        uvm = mul(m, xy, "", const(m, 1.0 / (size * 100.0 * 9.7), -2200, y + 260), "", -2000, y + 200)
+        c = tex_param(m, f"{name}_Color", tex["color"], "color", -1700, y, shared=True)
+        cm = tex_param(m, f"{name}_Macro", tex["color"], "color", -1700, y + 150, shared=True)
+        n = tex_param(m, f"{name}_Normal", tex["normal"], "normal", -1700, y + 300, shared=True)
+        a = tex_param(m, f"{name}_ARM", tex["arm"], "arm", -1700, y + 450, shared=True)
+        link(uv, "", c, "UVs")
+        link(uvm, "", cm, "UVs")
+        link(uv, "", n, "UVs")
+        link(uv, "", a, "UVs")
+        # colour x (0.65 .. 1.35 from the large-scale sample's green)
+        vary = node(m, unreal.MaterialExpressionLinearInterpolate, -1400, y + 150)
+        link(const(m, 0.65, -1550, y + 120), "", vary, "A")
+        link(const(m, 1.35, -1550, y + 180), "", vary, "B")
+        link(cm, "G", vary, "Alpha")
+        col = mul(m, c, "RGB", vary, "", -1200, y)
+        w = node(m, unreal.MaterialExpressionLandscapeLayerSample, -1200, y + 300, parameter_name=name)
+        for key, src, out in (("col", col, ""), ("nor", n, "RGB"), ("arm", a, "RGB")):
+            weighted = mul(m, src, out, w, "", -950, y + {"col": 0, "nor": 150, "arm": 300}[key])
+            acc[key] = weighted if key not in acc else add(m, acc[key], "", weighted, "", -700, y + {"col": 0, "nor": 150, "arm": 300}[key])
+        y += 700
+    to(acc["col"], "", unreal.MaterialProperty.MP_BASE_COLOR)
+    to(acc["nor"], "", unreal.MaterialProperty.MP_NORMAL)
+    arm = acc["arm"]
+    for ch, prop in (("r", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION), ("g", unreal.MaterialProperty.MP_ROUGHNESS)):
+        mask = node(m, unreal.MaterialExpressionComponentMask, -400, 0 if ch == "r" else 150, r=ch == "r", g=ch == "g", b=False, a=False)
+        link(arm, "", mask, "")
+        to(mask, "", prop)
+    to(const(m, 0.35, -400, 300), "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.recompile_material(m)
+    return m
+
+
+def instance(parent, name, scalars=None, vectors=None, textures=None):
+    folder = f"{ROOT}/Materials"
+    path = f"{folder}/{name}"
+    if lib.does_asset_exist(path):
+        mi = lib.load_asset(path)
+    else:
+        mi = tools.create_asset(name, folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    mel.set_material_instance_parent(mi, parent)
+    for k, v in (scalars or {}).items():
+        mel.set_material_instance_scalar_parameter_value(mi, k, float(v))
+    for k, v in (vectors or {}).items():
+        mel.set_material_instance_vector_parameter_value(mi, k, unreal.LinearColor(*v, 1.0))
+    for k, v in (textures or {}).items():
+        mel.set_material_instance_texture_parameter_value(mi, k, v)
+    mel.update_material_instance(mi)
+    return mi
+
+
+# slot name -> (Color, Roughness, Metallic, Specular) for the flat ones
+FLAT = {
+    "glass": ((0.012, 0.016, 0.02), 0.04, 0.0, 0.8),
+    "frame": ((0.09, 0.09, 0.09), 0.45, 0.6, 0.5),
+    "alu": ((0.55, 0.56, 0.57), 0.35, 1.0, 0.5),
+    "shutter_green": ((0.05, 0.14, 0.08), 0.6, 0.0, 0.5),
+    "shutter_blue": ((0.05, 0.12, 0.22), 0.6, 0.0, 0.5),
+    "iron": ((0.03, 0.03, 0.03), 0.6, 0.7, 0.5),
+    "tank": ((0.012, 0.012, 0.013), 0.45, 0.0, 0.5),
+    "solar": ((0.02, 0.03, 0.06), 0.1, 0.3, 0.6),
+    "metal": ((0.5, 0.5, 0.5), 0.45, 1.0, 0.5),
+    "wood": ((0.22, 0.13, 0.07), 0.7, 0.0, 0.4),
+    "door_green": ((0.04, 0.12, 0.07), 0.5, 0.0, 0.5),
+    "awning": ((0.42, 0.05, 0.04), 0.85, 0.0, 0.3),
+    "sign": ((0.75, 0.7, 0.55), 0.6, 0.0, 0.5),
+    "white": ((0.75, 0.75, 0.73), 0.4, 0.0, 0.5),
+    "bark": ((0.1, 0.075, 0.05), 0.9, 0.0, 0.3),
+    "pole": ((0.4, 0.4, 0.38), 0.85, 0.0, 0.4),
+    "wire": ((0.02, 0.02, 0.02), 0.5, 0.2, 0.5),
+    "soffit": ((0.45, 0.4, 0.33), 0.9, 0.0, 0.4),
+    "water": ((0.008, 0.03, 0.045), 0.05, 0.0, 0.6),
+}
+# slot name -> (texture key, tint)
+SURF = {
+    "stone": ("stone", (1.0, 0.97, 0.92)),
+    "ashlar": ("ashlar", (1.0, 1.0, 1.0)),
+    "plaster": ("plaster", (0.95, 0.94, 0.9)),
+    "render": ("render", (1.0, 0.96, 0.88)),
+    "concrete": ("concrete", (1.0, 1.0, 1.0)),
+    "roughcon": ("roughcon", (0.95, 0.95, 0.95)),
+    "tiles": ("tiles", (1.0, 1.0, 1.0)),
+    "drystone": ("drystone", (1.05, 1.0, 0.92)),
+}
+
+
+def assign_slots(mesh, mats):
+    for i, slot in enumerate(mesh.get_editor_property("static_materials")):
+        name = str(slot.get_editor_property("material_slot_name")).split(".")[0].lower()
+        if name in mats:
+            mesh.set_material(i, mats[name])
+        else:
+            log(f"{mesh.get_name()}: slot {name} keeps its imported material")
+
+
+# ---------------------------------------------------------------- the level
+
+
+def W(layout, x, y, z):
+    s = layout["size"] / 2
+    return unreal.Vector((y - s) * 100.0, (x - s) * 100.0, z * 100.0)
+
+
+def spawn(cls, loc, yaw=0.0, pitch=0.0, label=None, folder=None):
+    a = actors.spawn_actor_from_class(cls, loc, unreal.Rotator(roll=0.0, pitch=pitch, yaw=yaw))
+    if label:
+        a.set_actor_label(label)
+    if folder:
+        a.set_folder_path(folder)
+    return a
+
+
+def mesh_actor(mesh, loc, yaw=0.0, label=None, folder=None, scale=None, material=None):
+    a = spawn(unreal.StaticMeshActor, loc, yaw, label=label, folder=folder)
+    c = a.static_mesh_component
+    c.set_static_mesh(mesh)
+    if scale:
+        a.set_actor_scale3d(scale)
+    if material:
+        c.set_material(0, material)
+    return a
+
+
+def scatter(layout, name, mesh, rows, base_scale=1.0, solid=True, canopy=None, trunk=None, cull=0.0, shadow=True, folder="Village/Scatter"):
+    a = spawn(unreal.FpvScatter, unreal.Vector(0, 0, 0), label=name, folder=folder)
+    xf = []
+    for r in rows:
+        x, y, z, yaw, s = r[:5]
+        xf.append(unreal.Transform(W(layout, x, y, z), unreal.Rotator(roll=0.0, pitch=0.0, yaw=yaw), unreal.Vector(s * base_scale, s * base_scale, s * base_scale)))
+    a.set_editor_property("mesh", mesh)
+    a.set_editor_property("instances", xf)
+    a.set_editor_property("solid", solid)
+    a.set_editor_property("cast_shadow", shadow)
+    a.set_editor_property("cull_distance", float(cull))
+    if canopy:
+        a.set_editor_property("canopy_shape", unreal.Vector(*canopy))
+    if trunk:
+        a.set_editor_property("trunk", unreal.Vector2D(*trunk))
+    a.build()
+    log(f"scatter {name}: {len(xf)}")
+    return a
+
+
+def wall_scatter(layout, name, mesh, rows):
+    a = spawn(unreal.FpvScatter, unreal.Vector(0, 0, 0), label=name, folder="Village/Scatter")
+    xf = [unreal.Transform(W(layout, x, y, z), unreal.Rotator(roll=0.0, pitch=0.0, yaw=yaw), unreal.Vector(ls, 1.0, 1.0)) for x, y, z, yaw, ls in rows]
+    a.set_editor_property("mesh", mesh)
+    a.set_editor_property("instances", xf)
+    a.set_editor_property("solid", True)
+    a.build()
+    log(f"scatter {name}: {len(xf)}")
+
+
+def sky_and_light():
+    sun = spawn(unreal.DirectionalLight, unreal.Vector(0, 0, 120000), yaw=110.0, pitch=-9.0, label="Sun", folder="Village/Sky")
+    lc = sun.get_component_by_class(unreal.DirectionalLightComponent)
+    lc.set_mobility(unreal.ComponentMobility.MOVABLE)
+    lc.set_editor_property("intensity", 100000.0)
+    lc.set_editor_property("atmosphere_sun_light", True)
+    lc.set_editor_property("light_source_angle", 0.53)
+    spawn(unreal.SkyAtmosphere, unreal.Vector(0, 0, 0), label="SkyAtmosphere", folder="Village/Sky")
+    sky = spawn(unreal.SkyLight, unreal.Vector(0, 0, 100000), label="SkyLight", folder="Village/Sky")
+    sc = sky.get_component_by_class(unreal.SkyLightComponent)
+    sc.set_mobility(unreal.ComponentMobility.MOVABLE)
+    sc.set_editor_property("real_time_capture", True)
+    fog = spawn(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 45000), label="HeightFog", folder="Village/Sky")
+    fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
+    fc.set_editor_property("fog_density", 0.03)
+    fc.set_editor_property("fog_height_falloff", 0.12)
+    fc.set_editor_property("volumetric_fog", True)
+    fc.set_editor_property("volumetric_fog_scattering_distribution", 0.75)
+    fc.set_editor_property("volumetric_fog_extinction_scale", 0.6)
+    spawn(unreal.VolumetricCloud, unreal.Vector(0, 0, 0), label="Clouds", folder="Village/Sky")
+    pp = spawn(unreal.PostProcessVolume, unreal.Vector(0, 0, 0), label="PostProcess", folder="Village/Sky")
+    pp.set_editor_property("unbound", True)
+    s = pp.get_editor_property("settings")
+    for k, v in (("auto_exposure_min_brightness", 11.0), ("auto_exposure_max_brightness", 14.0), ("auto_exposure_bias", 0.3),
+                 ("bloom_intensity", 0.35), ("vignette_intensity", 0.3), ("motion_blur_amount", 0.0),
+                 ("scene_fringe_intensity", 0.25), ("film_grain_intensity", 0.08)):
+        try:
+            s.set_editor_property("override_" + k, True)
+            s.set_editor_property(k, v)
+        except Exception as e:
+            log(f"post process {k}: {e}")
+    pp.set_editor_property("settings", s)
+
+
+def build():
+    with open(os.path.join(SRC, "layout.json")) as f:
+        layout = json.load(f)
+    base_z = layout["base_z"]
+
+    # what the last run made and only the level uses: away first, so nothing still points at it
+    for path in (MAP, f"{ROOT}/Meshes", f"{ROOT}/LandscapeLayers"):
+        if path == MAP and lib.does_asset_exist(path):
+            lib.delete_asset(path)
+        elif path != MAP and lib.does_directory_exist(path):
+            lib.delete_directory(path)
+
+    # --- textures and materials
+    textures = {k: import_texture(k) for k in TEXTURES}
+    log("textures ready")
+    m_surface = surface_material(textures["stone"])
+    m_flat = flat_material()
+    mats = {}
+    for slot, (key, tint) in SURF.items():
+        mats[slot] = instance(m_surface, f"MI_{slot}", scalars={"Tiling": 1.0 / TEXTURES[key][1]}, vectors={"Tint": tint},
+                              textures={"Color": textures[key]["color"], "Normal": textures[key]["normal"], "ARM": textures[key]["arm"]})
+    for slot, (c, r, me, sp) in FLAT.items():
+        mats[slot] = instance(m_flat, f"MI_{slot}", scalars={"Roughness": r, "Metallic": me, "Specular": sp}, vectors={"Color": c})
+    m_land = landscape_material(textures, layout["layers"])
+    m_far = far_material(textures["scrub"]["color"])
+    mats["far"] = m_far
+    log("materials ready")
+
+    # --- the village's own meshes (made again every run)
+    km = {}
+    for kit in sorted({h["kit"] for h in layout["houses"]}):
+        mesh = import_mesh(os.path.join(SRC, f"house_{kit}.glb"), f"{ROOT}/Meshes/{kit}", f"SM_House_{kit}")
+        setup_mesh(mesh, nanite=False, collision="complex")
+        assign_slots(mesh, mats)
+        km[kit] = mesh
+    for name, nanite, coll in (("wall_a", True, "box"), ("wall_b", True, "box"), ("cypress", False, None), ("pole", False, "complex"),
+                               ("wires", False, None), ("far", False, "complex")):
+        mesh = import_mesh(os.path.join(SRC, f"{name}.glb"), f"{ROOT}/Meshes/{name}", f"SM_{name}")
+        setup_mesh(mesh, nanite=nanite, collision=coll)
+        assign_slots(mesh, mats)
+        km[name] = mesh
+    # the cypress cards get the foliage material with the texture Blender drew
+    sprig = assets_of(f"{ROOT}/Meshes/cypress", unreal.Texture2D)
+    if sprig:
+        m_fol = foliage_material(sprig[0])
+        for i, slot in enumerate(km["cypress"].get_editor_property("static_materials")):
+            if "cypress" in str(slot.get_editor_property("material_slot_name")).lower():
+                km["cypress"].set_material(i, m_fol)
+    log("village meshes ready")
+
+    # --- Poly Haven models (imported once)
+    ph = {}
+    for key in MODELS:
+        mesh = import_ph_model(key)
+        solid = key in ("boulder", "boulders", "chair")
+        setup_mesh(mesh, nanite=key != "chair", collision="complex" if solid else None)
+        ph[key] = mesh
+        log(f"model {key}: height {mesh_height(mesh) / 100:.2f} m")
+    lib.save_directory(f"{ROOT}/PolyHaven", only_if_is_dirty=True, recursive=True)
+
+    # --- a new level
+    if not levels.new_level(MAP, False):
+        raise RuntimeError("could not make the level")
+
+    # --- the landscape
+    land = land_sub.create_landscape(unreal.Vector(0, 0, base_z * 100.0), unreal.Rotator(0, 0, 0), unreal.Vector(50, 50, 100),
+                                     unreal.IntPoint(32, 32), 1, 63, m_land, 2)
+    land.set_actor_label("Landscape")
+    # heights.png: row = east (Unreal Y), column = north (Unreal X), row 0 at the west edge: no flip
+    land_sub.import_heightmap_from_file(land, "Layer", os.path.join(SRC, "heights.png"), False, False)
+    info_folder = f"{ROOT}/LandscapeLayers"
+    existing = [str(n) for n in land.get_target_layer_names()]
+    for name in layout["layers"]:
+        info = land_sub.create_target_layer_info(name, info_folder)
+        lib.save_asset(info.get_path_name())
+        if name in existing:
+            land.set_target_layer_info(name, info)
+        else:
+            land.add_target_layer(name, info)
+        land_sub.import_weightmap_from_file(land, "Layer", name, os.path.join(SRC, f"w_{name}.png"), False, False)
+    res = land_sub.get_landscape_resolution(land)
+    try:
+        heights = land_sub.get_heightmap_data(land, "Layer")
+        mid = heights[(res.y // 2) * res.x + res.x // 2] / 100.0
+        want = layout["heights"]
+        log(f"landscape {res.x} x {res.y}, centre at {mid:.1f} m (land {want['min']:.0f}..{want['max']:.0f} m), "
+            f"heights {min(heights) / 100:.1f}..{max(heights) / 100:.1f} m")
+    except Exception as e:
+        log(f"landscape {res.x} x {res.y}, heights not read back: {e}")
+    log(f"layers {[str(n) for n in land.get_target_layer_names()]}")
+
+    # --- houses
+    for i, h in enumerate(layout["houses"]):
+        mesh_actor(km[h["kit"]], W(layout, h["x"], h["y"], h["z"]), h["yaw"], label=f"House_{i:03d}_{h['kit']}", folder="Village/Houses")
+    log(f"houses: {len(layout['houses'])}")
+
+    # --- walls, trees, rocks, clutter
+    sc = layout["scatter"]
+    walls = sc["wall"]
+    wall_scatter(layout, "TerraceWallsA", km["wall_a"], walls[0::2])
+    wall_scatter(layout, "TerraceWallsB", km["wall_b"], walls[1::2])
+    olive_h = 5.2
+    for key in ("olive_a", "olive_b", "olive_c"):
+        hm = mesh_height(ph[key])
+        base = olive_h * 100.0 / hm
+        scatter(layout, key, ph[key], sc[key], base_scale=base, solid=False, canopy=(0.62, 0.8, 0.5), trunk=(22.0 / base, hm * 0.35))
+    hp = mesh_height(ph["pine"])
+    base = 11.0 * 100.0 / hp
+    scatter(layout, "pines", ph["pine"], sc["pine"], base_scale=base, solid=False, canopy=(0.72, 0.85, 0.32), trunk=(18.0 / base, hp * 0.55))
+    hc = mesh_height(km["cypress"])
+    scatter(layout, "cypresses", km["cypress"], sc["cypress"], solid=False, canopy=(0.55, 0.85, 0.48), trunk=(16.0, hc * 0.9))
+    scatter(layout, "boulders", ph["boulder"], sc["boulder"])
+    scatter(layout, "boulder_sets", ph["boulders"], sc["boulders"])
+    scatter(layout, "shrubs", ph["shrub"], sc["shrub"], solid=False, cull=20000.0, shadow=False)
+    scatter(layout, "chairs", ph["chair"], sc["chair"], cull=15000.0)
+    poles = [[p[0], p[1], p[2], p[3], 1.0] for p in layout["poles"]]
+    scatter(layout, "poles", km["pole"], poles)
+
+    # --- power cables, drawn in place, soft for the drone
+    lines = spawn(unreal.FpvSoftLines, unreal.Vector(0, 0, 0), label="PowerCables", folder="Village/Scatter")
+    lines.set_mesh(km["wires"])
+    starts, ends = [], []
+    for x1, y1, z1, x2, y2, z2 in layout["wires"]:
+        length = math.dist((x1, y1, z1), (x2, y2, z2))
+        sag = 0.012 * length + 0.25
+        pts = []
+        for k in range(5):
+            t = k / 4
+            pts.append(W(layout, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, z1 + (z2 - z1) * t - sag * 4 * t * (1 - t)))
+        starts += pts[:-1]
+        ends += pts[1:]
+    lines.set_editor_property("starts", starts)
+    lines.set_editor_property("ends", ends)
+
+    # --- the land beyond, and the sea
+    mesh_actor(km["far"], unreal.Vector(0, 0, 0), label="FarLand", folder="Village/Far")
+    plane = lib.load_asset("/Engine/BasicShapes/Plane")
+    mesh_actor(plane, W(layout, -32000, layout["size"] / 2, 0.0), label="Sea", folder="Village/Far", scale=unreal.Vector(60000, 60000, 1), material=mats["water"])
+
+    # --- sun, sky, fog, clouds, the camera's look
+    sky_and_light()
+
+    # --- where the drone starts, and the tour's viewpoints
+    st = layout["start"]
+    spawn(unreal.PlayerStart, W(layout, st["x"], st["y"], st["z"] + 1.0), yaw=st["yaw"], label="Start")
+    for c in layout["tour"]:
+        cam = spawn(unreal.CameraActor, W(layout, c["x"], c["y"], c["z"]), yaw=c["yaw"], pitch=c["pitch"], label=f"Tour_{c['name']}", folder="Village/Tour")
+        cam.set_editor_property("tags", [unreal.Name("FpvTour"), unreal.Name(c["name"])])
+        cc = cam.get_component_by_class(unreal.CameraComponent)
+        cc.set_editor_property("field_of_view", 75.0)
+        cc.set_editor_property("constrain_aspect_ratio", False)
+
+    levels.save_current_level()
+    unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
+    log("done")
+
+
+try:
+    if not SRC or not PH:
+        raise RuntimeError("set FPV_VILLAGE_DIR and FPV_POLYHAVEN_DIR")
+    build()
+except Exception:
+    for line in traceback.format_exc().splitlines():
+        unreal.log_error(f"FPVVILLAGE {line}")
+    unreal.log_error("FPVVILLAGE failed")
+finally:
+    if os.environ.get("FPV_VILLAGE_KEEP_OPEN") != "1":
+        unreal.SystemLibrary.quit_editor()
