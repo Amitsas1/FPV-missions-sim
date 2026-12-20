@@ -132,6 +132,8 @@ void FFpvInput::UpdateRadio(APlayerController* PC, float Dt, bool& bUsed)
 	{
 		if (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::SpaceBar)) Radio.SkipStep();
 		if (PC->WasInputKeyJustPressed(EKeys::BackSpace)) Radio.CancelSetup();
+		// R starts the setup over, as in other sims
+		if (PC->WasInputKeyJustPressed(EKeys::R)) Radio.StartSetup();
 		// leaving the setup never arms by surprise: the drone's own checks want the switch off first
 		Source = EFpvInputSource::Radio;
 		bRadioArmLatch = false;

@@ -352,7 +352,7 @@ void AFpvHud::DrawRadioSetup(const FFpvRadio& Radio)
 
 	DrawRect(PanelLine, X + 40 * Px, Y + CardH - 72 * Px, CardW - 80 * Px, Px);
 	TArray<FFpvKeyHint> Keys = { { TEXT("K"), TEXT("Cancel") } };
-	if (Step > EFpvRadioStep::Rest && Step < EFpvRadioStep::Done) Keys.Add({ TEXT("K K"), TEXT("Start again") });
+	if (Step > EFpvRadioStep::Rest && Step < EFpvRadioStep::Done) Keys.Insert({ TEXT("R"), TEXT("Start again") }, 0);
 	if (Step == EFpvRadioStep::Arm && !bRelease) Keys.Insert({ TEXT("Enter"), TEXT("No arm switch") }, 0);
 	if (Step == EFpvRadioStep::Ends) Keys.Insert({ TEXT("Enter"), TEXT("Finish (sticks can't reach the ends)") }, 0);
 	if (Step != EFpvRadioStep::Done) HintRow(Keys, X + CardW / 2, Y + CardH - 52 * Px, 16);

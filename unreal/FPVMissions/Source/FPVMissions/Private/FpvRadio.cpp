@@ -33,6 +33,20 @@ constexpr float EndTravel = 0.7f;
 constexpr float EndTravelMin = 0.25f;
 /** Throttle step: how far from the top it must come down to count as the bottom. */
 constexpr float ThrottleTravel = 1.0f;
+
+#if PLATFORM_WINDOWS
+/** The name the radio gives itself over USB ("Radiomaster Boxer Joystick"), as Windows keeps it; else its USB id. */
+FString ProductName(uint32 Vendor, uint32 Product)
+{
+	const FString Key = FString::Printf(TEXT("System\\CurrentControlSet\\Control\\MediaProperties\\PrivateProperties\\Joystick\\OEM\\VID_%04X&PID_%04X"), Vendor, Product);
+	FString Name;
+	if (!FWindowsPlatformMisc::QueryRegKey(HKEY_CURRENT_USER, *Key, TEXT("OEMName"), Name) || Name.IsEmpty())
+		FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, *Key, TEXT("OEMName"), Name);
+	Name.TrimStartAndEndInline();
+	Name.RemoveFromEnd(TEXT(" Joystick"));
+	return Name.IsEmpty() ? FString::Printf(TEXT("USB radio %04X:%04X"), Vendor, Product) : Name;
+}
+#endif
 } // namespace
 
 // ---------------------------------------------------------------- reading
@@ -62,7 +76,7 @@ void FFpvRadio::Find()
 			{ Caps.wRmin, Caps.wRmax }, { Caps.wUmin, Caps.wUmax }, { Caps.wVmin, Caps.wVmax },
 		};
 		FMemory::Memcpy(Range, R, sizeof(Range));
-		DeviceName = FString::Printf(TEXT("USB radio %04X:%04X"), Vendor, Product);
+		DeviceName = ProductName(Vendor, Product);
 		bFirstRead = true;
 		bJustFound = true;
 		SinceFound = 0;
