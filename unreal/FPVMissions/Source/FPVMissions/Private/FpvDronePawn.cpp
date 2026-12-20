@@ -536,47 +536,51 @@ void AFpvDronePawn::RunVillageCollisionTest()
 			if (!GetWorld()->LineTraceSingleByChannel(Hit, Centre - D * (Reach + 600), Centre, ECC_FpvDrone, Params)) continue;
 			if (Hit.GetComponent() != T.Comp || (T.Item != INDEX_NONE && Hit.Item != T.Item) || FMath::Abs(Hit.ImpactNormal.Z) > 0.5) continue;
 			K.X++;
+			// the face's own outward direction (houses and walls stand at any angle)
+			const FVector Out = FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0).GetSafeNormal();
 			// 1. the drone's sphere 5 cm into the face touches it, pushed straight back out; 30 cm off it, nothing
-			const FVector In = Hit.ImpactPoint - D * (R * 100 - 5);
-			const FVector Off = Hit.ImpactPoint - D * (R * 100 + 30);
+			const FVector In = Hit.ImpactPoint + Out * (R * 100 - 5);
+			const FVector Off = Hit.ImpactPoint + Out * (R * 100 + 30);
 			const int NIn = Scene->sphereContacts(FpvUnits::SimPos(In, Origin), R, Contacts);
 			bool bPush = false;
 			for (int k = 0; k < NIn; k++)
 			{
 				const FVector Nrm = FpvUnits::Dir(fpv::Vec3{ Contacts[k].nx, Contacts[k].ny, Contacts[k].nz });
-				if (FVector::DotProduct(Nrm, -D) > 0.7 && Contacts[k].depth > 0.02 && Contacts[k].depth < 0.09) bPush = true;
+				if (FVector::DotProduct(Nrm, Out) > 0.7 && Contacts[k].depth > 0.02 && Contacts[k].depth < 0.09) bPush = true;
 			}
 			const int NOff = Scene->sphereContacts(FpvUnits::SimPos(Off, Origin), R, Contacts);
 			const bool bContactOk = bPush && NOff == 0;
 			if (bContactOk) K.Y++;
 			// 2. flown straight at it (disarmed, coasting), at a fast cruise and at racing speed
 			bool bAllCrash = true, bAnyThrough = false;
+			FString Note;
 			for (const double Speed : { 12.0, 25.0 })
 			{
 				// 3 m out: close enough that it does not sink to the ground on the way (it coasts, disarmed)
 				// (reset keeps it at or above the start's height: most of the village lies below, so set it after)
-				const fpv::Vec3 From = FpvUnits::SimPos(Hit.ImpactPoint - D * 300, Origin);
+				const fpv::Vec3 From = FpvUnits::SimPos(Hit.ImpactPoint + Out * 300, Origin);
 				Drone->reset(From, SpawnYaw);
 				Drone->state.p = From;
 				Drone->prevP = From;
-				const fpv::Vec3 V = FpvUnits::SimDir(D * Speed);
+				const fpv::Vec3 V = FpvUnits::SimDir(-Out * Speed);
 				Drone->state.v = V;
 				const fpv::Sticks Zero;
 				bool bThrough = false;
 				for (int32 Step = 0; Step < int32(1.5 / Dt) && !Drone->crashed; Step++)
 				{
 					Drone->step(Dt, Zero, false, *Scene);
-					// past the face by more than the drone's size: it went through
-					if (FVector::DotProduct(FpvUnits::Pos(Drone->state.p, Origin) - Hit.ImpactPoint, D) > R * 100 + 5) bThrough = true;
+					// behind the face by more than the drone's size: it went through
+					if (FVector::DotProduct(FpvUnits::Pos(Drone->state.p, Origin) - Hit.ImpactPoint, Out) < -(R * 100 + 5)) bThrough = true;
 				}
 				bAllCrash &= Drone->crashed;
 				bAnyThrough |= bThrough;
+				if (!Drone->crashed || bThrough) Note += FString::Printf(TEXT(" [%.0f m/s: %s%s]"), Speed, Drone->crashed ? TEXT("crashed") : TEXT("no crash"), bThrough ? TEXT(", through") : TEXT(""));
 			}
 			if (bAllCrash && !bAnyThrough) K.Z++;
 			if (bAnyThrough) K.W++;
 			if ((!bContactOk || !bAllCrash || bAnyThrough) && Shown++ < 12)
-				UE_LOG(LogFpv, Warning, TEXT("Collide: %s at %s, face %s: contact %s (%d in, %d off), %s%s"), *T.Kind, *Hit.ImpactPoint.ToString(), *D.ToString(),
-					bContactOk ? TEXT("ok") : TEXT("WRONG"), NIn, NOff, bAllCrash ? TEXT("crashed") : TEXT("DID NOT CRASH"), bAnyThrough ? TEXT(", WENT THROUGH") : TEXT(""));
+				UE_LOG(LogFpv, Warning, TEXT("Collide: %s at %s, facing %s: contact %s (%d in, %d off)%s"), *T.Kind, *Hit.ImpactPoint.ToString(), *Out.ToString(),
+					bContactOk ? TEXT("ok") : TEXT("WRONG"), NIn, NOff, *Note);
 		}
 	}
 	bool bOk = true;
