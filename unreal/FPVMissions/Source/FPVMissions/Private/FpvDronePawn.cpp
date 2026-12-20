@@ -554,7 +554,11 @@ void AFpvDronePawn::RunVillageCollisionTest()
 			for (const double Speed : { 12.0, 25.0 })
 			{
 				// 3 m out: close enough that it does not sink to the ground on the way (it coasts, disarmed)
-				Drone->reset(FpvUnits::SimPos(Hit.ImpactPoint - D * 300, Origin), SpawnYaw);
+				// (reset keeps it at or above the start's height: most of the village lies below, so set it after)
+				const fpv::Vec3 From = FpvUnits::SimPos(Hit.ImpactPoint - D * 300, Origin);
+				Drone->reset(From, SpawnYaw);
+				Drone->state.p = From;
+				Drone->prevP = From;
 				const fpv::Vec3 V = FpvUnits::SimDir(D * Speed);
 				Drone->state.v = V;
 				const fpv::Sticks Zero;
