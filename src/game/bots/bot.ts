@@ -28,6 +28,33 @@ export const BOT_LEVELS: Record<BotLevel, BotSkill> = {
   ace: { speed: 16, tilt: 50, reaction: 0.08, aim: 0.15, aggression: 0.8 },
 };
 
+/** The Custom bot sliders (Settings → Missions). */
+export interface CustomBot {
+  /** Top speed, % of the player's quad (40–110). */
+  speed: number;
+  /** How hard they turn and change height, % (0–100). */
+  agility: number;
+  /** Hide (0: mostly dodge) to hunt (100: mostly chase), %. */
+  aggression: number;
+  /** Seconds before it notices where its target went (0.1–1). */
+  reaction: number;
+}
+
+/** "100% of the player's quad": about how fast a good pilot flies through the village, m/s (72 km/h). */
+export const PLAYER_SPEED = 20;
+
+/** A bot's skill from the Custom sliders. Agility sets the tilt and how close it aims (Rookie-like at 0, Ace-like at 100). */
+export function customSkill(c: CustomBot): BotSkill {
+  const agility = Math.max(0, Math.min(1, c.agility / 100));
+  return {
+    speed: (PLAYER_SPEED * Math.max(40, Math.min(110, c.speed))) / 100,
+    tilt: 20 + 35 * agility,
+    reaction: Math.max(0.1, Math.min(1, c.reaction)),
+    aim: 0.6 - 0.45 * agility,
+    aggression: Math.max(0, Math.min(1, c.aggression / 100)),
+  };
+}
+
 export const BOT = {
   /** Seconds lying crashed before it continues (like a pilot flipping the switch). */
   downTime: 2,
@@ -68,6 +95,8 @@ export class Bot {
   onContinue: (() => void) | null = null;
   /** Wait on the ground, disarmed (before a game's GO). */
   hold = false;
+  /** Share of its top speed it flies at (pass the ring: a bot with the ring flies a little slower). */
+  pace = 1;
 
   private readonly pilot: Autopilot;
   private phase: Phase = 'arming';
@@ -314,18 +343,19 @@ export class Bot {
     const sk = this.skill;
     // slow down for a corner: the speed it can still stop from (or turn at) by the waypoint
     const brake = 9.81 * Math.tan((sk.tilt * Math.PI) / 180) * 0.6;
-    let endSpeed = sk.speed;
+    const top = sk.speed * this.pace;
+    let endSpeed = top;
     if (!this.direct && this.pathAt < this.path.length - 1) {
       const n = this.nav.point(this.path[this.pathAt + 1]);
       const ox = n.x - c.x;
       const oz = n.z - c.z;
       const on = Math.hypot(ox, oz) || 1;
       const cos = d > 0.1 ? (dx * ox + dz * oz) / (Math.hypot(dx, dz) * on || 1) : 1;
-      endSpeed = sk.speed * (0.35 + 0.65 * Math.max(0, cos));
+      endSpeed = top * (0.35 + 0.65 * Math.max(0, cos));
     } else if (!this.direct) {
       endSpeed = 0;
     }
-    const speed = Math.min(sk.speed, Math.sqrt(endSpeed * endSpeed + 2 * brake * d));
+    const speed = Math.min(top, Math.sqrt(endSpeed * endSpeed + 2 * brake * d));
     const k = d > 0.01 ? speed / d : 0;
     this.want.x = dx * k;
     this.want.y = dy * k;

@@ -6,6 +6,9 @@ type Field =
   | { key: keyof Settings; label: string; kind: 'range'; min: number; max: number; step: number; unit: string }
   | { key: keyof Settings; label: string; kind: 'toggle' };
 
+/** The Custom bot sliders (shown only when the bots are set to Custom). */
+const CUSTOM_BOT_KEYS: (keyof Settings)[] = ['tagSpeed', 'tagAgility', 'tagAggression', 'tagReaction'];
+
 const FIELDS: { title: string; fields: Field[] }[] = [
   {
     title: 'Missions',
@@ -20,8 +23,13 @@ const FIELDS: { title: string; fields: Field[] }[] = [
           ['rookie', 'Rookie: slower, often miss'],
           ['pilot', 'Pilot'],
           ['ace', 'Ace: fast and sharp'],
+          ['custom', 'Custom (sliders below)'],
         ],
       },
+      { key: 'tagSpeed', label: 'Bots\' top speed (of your quad)', kind: 'range', min: 40, max: 110, step: 5, unit: '%' },
+      { key: 'tagAgility', label: 'Agility (turns and climbs)', kind: 'range', min: 0, max: 100, step: 5, unit: '%' },
+      { key: 'tagAggression', label: 'Aggression (hide → hunt)', kind: 'range', min: 0, max: 100, step: 5, unit: '%' },
+      { key: 'tagReaction', label: 'Reaction time', kind: 'range', min: 0.1, max: 1, step: 0.05, unit: ' s' },
       { key: 'tagBots', label: 'How many bots', kind: 'range', min: 1, max: 7, step: 1, unit: '' },
       { key: 'sound', label: 'Sounds', kind: 'toggle' },
     ],
@@ -264,7 +272,17 @@ export class SettingsPanel {
       else input.value = String(v);
       this.updateRangeLabel(key);
     }
+    this.showCustom();
     this.rates.refresh();
+  }
+
+  /** The Custom bot sliders only show when Custom bots are picked. */
+  private showCustom(): void {
+    const custom = this.settings.tagLevel === 'custom';
+    for (const key of CUSTOM_BOT_KEYS) {
+      const label = this.inputs.get(key)?.parentElement;
+      if (label && label.hidden === custom) label.hidden = !custom;
+    }
   }
 
   private row(f: Field): HTMLElement {
@@ -312,6 +330,7 @@ export class SettingsPanel {
       const next = sanitize({ ...this.settings, [f.key]: raw } as Settings);
       Object.assign(this.settings, next);
       this.updateRangeLabel(f.key);
+      this.showCustom();
       this.onChange(this.settings);
     });
     this.inputs.set(f.key, input);
