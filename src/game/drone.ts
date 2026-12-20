@@ -80,11 +80,14 @@ export class Drone {
     this.controller.mode = m;
   }
 
-  /** Put the drone back on the ground at `pos`, facing `yaw` (0 = -z), disarmed. */
+  /**
+   * Put the drone at `pos` (its middle: on the floor, that is the floor's
+   * height plus its radius), facing `yaw` (0 = -z), disarmed. The village is
+   * on a hillside, so a floor can be below 0: the height is used as given.
+   */
   reset(pos: Vec3, yaw: number): void {
     const s = this.state;
     copyVec(s.p, pos);
-    s.p.y = Math.max(s.p.y, this.cfg.quad.radius);
     s.v.x = s.v.y = s.v.z = 0;
     s.w.x = s.w.y = s.w.z = 0;
     quatFromYaw(s.q, yaw);
@@ -111,10 +114,12 @@ export class Drone {
    * Put the quad back on the floor just before where it crashed, upright,
    * disarmed and facing the way it was flying. Uses the newest safe point
    * from at least half a second before the crash (the newest one if it never
-   * crashed), dropped onto whatever is below it. With no safe point at all it
-   * goes to `start`.
+   * crashed), dropped onto whatever is below it: there, or the nearest
+   * level spot a few metres round it, so it doesn't slide or roll down a
+   * slope (`findLevel`; the bots just drop straight down). With no safe
+   * point at all it goes to `start`.
    */
-  continueHere(world: CollisionWorld, start: Vec3, startYaw: number): void {
+  continueHere(world: CollisionWorld, start: Vec3, startYaw: number, findLevel = true): void {
     // after the battery died you'd put in a fresh one before flying on
     if (this.battery.dead) this.battery.plugIn();
     const limit = this.down ? this.downTime - 0.5 : Infinity;
@@ -125,7 +130,8 @@ export class Drone {
       this.reset(start, startYaw);
       return;
     }
-    const at = { x: pick.x, y: world.floorBelow(pick, this.cfg.quad.radius), z: pick.z };
+    const r = this.cfg.quad.radius;
+    const at = findLevel ? levelSpot(world, pick, r) : { x: pick.x, y: world.floorBelow(pick, r), z: pick.z };
     this.reset(at, pick.yaw);
     // crash again straight away and you come back here
     this.trail.push({ ...at, yaw: pick.yaw, t: this.time });
@@ -257,10 +263,17 @@ export class Drone {
       // Falling with a dead battery, the first thing it hits ends the flight.
       if (!this.crashed && !c.gentle && (-into > crashSpeed || this.powerLost)) this.crash();
       if (isFloor && this.up.y < 0) onBack = true;
-      // push out, and bounce off a real hit (resting contact just stops)
-      s.p.x += c.nx * c.depth;
-      s.p.y += c.ny * c.depth;
-      s.p.z += c.nz * c.depth;
+      // sitting disarmed (after a reset or a continue, before arming) on ground no steeper than about 30°:
+      // it grips like a real quad on grass. A crash still tumbles and slides as it always did.
+      const resting = c.ny > REST.ny && !this.armed && !this.crashed;
+      // push out, and bounce off a real hit (resting contact just stops); resting, straight up, so it doesn't creep downhill
+      if (resting) {
+        s.p.y += c.depth / c.ny;
+      } else {
+        s.p.x += c.nx * c.depth;
+        s.p.y += c.ny * c.depth;
+        s.p.z += c.nz * c.depth;
+      }
       if (into < 0 && c.gentle) {
         // a soft bump: stop the speed into it, and float off gently (never faster than GENTLE_BUMP)
         const away = Math.min(GENTLE_BUMP, -into * this.cfg.bounce.wall);
@@ -287,6 +300,18 @@ export class Drone {
       s.v.x = (s.v.x - c.nx * vn) * f + c.nx * vn;
       s.v.y = (s.v.y - c.ny * vn) * f + c.ny * vn;
       s.v.z = (s.v.z - c.nz * vn) * f + c.nz * vn;
+      if (resting) {
+        // nearly still: it stays put (only the speed away from the ground is kept)
+        const tx = s.v.x - c.nx * vn;
+        const ty = s.v.y - c.ny * vn;
+        const tz = s.v.z - c.nz * vn;
+        if (Math.hypot(tx, ty, tz) < REST.speed) {
+          const away = Math.max(0, vn);
+          s.v.x = c.nx * away;
+          s.v.y = c.ny * away;
+          s.v.z = c.nz * away;
+        }
+      }
       if (isFloor && !this.armed) {
         const k = Math.exp(-12 * dt);
         s.w.x *= k;
@@ -331,4 +356,53 @@ export class Drone {
     this.needsSwitchCycle = true;
     this.controller.reset();
   }
+}
+
+/** A quad sitting on the ground holds still on slopes up to about 30° (ny = cos 30°) once slower than `speed`, m/s. */
+export const REST = { ny: 0.87, speed: 0.3 };
+
+/** How far round a continue spot to look for level ground, m, and how uneven it may be (height change over LEVEL.span), m. */
+export const LEVEL = { rings: [0, 0.5, 1, 1.5, 2, 3, 4, 5], span: 0.25, uneven: 0.05 };
+
+/**
+ * Where to put the quad down near p: dropped straight onto whatever is below
+ * p if that is level, or else onto the nearest level spot round it that p
+ * can see straight across (clear of walls and leaves at p's height, so never
+ * behind a wall or inside a house).
+ * If nothing near is level, straight below p.
+ */
+export function levelSpot(world: CollisionWorld, p: Vec3, r: number): Vec3 {
+  const L = LEVEL;
+  const out: Contact[] = [];
+  for (const ring of L.rings) {
+    const n = ring === 0 ? 1 : Math.max(8, Math.round((2 * Math.PI * ring) / 0.5));
+    for (let k = 0; k < n; k++) {
+      const a = (2 * Math.PI * k) / n;
+      const q = { x: p.x + ring * Math.sin(a), y: p.y, z: p.z + ring * Math.cos(a) };
+      if (ring > 0 && !clearLine(world, p, q, r + 0.1, out)) continue;
+      const y = world.floorBelow(q, r);
+      let level = true;
+      for (const [ox, oz] of [[L.span, 0], [-L.span, 0], [0, L.span], [0, -L.span]]) {
+        if (Math.abs(world.floorBelow({ x: q.x + ox, y: q.y, z: q.z + oz }, r) - y) > L.uneven) {
+          level = false;
+          break;
+        }
+      }
+      if (level) return { x: q.x, y, z: q.z };
+    }
+  }
+  return { x: p.x, y: world.floorBelow(p, r), z: p.z };
+}
+
+/** Is the straight line from a to b (level) clear for a sphere of radius r: no walls, no leaves? */
+function clearLine(world: CollisionWorld, a: Vec3, b: Vec3, r: number, out: Contact[]): boolean {
+  const L = Math.hypot(b.x - a.x, b.z - a.z);
+  const n = Math.max(1, Math.ceil(L / 0.25));
+  const q = { x: 0, y: a.y, z: 0 };
+  for (let k = 1; k <= n; k++) {
+    q.x = a.x + ((b.x - a.x) * k) / n;
+    q.z = a.z + ((b.z - a.z) * k) / n;
+    if (world.sphereContacts(q, r, out, false) > 0 || world.foliageAt(q) > 0) return false;
+  }
+  return true;
 }
