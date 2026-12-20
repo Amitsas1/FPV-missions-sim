@@ -5,6 +5,11 @@
 	"Description": "FPV Missions: an FPV drone sim over a Lebanese mountain village.",
 	"Modules": [
 		{
+			"Name": "FpvCore",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "FPVMissions",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"

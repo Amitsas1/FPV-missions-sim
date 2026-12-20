@@ -5,14 +5,18 @@
 #include "FpvGameMode.generated.h"
 
 /**
- * The game mode. For now (milestone 1) it only proves the project's own code runs:
- * it shows a line on screen, and with -FpvShot on the command line it saves a
- * screenshot to Saved/Screenshots/FpvShot.png and quits.
+ * The game mode: the player flies an AFpvDronePawn with the AFpvHud OSD.
+ * With -FpvShot on the command line it saves a screenshot to
+ * Saved/Screenshots/FpvShot.png after 8 s and quits (a plain "does it run" check);
+ * -FpvDemo flies a scripted test flight instead (see AFpvDronePawn).
  */
 UCLASS()
 class FPVMISSIONS_API AFpvGameMode : public AGameModeBase
 {
 	GENERATED_BODY()
+
+public:
+	AFpvGameMode();
 
 protected:
 	virtual void BeginPlay() override;

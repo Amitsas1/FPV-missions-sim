@@ -1,20 +1,23 @@
 #include "FpvGameMode.h"
 
-#include "Engine/Engine.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
 #include "FPVMissions.h"
+#include "FpvDronePawn.h"
+#include "FpvHud.h"
+
+AFpvGameMode::AFpvGameMode()
+{
+	DefaultPawnClass = AFpvDronePawn::StaticClass();
+	HUDClass = AFpvHud::StaticClass();
+}
 
 void AFpvGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 	UE_LOG(LogFpv, Display, TEXT("FPV Missions game mode running"));
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(-1, 600.f, FColor::Green, TEXT("FPV MISSIONS - Unreal handshake OK"), true, FVector2D(2.f, 2.f));
-	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("FpvShot")))
 	{
 		// give the sky, Lumen and the shaders a few seconds to settle first
