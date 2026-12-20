@@ -702,14 +702,20 @@ def sprig_texture(n=512, seed=3):
         dist = np.hypot(xx - px, yy - py)
         rad = r * (1 - np.abs(t) / ln * 0.6)
         m = dist < rad
-        shade = 0.6 + 0.4 * (1 - dist / np.maximum(rad, 1e-6))
-        g = rng.uniform(0.75, 1.15)
-        col = np.array([0.045, 0.085, 0.04]) * g
-        img[m, 0:3] = (col[None, :] * shade[m][:, None])
+        shade = 0.55 + 0.45 * (1 - dist / np.maximum(rad, 1e-6))
+        # lighter, yellower young growth toward the spray's tip
+        tip = np.clip(np.abs(t) / ln, 0, 1) ** 2
+        g = rng.uniform(0.8, 1.2)
+        col = np.array([0.045, 0.07, 0.03]) * g  # linear albedo of a cypress: dark, but not black
+        young = np.array([0.075, 0.1, 0.04]) * g
+        c = col[None, :] * (1 - tip[m][:, None]) + young[None, :] * tip[m][:, None]
+        img[m, 0:3] = c * shade[m][:, None]
         img[m, 3] = 1.0
     # soft edges of the whole card
     edge = np.clip(1 - np.hypot(xx - 0.5, yy - 0.5) * 2.1, 0, 1)
     img[..., 3] *= (edge > 0.02)
+    # a byte image holds sRGB values: encode the linear colours (unencoded they came out ten times too dark)
+    img[..., 0:3] = np.clip(img[..., 0:3], 0, 1) ** (1 / 2.2)
     im = bpy.data.images.new("CypressSprig", n, n, alpha=True)
     im.pixels.foreach_set(img[::-1].ravel())
     im.file_format = "PNG"

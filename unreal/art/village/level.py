@@ -363,7 +363,7 @@ def far_material(tex, colours, layout):
 def landscape_material(textures, layers, far_colours, far_grid):
     """M_Landscape: one scanned surface per layer, blended by the painted weights, tiled in world metres,
     each broken up by its own colour at a much larger scale so the tiling does not show from the air.
-    Over its last 220 m it turns into the far land's own colours (far_colours, kit.py's picture), so the
+    Over its last 260 m it turns into the far land's own colours (far_colours, kit.py's picture), so the
     village's ground and the hills beyond meet without a line."""
     m = new_material("M_Landscape")
     wp = node(m, unreal.MaterialExpressionWorldPosition, -2600, 0)
@@ -420,7 +420,7 @@ def landscape_material(textures, layers, far_colours, far_grid):
     link(const(m, 1.2, -1350, 3900), "", fv, "B")
     link(detail["scrub"], "G", fv, "Alpha")
     farc = mul(m, far, "RGB", fv, "", -1000, 3650)
-    # distance (m) to the nearest edge: half - max(|X|, |Y|) / 100; weight 1 at the edge, 0 from 220 m in
+    # distance (m) to the nearest edge: half - max(|X|, |Y|) / 100; weight 1 from 10 m in, 0 from 260 m in
     ax = node(m, unreal.MaterialExpressionAbs, -2200, 3400)
     ay = node(m, unreal.MaterialExpressionAbs, -2200, 3480)
     link(wx, "", ax, "")
@@ -428,12 +428,15 @@ def landscape_material(textures, layers, far_colours, far_grid):
     mx = node(m, unreal.MaterialExpressionMax, -2000, 3440)
     link(ax, "", mx, "A")
     link(ay, "", mx, "B")
-    # (max/100 - (half - 220)) / 210, clamped
-    lin = add(m, mul(m, mx, "", const(m, 1.0 / (100.0 * 210.0), -1900, 3500), "", -1800, 3440), "",
-              const(m, -(half - 220.0) / 210.0, -1800, 3500), "", -1600, 3440)
+    # (max/100 - (half - 260)) / 250, clamped
+    lin = add(m, mul(m, mx, "", const(m, 1.0 / (100.0 * 250.0), -1900, 3500), "", -1800, 3440), "",
+              const(m, -(half - 260.0) / 250.0, -1800, 3500), "", -1600, 3440)
     sat = node(m, unreal.MaterialExpressionSaturate, -1400, 3440)
     link(lin, "", sat, "")
-    edge = mul(m, sat, "", sat, "", -1200, 3440)  # eased: most of the change near the edge
+    # smoothstep, s * s * (3 - 2 s): eased at both ends, the far land's colours reached well before the edge
+    s2 = mul(m, sat, "", sat, "", -1300, 3380)
+    three = add(m, mul(m, sat, "", const(m, -2.0, -1400, 3540), "", -1300, 3500), "", const(m, 3.0, -1300, 3560), "", -1200, 3500)
+    edge = mul(m, s2, "", three, "", -1100, 3440)
     col = node(m, unreal.MaterialExpressionLinearInterpolate, -600, 0)
     link(acc["col"], "", col, "A")
     link(farc, "", col, "B")
