@@ -1,14 +1,14 @@
 /**
- * The village as plain data: the church square, the roads and every
+ * The village as plain data: the main square, the roads and every
  * building, each standing at its own angle and height on the hillside.
  * No Three.js here; buildingGen.ts turns buildings into boxes and
  * townScene.ts draws them.
  *
  * World axes: +x east, -z north (uphill, towards the mountain), +y up.
- * The church square's centre is (0, 0), at height 0.
+ * The main square's centre is (0, 0), at height 0.
  *
  * Like the real village in the photo: a dense cluster of houses round the
- * church square, houses strung along the winding roads and lanes, set at
+ * main square, houses strung along the winding roads and lanes, set at
  * slightly different angles, distances and heights, thinning out to a few
  * houses scattered over the terraces.
  */
@@ -36,7 +36,7 @@ export type BuildingKind =
   | 'garage';
 
 /** What is inside a hollow building. */
-export type InteriorKind = 'house' | 'shop' | 'cafe' | 'church';
+export type InteriorKind = 'house' | 'shop' | 'cafe' | 'hall';
 
 export interface BuildingSpec {
   id: string;
@@ -101,7 +101,7 @@ export const ROOF_TERRACOTTA = 0xb4634a;
 export const ROOF_PALE = 0xd6cbb8;
 /** Colours of the named buildings and props. */
 export const SPECIAL_COLOURS = {
-  church: 0xefe6d2,
+  hall: 0xefe6d2,
   tower: 0xd9c4a0,
   garage: 0xaaa69f,
   fountain: 0xd2c6ae,
@@ -310,7 +310,7 @@ export function buildVillage(): { layout: TownLayout; land: Terrain } {
     return { x: p.x + nx * dist, z: p.z + nz * dist, y: p.y, yaw: yaw + skew };
   };
 
-  // ---- the church square: the church, its bell tower, the café, arcades and houses round it ----
+  // ---- the main square: the assembly hall, its bell tower, the café, arcades and houses round it ----
   const onSquare = (W: number, D: number, x: number, z: number, yaw: number, extra: Partial<BuildingSpec>, margin: number): void => {
     // inside the square's flat terrace: no plot of its own
     const inside = Math.abs(x) < S && Math.abs(z) < S;
@@ -319,8 +319,8 @@ export function buildVillage(): { layout: TownLayout; land: Terrain } {
     add(b, margin, !inside);
   };
   const M = PLOT.namedMargin;
-  // church: north side, its front to the square (+z), so yaw about 0
-  onSquare(14, 24, -14.5, -S - 2 - 12, 0.03, { name: 'Church', kind: 'shell', floors: 1, floorHeight: 11, colour: SPECIAL_COLOURS.church, roof: ROOF_TERRACOTTA, interior: 'church' }, M);
+  // assembly hall: north side, its front to the square (+z), so yaw about 0
+  onSquare(14, 24, -14.5, -S - 2 - 12, 0.03, { name: 'Assembly hall', kind: 'shell', floors: 1, floorHeight: 11, colour: SPECIAL_COLOURS.hall, roof: ROOF_TERRACOTTA, interior: 'hall' }, M);
   // bell tower in the square's north-east corner, its front to the square
   onSquare(8, 8, S - 4, -S + 4, 0, { id: 'tower', name: 'Bell tower', kind: 'tower', floors: 1, floorHeight: 30, colour: SPECIAL_COLOURS.tower, roof: ROOF_TERRACOTTA }, 0);
   // café: south side, facing north across the square
@@ -448,7 +448,7 @@ export function buildVillage(): { layout: TownLayout; land: Terrain } {
     ],
     pads,
     roads,
-    // south side of the square, facing north: the church and the bell tower ahead
+    // south side of the square, facing north: the assembly hall and the bell tower ahead
     spawn: { x: 0, y: 0, z: 14, yaw: 0 },
   };
   return { layout, land: new Terrain(LAND_SEED, pads, roads) };

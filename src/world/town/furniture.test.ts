@@ -29,7 +29,7 @@ describe('furniture models', () => {
   it('puts furniture in every building you can fly into, inside it, and makes each piece solid', () => {
     for (const b of shells) {
       const built = buildBuilding(b);
-      expect(built.models.length, b.name).toBeGreaterThan(b.interior === 'church' ? 4 : 6);
+      expect(built.models.length, b.name).toBeGreaterThan(b.interior === 'hall' ? 4 : 6);
       const solids = built.parts.filter((p) => p.solid).map((p) => p.b);
       for (const m of built.models) {
         const e = 1e-6;
@@ -50,7 +50,7 @@ describe('furniture models', () => {
         const sx = m.box.max.x - m.box.min.x;
         const sz = m.box.max.z - m.box.min.z;
         const got = [turned ? sz : sx, m.box.max.y - m.box.min.y, turned ? sx : sz];
-        // the church's chandeliers are made bigger on purpose
+        // the assembly hall's chandeliers are made bigger on purpose
         const scale = m.kind === 'chandelier' ? got[1] / h : 1;
         [w, h, d].forEach((v, i) => expect(got[i] / (v * scale), `${b.name}: ${m.kind}`).toBeGreaterThan(0.75));
         [w, h, d].forEach((v, i) => expect(got[i] / (v * scale), `${b.name}: ${m.kind}`).toBeLessThan(1.33));
@@ -72,12 +72,12 @@ describe('furniture models', () => {
   });
 
   it('paints the front rooms\' ceilings', () => {
-    for (const b of shells.filter((x) => x.interior !== 'church')) {
+    for (const b of shells.filter((x) => x.interior !== 'hall')) {
       expect(buildBuilding(b).polys.filter((p) => p.colour === CEILING_PAINT.band).length, b.name).toBeGreaterThan(3);
     }
   });
 
-  it('glazes every church window with coloured glass, and leaves the other buildings\' windows open', () => {
+  it('glazes every assembly hall window with coloured glass, and leaves the other buildings\' windows open', () => {
     const world = new CollisionWorld(townParts(layout).filter((p) => p.solid).map((p) => p.b), 0, 8, land);
     const out: Contact[] = [];
     // a line straight through the middle of a hole in a wall (in the building's own coordinates)
@@ -97,8 +97,8 @@ describe('furniture models', () => {
       const windows = built.walls.filter((w) => w.t === 1 && w.d1 - w.d0 > 0.2).flatMap((w) => w.holes.filter((h) => h.t0 % b.floorHeight > 0.01).map((h) => ({ w, h })));
       expect(windows.length, b.name).toBeGreaterThan(3);
       const open = windows.filter(({ w, h }) => through(b, w, h)).length;
-      if (b.interior === 'church') {
-        expect(open, 'church windows are glass').toBe(0);
+      if (b.interior === 'hall') {
+        expect(open, 'assembly hall windows are glass').toBe(0);
         expect(built.parts.filter((p) => p.solid && p.colour === LEAD).length).toBe(windows.length);
       } else {
         // a few may have a cupboard in front, like a real room; most you can fly through

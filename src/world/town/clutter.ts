@@ -252,7 +252,7 @@ export function placeClutter(layout: TownLayout, land: Terrain, trees: Tree[]): 
   const wires: Wire[] = [];
   const houses = layout.buildings
     .map((b, i) => ({ b, f: prints[i] }))
-    .filter(({ b }) => b.kind === 'block' || (b.kind === 'shell' && b.interior !== 'church'));
+    .filter(({ b }) => b.kind === 'block' || (b.kind === 'shell' && b.interior !== 'hall'));
   /** Does a wire through these points stay clear of the ground, roads, buildings and trunks (but near its ends)? */
   const wireClear = (pts: number[][], skipEnd: number): boolean => {
     for (let i = 0; i + 1 < pts.length; i++) {
@@ -549,7 +549,7 @@ export function placeClutter(layout: TownLayout, land: Terrain, trees: Tree[]): 
     }
   }
   {
-    // the square's north half, between the fountain and the church: two rows and a criss-cross
+    // the square's north half, between the fountain and the assembly hall: two rows and a criss-cross
     const xs = [-17, -2.5, 12];
     const rows = [-18, -12].map((z) => xs.map((x) => lightPost(x, z, 4.6)));
     for (const row of rows) for (let k = 0; k < 2; k++) string(row[k], row[k + 1], 0.45);

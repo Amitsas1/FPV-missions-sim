@@ -18,7 +18,7 @@ describe('terrain', () => {
     }
   });
 
-  it('is flat across the church square', () => {
+  it('is flat across the main square', () => {
     for (let x = -SQUARE_HALF; x <= SQUARE_HALF; x += 4) {
       for (let z = -SQUARE_HALF; z <= SQUARE_HALF; z += 4) expect(land.height(x, z)).toBeCloseTo(SQUARE_PAD.y, 6);
     }

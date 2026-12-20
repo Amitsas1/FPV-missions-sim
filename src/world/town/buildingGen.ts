@@ -3,7 +3,7 @@ import { type Built, type Part, addPoly, addWall, emptyBuilt } from './built';
 import { Frame } from './frame';
 import { garageParts } from './garage';
 import { archHead, stainedGlass } from './arches';
-import { type Face, HOUSE_COLOURS, churchDome, houseParts, houseRandom, roofClutter, wallFaces } from './houses';
+import { type Face, HALL_SPIRE, HOUSE_COLOURS, hallDome, hallSpire, houseParts, houseRandom, roofClutter, wallFaces } from './houses';
 import { CEILING_PAINT, INTERIOR_PAINTS, buildInterior, planInterior, stairZone } from './interiors';
 import type { BuildingSpec, Side, TownLayout } from './layout';
 import { type Place, placeBox, placeTurn } from './place';
@@ -121,9 +121,9 @@ function archWall(spec: BuildingSpec, side: Side, t: number) {
   return { s: (alongX ? 0 : 2) as 0 | 2, d: (alongX ? 2 : 0) as 0 | 2, d0, d1 };
 }
 
-/** The colour the inside of a hollow building is painted (the church stays bare stone). */
+/** The colour the inside of a hollow building is painted (the assembly hall stays bare stone). */
 export function interiorPaint(spec: BuildingSpec): number {
-  if (spec.interior === 'church') return spec.colour;
+  if (spec.interior === 'hall') return spec.colour;
   return INTERIOR_PAINTS[Math.floor(houseRandom(`${spec.id}/paint`)() * INTERIOR_PAINTS.length)];
 }
 
@@ -193,7 +193,7 @@ function shellParts(spec: BuildingSpec, out: Built): void {
   const t = OPENINGS.wall;
   const fh = spec.floorHeight;
   const h = height(spec);
-  const tall = fh > 6; // church: one tall hall
+  const tall = fh > 6; // the assembly hall: one tall room
   const parts = out.parts;
   const sides: Side[] = ['n', 's', 'e', 'w'];
   const frame = new Frame(spec);
@@ -229,7 +229,7 @@ function shellParts(spec: BuildingSpec, out: Built): void {
     wall(out, spec, side, 0, h - 0.3, t, openings, spec.colour, paint);
     for (const o of openings) {
       if (tall) {
-        // the church: round-topped doors, and round-topped windows of coloured glass
+        // the assembly hall: round-topped doors, and round-topped windows of coloured glass
         const aw = archWall(spec, side, t);
         archHead(out, aw, o.s - o.w / 2, o.s + o.w / 2, o.y1, spec.colour);
         if (o.y0 > 0) stainedGlass(out, aw, o.s - o.w / 2, o.s + o.w / 2, o.y0, o.y1, insideSign(side), glassPick);
@@ -260,15 +260,18 @@ function shellParts(spec: BuildingSpec, out: Built): void {
   parts.push({ b: box(spec.x0, h - 0.3, spec.z0, spec.x1, h - 0.24, spec.z1), colour: SLAB_COLOUR, solid: true, drawn: true });
   parts.push({ b: box(spec.x0, h - 0.24, spec.z0, spec.x1, h, spec.z1), colour: spec.roof, solid: true, drawn: true });
   if (tall) {
-    // the church: a dome over the middle of the nave
-    churchDome(out, (spec.x0 + spec.x1) / 2, (spec.z0 + spec.z1) / 2, h, 3.4, spec.colour, CHURCH_DOME);
+    // the assembly hall: a dome over the middle of the hall, and a tall spire on a front corner of the roof
+    hallDome(out, (spec.x0 + spec.x1) / 2, (spec.z0 + spec.z1) / 2, h, 3.4, spec.colour, HALL_DOME);
+    const inset = Math.max(...HALL_SPIRE.profile.map(([r]) => r)) + 0.3; // its gallery stays inside the roof's edge
+    const [sx, , sz] = frame.local(inset, inset, h);
+    hallSpire(out, sx, sz, h, spec.colour, HALL_DOME);
   } else {
     roofClutter(out, spec, spec.x0, spec.z0, spec.x1, spec.z1, h, houseRandom(spec.id), spec.colour);
   }
 }
 
-/** The church dome's pale lead-and-plaster colour. */
-export const CHURCH_DOME = 0xd9d4c8;
+/** The assembly hall dome's pale lead-and-plaster colour. */
+export const HALL_DOME = 0xd9d4c8;
 
 /** Landings inside the bell tower: height and where the hole's centre is (from the shaft's centre). */
 export const TOWER_LANDINGS = [

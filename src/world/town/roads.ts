@@ -3,10 +3,10 @@ import { type Pad, type RoadPath, type RoadPoint, Terrain, roadThrough } from '.
 /** Seed for the land's hills: change it for a different hillside. */
 export const LAND_SEED = 1907;
 
-/** Half the size of the church square (it is 44 × 44 m), on a flat terrace at height 0. */
+/** Half the size of the main square (it is 44 × 44 m), on a flat terrace at height 0. */
 export const SQUARE_HALF = 22;
 
-/** The church square's flat terrace. */
+/** The main square's flat terrace. */
 export const SQUARE_PAD: Pad = { x0: -SQUARE_HALF, z0: -SQUARE_HALF, x1: SQUARE_HALF, z1: SQUARE_HALF, y: 0, blend: 30 };
 
 /** Where a lane joins another road: the point of that road nearest to `near`. */
@@ -34,7 +34,7 @@ const STREET = { halfWidth: 2.2, shoulder: 0.5 };
 const LANE = { halfWidth: 1.8, shoulder: 0.4, maxGrade: 0.2 };
 
 /**
- * The roads: four leave the church square and wind out through the village
+ * The roads: four leave the main square and wind out through the village
  * and across the terraces, and narrow lanes branch off them through the
  * village (like the photo: a web of curving roads, houses along them).
  * Each is a few control points, smoothed into a curve.

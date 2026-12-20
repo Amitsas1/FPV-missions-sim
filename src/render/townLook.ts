@@ -72,7 +72,7 @@ const AO = { radius: 1.5, thickness: 1.5, scale: 1.6, resolution: 0.5 };
 /** How strongly each weathered surface gets stains and streaks (others stay clean). */
 const WEATHERED: Partial<Record<string, number>> = { plaster: 1, sandstone: 0.8, stone: 0.7, concrete: 1, roof: 0.8 };
 
-/** How brightly the church's coloured glass glows (times its colour). */
+/** How brightly the assembly hall's coloured glass glows (times its colour). */
 const GLASS_GLOW = 1.0;
 
 /** Colour of the stone in the terrace walls (light limestone). */

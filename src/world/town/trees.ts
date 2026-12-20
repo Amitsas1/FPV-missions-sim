@@ -180,7 +180,7 @@ export function plantTrees(layout: TownLayout, land: Terrain): Tree[] {
     return true;
   };
 
-  // cypresses on the square's corners and by the church door
+  // cypresses on the square's corners and by the assembly hall door
   for (const [x, z] of [[-19.5, 19.5], [19.5, 19.5], [-4.5, -19.5]]) tryPlant('cypress', x, z, 1.05, true);
 
   // cypresses along the roads near the village

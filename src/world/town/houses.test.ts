@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CollisionWorld, type Contact, box, toLocal } from '../collision';
 import { buildBuilding } from './buildingGen';
-import { HOUSE_COLOURS, type HouseStyle, hipRoof, houseStyle } from './houses';
+import { HALL_SPIRE, HOUSE_COLOURS, type HouseStyle, hipRoof, houseStyle } from './houses';
 import { type BuildingSpec, createTownLayout } from './layout';
 import { placeDir, placeTurn } from './place';
 import { emptyBuilt } from './built';
@@ -130,5 +130,35 @@ describe('placing', () => {
     expect(Math.abs(s.x)).toBeCloseTo(1, 9);
     expect(s.z).toBeCloseTo(0, 9);
     expect(box(0, 0, 0, 1, 1, 1).max.x).toBe(1);
+  });
+});
+
+describe('the assembly hall', () => {
+  const hall = layout.buildings.find((b) => b.name === 'Assembly hall') as BuildingSpec;
+  const built = buildBuilding(hall);
+  const roofY = hall.floors * hall.floorHeight;
+
+  it('has a tall spire on a front corner of its roof, solid all the way up', () => {
+    const top = Math.max(...built.polys.flatMap((p) => p.points.map((q) => q[1])));
+    expect(top).toBeCloseTo(roofY + HALL_SPIRE.height, 3);
+    // well clear of the dome, and standing inside the roof's edge
+    const high = built.polys.filter((p) => p.points.every((q) => q[1] > roofY + 6));
+    expect(high.length).toBeGreaterThan(40);
+    for (const p of high) {
+      for (const [x, , z] of p.points) {
+        expect(x >= hall.x0 && x <= hall.x1 && z >= hall.z0 && z <= hall.z1).toBe(true);
+        expect(x).toBeLessThan(hall.x0 + 4);
+      }
+    }
+    // something solid at every height of it
+    const solids = built.parts.filter((p) => p.solid).map((p) => p.b);
+    for (let y = roofY + 0.5; y < roofY + HALL_SPIRE.height - 0.5; y += 1) {
+      expect(solids.some((b) => b.min.y <= y && b.max.y >= y && b.max.x < hall.x0 + 4), `solid at ${y}`).toBe(true);
+    }
+  });
+
+  it('has a plain dome and a plain spire: nothing thin sticking up out of either', () => {
+    // no thin iron on the roof (the houses' railings and aerials are iron; the hall has none)
+    expect(built.parts.filter((p) => p.colour === HOUSE_COLOURS.iron && p.b.min.y >= roofY).length).toBe(0);
   });
 });

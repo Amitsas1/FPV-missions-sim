@@ -7,12 +7,12 @@ All photo textures are from [ambientCG](https://ambientcg.com) and are free to u
 | File | Used for | ambientCG asset |
 | --- | --- | --- |
 | plaster.webp | house walls, inside walls, ceilings | [Plaster003](https://ambientcg.com/view?id=Plaster003) |
-| stone.webp | church, bell tower, columns, fountain | [Bricks083](https://ambientcg.com/view?id=Bricks083) |
+| stone.webp | assembly hall, bell tower, columns, fountain | [Bricks083](https://ambientcg.com/view?id=Bricks083) |
 | roof.webp | clay roof tiles | [RoofingTiles012A](https://ambientcg.com/view?id=RoofingTiles012A) |
 | paving.webp | the square, streets, lanes | [PavingStones150](https://ambientcg.com/view?id=PavingStones150) |
 | asphalt.webp | the Main road | [Asphalt031](https://ambientcg.com/view?id=Asphalt031) |
 | concrete.webp | parking garage, flat roofs | [Concrete034](https://ambientcg.com/view?id=Concrete034) |
-| wood.webp | pews, counters, tower landings | [WoodFloor051](https://ambientcg.com/view?id=WoodFloor051) |
+| wood.webp | counters, tower landings | [WoodFloor051](https://ambientcg.com/view?id=WoodFloor051) |
 | ground.webp | bare earth by the roads and houses | [Ground109](https://ambientcg.com/view?id=Ground109) |
 | grass.webp | the grass on the terraces | [Grass004](https://ambientcg.com/view?id=Grass004) |
 | drystone.webp | the dry-stone terrace walls | [Bricks089](https://ambientcg.com/view?id=Bricks089) |

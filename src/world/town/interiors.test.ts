@@ -88,22 +88,17 @@ describe('enterable buildings', () => {
     expect(blocked([f.point(stairA, z.b1 - 0.3, 1.3), f.point(stairA, z.b0 + 0.3, 1.3)], 0.11)).not.toBeNull();
   });
 
-  it('church: front door, down the aisle, round the altar and out the back', () => {
-    const { frame: f, plan } = shellPlan(named('Church'));
+  it('assembly hall: straight through from the front door to the back wall, nothing standing on the floor', () => {
+    const { frame: f, plan } = shellPlan(named('Assembly hall'));
     const d = plan.doorA;
     const backB = f.D - plan.wallT;
     const y = 1.5;
-    const route: P[] = [
-      f.point(d, -2, y),
-      f.point(d, backB - 3.6, y),
-      f.point(d + 2.0, backB - 3.0, y),
-      f.point(d + 2.0, backB - 0.8, y),
-      f.point(d + 1.0, backB - 0.8, y),
-      f.point(d + 1.0, f.D + 2, y),
-    ];
-    expect(blocked(route)).toBeNull();
-    // the altar is in the way of the straight line
-    expect(blocked([f.point(d, -2, y), f.point(d, f.D + 2, y)])).not.toBeNull();
+    // in at the front door and all the way down the middle of the hall
+    expect(blocked([f.point(d, -2, y), f.point(d, backB - 0.8, y)])).toBeNull();
+    // and across it from side to side at head height, in three places: no seats, no table
+    for (const b of [4, f.D / 2, backB - 3]) {
+      expect(blocked([f.point(plan.wallT + 1.2, b, y), f.point(f.W - plan.wallT - 1.2, b, y)]), `across at ${b}`).toBeNull();
+    }
   });
 
   it('garage: in from the Main road, up every ramp and off the open roof', () => {
@@ -199,7 +194,7 @@ describe('enterable buildings', () => {
   });
 
   it('furnishes the rooms (and keeps the hall and stairwell clear)', () => {
-    for (const name of ['Café', 'Market shop', 'Main road shop', 'Lane house', 'Village house', 'Church']) {
+    for (const name of ['Café', 'Market shop', 'Main road shop', 'Lane house', 'Village house', 'Assembly hall']) {
       const b = named(name);
       expect(b.interior, name).toBeDefined();
       const { frame: f, plan } = shellPlan(b);
