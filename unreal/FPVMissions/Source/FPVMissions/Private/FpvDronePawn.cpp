@@ -532,7 +532,8 @@ void AFpvDronePawn::RunVillageCollisionTest()
 			// find this object's face from outside
 			const double Reach = FMath::Abs(D.X) * Size.X + FMath::Abs(D.Y) * Size.Y;
 			FHitResult Hit;
-			FCollisionQueryParams Params(SCENE_QUERY_STAT(FpvCollideTest), true, this);
+			// simple collision, what the drone touches (the complex mesh's stones sit a few cm inside the wall's box)
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(FpvCollideTest), false, this);
 			if (!GetWorld()->LineTraceSingleByChannel(Hit, Centre - D * (Reach + 600), Centre, ECC_FpvDrone, Params)) continue;
 			if (Hit.GetComponent() != T.Comp || (T.Item != INDEX_NONE && Hit.Item != T.Item) || FMath::Abs(Hit.ImpactNormal.Z) > 0.5) continue;
 			K.X++;
@@ -579,8 +580,18 @@ void AFpvDronePawn::RunVillageCollisionTest()
 			if (bAllCrash && !bAnyThrough) K.Z++;
 			if (bAnyThrough) K.W++;
 			if ((!bContactOk || !bAllCrash || bAnyThrough) && Shown++ < 12)
-				UE_LOG(LogFpv, Warning, TEXT("Collide: %s at %s, facing %s: contact %s (%d in, %d off)%s"), *T.Kind, *Hit.ImpactPoint.ToString(), *Out.ToString(),
-					bContactOk ? TEXT("ok") : TEXT("WRONG"), NIn, NOff, *Note);
+			{
+				// what the sphere 5 cm in overlaps, and where the drone ended
+				FString Touch;
+				TArray<FOverlapResult> Over;
+				GetWorld()->OverlapMultiByChannel(Over, In, FQuat::Identity, ECC_FpvDrone, FCollisionShape::MakeSphere(R * 100), FCollisionQueryParams(SCENE_QUERY_STAT(FpvCollideTest), false, this));
+				for (const FOverlapResult& O : Over) Touch += FString::Printf(TEXT(" %s#%d"), O.GetComponent() ? *O.GetComponent()->GetOwner()->GetName() : TEXT("?"), O.ItemIndex);
+				Scene->sphereContacts(FpvUnits::SimPos(In, Origin), R, Contacts);
+				for (int k = 0; k < NIn; k++) Touch += FString::Printf(TEXT(" n=%s d=%.3f"), *FpvUnits::Dir(fpv::Vec3{ Contacts[k].nx, Contacts[k].ny, Contacts[k].nz }).ToString(), Contacts[k].depth);
+				UE_LOG(LogFpv, Warning, TEXT("Collide: %s #%d at %s, facing %s, box %s: contact %s (%d in, %d off)%s; touches%s; ended %.0f cm along the face normal"), *T.Kind, T.Item, *Hit.ImpactPoint.ToString(), *Out.ToString(),
+					*T.Box.GetSize().ToString(), bContactOk ? TEXT("ok") : TEXT("WRONG"), NIn, NOff, *Note, *Touch,
+					FVector::DotProduct(FpvUnits::Pos(Drone->state.p, Origin) - Hit.ImpactPoint, Out));
+			}
 		}
 	}
 	bool bOk = true;
