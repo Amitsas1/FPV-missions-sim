@@ -16,7 +16,7 @@ try {
   for (const view of ['overview', 'market', 'homes', 'fields']) {
     if (target && target !== view) continue;
     await page.goto('http://127.0.0.1:4173/?webgl=1&stats&view=' + view);
-    await page.locator('body > output').filter({ hasText: /\b[1-6]\d frames/ }).waitFor({ timeout: 120000 });
+    await page.locator('body > output').filter({ hasText: /\b[1-6]\d frames/ }).waitFor({ timeout: 220000 });
     console.log(await page.locator('body > output').textContent());
     await page.keyboard.press('h');
     const still = await page.screenshot({ path: 'captures/' + view + '.jpg', quality: 90 });
@@ -27,7 +27,7 @@ try {
   }
   if (!target || target === 'flight') {
   await page.goto('http://127.0.0.1:4173/?debug=0&webgl=1');
-  await page.getByText(/Enter to arm/i).first().waitFor({ timeout: 60000 });
+  await page.getByText(/Enter to arm/i).first().waitFor({ timeout: 120000 });
   await page.keyboard.press('h');
   await page.keyboard.press('Enter');
   await page.getByText(/Enter to arm/i).first().waitFor({ state: 'hidden' });

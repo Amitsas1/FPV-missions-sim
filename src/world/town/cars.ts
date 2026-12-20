@@ -145,13 +145,14 @@ export function addCar(out: Built, kind: CarKind, paint: number, x: number, y: n
   // wheels: eight-sided, the outer face and the tread (with the small details: they need no shadow of their own)
   for (const az of s.axles) {
     for (const sx of [-1, 1]) {
-      const xo = sx * (hw - 0.01);
+      const xo = sx * (hw + 0.012);
       const xi = sx * (hw - 0.23);
       const ring = Array.from({ length: 8 }, (_, k) => {
         const a = ((k + 0.5) / 8) * Math.PI * 2;
         return [Math.cos(a) * s.wheelR, s.wheelR + Math.sin(a) * s.wheelR];
       });
       poly(ring.map(([dz, ly]) => [xo, ly, az + dz]), [sx, 0, 0], CAR_TRIM.tyre, true);
+      poly(ring.map(([dz, ly]) => [xo + sx * 0.007, s.wheelR + (ly - s.wheelR) * 0.57, az + dz * 0.57]), [sx, 0, 0], CAR_PAINT[3], true);
       for (let k = 0; k < 8; k++) {
         const [za, ya] = ring[k];
         const [zb, yb] = ring[(k + 1) % 8];
@@ -161,13 +162,15 @@ export function addCar(out: Built, kind: CarKind, paint: number, x: number, y: n
   }
 
   // bumpers, lights and number plates (small: in the details mesh)
-  const front = s.L / 2 + 0.035;
+  // Place trim outside the furthest bumper, even on the van.
+  const front = Math.max(...s.body.map(([z]) => z)) + 0.008;
+  const rear = Math.min(...s.body.map(([z]) => z)) - 0.008;
   const yb = s.body[0][1];
-  for (const [z, nz] of [[front, 1], [-front, -1]] as const) {
+  for (const [z, nz] of [[front, 1], [rear, -1]] as const) {
     poly([[-hw + 0.04, yb, z], [hw - 0.04, yb, z], [hw - 0.04, yb + 0.14, z], [-hw + 0.04, yb + 0.14, z]], [0, 0, nz], CAR_TRIM.bumper, true);
     poly([[-0.22, yb + 0.16, z], [0.22, yb + 0.16, z], [0.22, yb + 0.28, z], [-0.22, yb + 0.28, z]], [0, 0, nz], CAR_TRIM.plate, true);
     const light = nz > 0 ? CAR_TRIM.front : CAR_TRIM.rear;
-    const ly = nz > 0 ? yb + 0.2 : yb + 0.24;
+    const ly = nz > 0 ? yb + 0.24 : yb + 0.3;
     for (const sx of [-1, 1]) {
       const a = sx * (hw - 0.12);
       const b = sx * (hw - 0.4);

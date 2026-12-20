@@ -49,7 +49,7 @@ const SHADOW_HALF = 60;
 const SHADOW_MAX_LIFT = 40;
 
 /** Mountain haze: how quickly distant land fades into the sky's colour. */
-const HAZE = { colour: 0xb4c1d0, density: 0.000207 };
+const HAZE = { colour: 0x9fafc3, density: 0.000245 };
 
 /** The near scene is drawn out to here; the distant land in its own pass behind it. */
 export const NEAR_FAR = 1500;
@@ -66,7 +66,7 @@ const QUALITY = {
  * towards the sun, bluer overhead, and smooth paint reflects it), plus a
  * soft light from all round for the warm bounce off the pale stone below.
  */
-const SKY_LIGHT = { environment: 0.022, hemisphere: 0.46 };
+const SKY_LIGHT = { environment: 0.027, hemisphere: 0.54 };
 
 /** Ultra's corner shading: how far round each point it looks for walls (metres), and how dark it gets. */
 const AO = { radius: 1.5, thickness: 1.5, scale: 1.6, resolution: 0.5 };
@@ -78,7 +78,7 @@ const WEATHERED: Partial<Record<string, number>> = { plaster: 1, sandstone: 0.8,
 const GLASS_GLOW = 1.0;
 
 /** Colour of the stone in the terrace walls (light limestone). */
-const DRYSTONE_TINT = 0xc9bea6;
+const DRYSTONE_TINT = 0x998c76;
 
 /**
  * The town's materials and light: photo textures per surface, a sky with the
@@ -134,6 +134,10 @@ export class TownLook {
     SURFACES.forEach((s, i) => {
       const k = WEATHERED[s.name];
       if (k) this.materials[i].colorNode = materialColor.mul(this.weathering(k));
+      if (s.name === 'roof') {
+        const age = this.landTexture('ground', positionWorld.xz.div(13)).r;
+        this.materials[i].colorNode = materialColor.mul(this.weathering(1)).mul(age.mul(0.62).add(0.42));
+      }
       // coloured glass shines with the daylight behind it
       if (s.name === 'glass') this.materials[i].emissiveNode = vertexColor().rgb.mul(GLASS_GLOW);
     });
@@ -244,8 +248,8 @@ export class TownLook {
     const p = positionWorld;
     const rock = this.landTexture('rock', p.xz.div(160)).r.mul(2).sub(1).mul(0.5).add(1);
     const scrub = this.landTexture('hills', p.xz.div(430)).rgb;
-    const detail = this.landTexture('rock', p.xz.div(510)).r;
-    m.colorNode = vertexColor().rgb.mul(rock).mul(detail.add(0.45)).mul(scrub.add(0.51));
+    const detail = this.landTexture('rock', p.xz.div(375)).r;
+    m.colorNode = vertexColor().rgb.mul(rock).mul(detail.mul(0.55).add(0.66)).mul(scrub.add(0.51));
     return m;
   }
 
@@ -257,7 +261,7 @@ export class TownLook {
     const skyScene = new THREE.Scene();
     const sky = new SkyMesh();
     sky.scale.setScalar(100);
-    sky.turbidity.value = 6.5;
+    sky.turbidity.value = 8.5;
     sky.rayleigh.value = 0.8;
     sky.mieCoefficient.value = 0.004;
     sky.mieDirectionalG.value = 0.8;

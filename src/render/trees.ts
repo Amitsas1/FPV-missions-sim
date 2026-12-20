@@ -88,7 +88,7 @@ function blob(out: Shape, cx: number, cy: number, cz: number, sx: number, sy: nu
     const n = [0.55 * (e[0] / el) + 0.45 * v[0], 0.55 * (e[1] / el) + 0.45 * v[1], 0.55 * (e[2] / el) + 0.45 * v[2]];
     const nl = Math.hypot(n[0], n[1], n[2]);
     const up = Math.min(1, Math.max(0, (p[1] - (crown.cy - crown.ry)) / (2 * crown.ry)));
-    const light = (0.62 + 0.5 * up) * (0.92 + rand() * 0.16);
+    const light = (0.62 + 0.5 * up) * (0.54 + rand() * 0.8);
     return { p, n: n.map((x) => x / nl), c: leaf.map((x) => x * light) };
   };
   for (let i = 0; i < pos.count; i += 3) {
@@ -129,15 +129,16 @@ export function treeShape(kind: TreeKind): THREE.BufferGeometry {
   if (kind === 'cypress') {
     // tall and narrow: a pointed column of leaves
     trunk(out, s.trunkH + 0.5, s.trunkR, 5, [0, 0], bark);
-    const rings = 8;
-    const sides = 7;
+    const rings = 17;
+    const sides = 9;
     const bottom = s.cy - s.ry;
     const ring = (k: number): number[][] => {
       const t = k / rings;
       const r = k === rings ? 0.02 : s.rx * Math.pow(Math.sin(Math.PI * Math.min(0.92, 0.12 + t * 0.95)), 0.8) * (0.9 + rand() * 0.2);
       return Array.from({ length: sides }, (_, i) => {
         const a = (2 * Math.PI * (i + k * 0.37)) / sides;
-        return [r * Math.cos(a), bottom + t * 2 * s.ry, r * Math.sin(a)];
+        const tuft = r * (0.8 + rand() * 0.4);
+        return [tuft * Math.cos(a), bottom + t * 2 * s.ry + rand() * 0.19, tuft * Math.sin(a)];
       });
     };
     const rs = Array.from({ length: rings + 1 }, (_, k) => ring(k));
@@ -203,6 +204,9 @@ const BANDS = 3;
 
 export class TreeView {
   readonly group = new THREE.Group();
+  readonly leaves = new THREE.MeshBasicNodeMaterial({
+    map: villageMap('grove.png'), alphaTest: 0.42, side: THREE.DoubleSide, color: 0xd4d3c7,
+  });
   /** Per kind: [detailed with shadows, detailed, simple]. */
   private readonly meshes: THREE.InstancedMesh[][] = [];
   private readonly byKind: { trees: Tree[]; matrices: THREE.Matrix4[]; colours: THREE.Color[] }[] = [];
@@ -215,9 +219,6 @@ export class TreeView {
     material: THREE.Material,
     private readonly range: { detail: number; shadow: number },
   ) {
-    const leaves = new THREE.MeshBasicNodeMaterial({
-      map: villageMap('grove.png'), alphaTest: 0.42, side: THREE.DoubleSide, color: 0xd4d3c7,
-    });
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     for (const kind of TREE_KINDS) {
@@ -229,7 +230,7 @@ export class TreeView {
       const cypress = kind === 'cypress';
       const detailed = cypress ? treeShape(kind) : crown(kind, true);
       const simple = cypress ? detailed : crown(kind, false);
-      const bands = [detailed, detailed, simple].map((g) => new THREE.InstancedMesh(g, cypress ? material : leaves, n));
+      const bands = [detailed, detailed, simple].map((g) => new THREE.InstancedMesh(g, cypress ? material : this.leaves, n));
       for (const m of bands) {
         m.count = 0;
         m.frustumCulled = false; // the set of trees changes as you fly

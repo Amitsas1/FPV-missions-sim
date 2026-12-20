@@ -39,6 +39,15 @@ export function farLandGeometry(land: Terrain): THREE.BufferGeometry {
       h[j * W + i] = y * (1 - 0.38 * ridge) + ridge * noise.fbm(x / 320, z / 490, 4) * 105;
     }
   }
+  // Round abrupt peaks in the distant mesh without affecting the playable valley.
+  const raw = h.slice();
+  for (let j = 1; j < n; j++) {
+    for (let i = 1; i < n; i++) {
+      const k = j * W + i;
+      const neighbours = (raw[k - 1] + raw[k + 1] + raw[k - W] + raw[k + W]) / 4;
+      h[k] += smooth(1100, 2100, Math.abs(j * FAR_STEP - FAR_HALF)) * 0.86 * (neighbours - h[k]);
+    }
+  }
   const positions = new Float32Array(W * W * 3);
   const normals = new Float32Array(W * W * 3);
   const colours = new Float32Array(W * W * 3);
