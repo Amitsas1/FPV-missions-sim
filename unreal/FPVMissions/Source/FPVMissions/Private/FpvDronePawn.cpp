@@ -229,6 +229,12 @@ void AFpvDronePawn::Tick(float DeltaSeconds)
 
 	if (bDemo) UpdateDemo(Dt);
 	const FFpvSticks& Sticks = Input.Update(Cast<APlayerController>(GetController()), Dt);
+	// a real radio flies on Betaflight's rates; keyboard and gamepad on the soft ones
+	if (Input.IsRadio() != bRadioRates)
+	{
+		bRadioRates = Input.IsRadio();
+		Drone->controller.profile = bRadioRates ? fpv::radioRates() : fpv::softRates();
+	}
 	for (const EFpvAction A : Input.TakeActions())
 	{
 		switch (A)

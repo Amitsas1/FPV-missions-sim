@@ -107,6 +107,8 @@ private:
 
 	bool bChase = false;
 	bool bShowHelp = false;
+	/** The controller is on the radio's (Betaflight) rates, not the soft ones. */
+	bool bRadioRates = false;
 	/** The chase camera's heading, smoothed (flat, unit length). */
 	FVector ChaseFwd = FVector::ForwardVector;
 	bool bChaseReady = false;

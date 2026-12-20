@@ -26,14 +26,24 @@ const FFpvSticks& FFpvInput::Update(APlayerController* PC, float Dt)
 	if (bScripted) return Script;
 	bool bKeysUsed = false;
 	bool bPadUsed = false;
+	bool bRadioUsed = false;
 	if (PC)
 	{
+		UpdateRadio(PC, Dt, bRadioUsed);
+		if (Radio.IsInSetup()) return Idle;
 		UpdateKeyboard(PC, Dt, bKeysUsed);
 		UpdateGamepad(PC, Dt, bPadUsed);
 	}
+	if (bRadioUsed) Source = EFpvInputSource::Radio;
 	if (bPadUsed) Source = EFpvInputSource::Gamepad;
 	if (bKeysUsed) Source = EFpvInputSource::Keyboard;
-	return Source == EFpvInputSource::Gamepad ? Pad : Keys;
+	if (Source == EFpvInputSource::Radio && !Radio.IsConnected()) Source = EFpvInputSource::Keyboard;
+	switch (Source)
+	{
+	case EFpvInputSource::Gamepad: return Pad;
+	case EFpvInputSource::Radio: return Rad;
+	default: return Keys;
+	}
 }
 
 void FFpvInput::UpdateKeyboard(APlayerController* PC, float Dt, bool& bUsed)
@@ -41,10 +51,16 @@ void FFpvInput::UpdateKeyboard(APlayerController* PC, float Dt, bool& bUsed)
 	auto Down = [PC](const FKey& K) { return PC->IsInputKeyDown(K) ? 1.0 : 0.0; };
 	auto Pressed = [PC](const FKey& K) { return PC->WasInputKeyJustPressed(K); };
 	const FKey Flying[] = { EKeys::W, EKeys::S, EKeys::A, EKeys::D, EKeys::Up, EKeys::Down, EKeys::Left, EKeys::Right, EKeys::Enter, EKeys::SpaceBar };
+	// flying the radio, Enter and Space are its arm switch when it has none (and never take over from it)
+	const bool bRadio = Source == EFpvInputSource::Radio;
 	for (const FKey& K : Flying)
-		if (PC->IsInputKeyDown(K)) bUsed = true;
+		if (PC->IsInputKeyDown(K) && !(bRadio && (K == EKeys::Enter || K == EKeys::SpaceBar))) bUsed = true;
 
-	if (Pressed(EKeys::Enter) || Pressed(EKeys::SpaceBar)) Keys.bArm = !Keys.bArm;
+	if (Pressed(EKeys::Enter) || Pressed(EKeys::SpaceBar))
+	{
+		if (bRadio) bRadioArmLatch = !bRadioArmLatch;
+		else Keys.bArm = !Keys.bArm;
+	}
 	if (Pressed(EKeys::R)) Actions.Add(PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift) ? EFpvAction::Reset : EFpvAction::Continue);
 	if (Pressed(EKeys::M)) Actions.Add(EFpvAction::Mode);
 	if (Pressed(EKeys::C)) Actions.Add(EFpvAction::Camera);
@@ -102,6 +118,35 @@ void FFpvInput::UpdateGamepad(APlayerController* PC, float Dt, bool& bUsed)
 		S.throttle = FMath::Clamp(S.throttle + Thr * 0.6 * Dt, 0.0, 1.0);
 }
 
+void FFpvInput::UpdateRadio(APlayerController* PC, float Dt, bool& bUsed)
+{
+	const bool bRead = Radio.Poll(Dt);
+	// a radio that has never been set up opens the setup as soon as it is plugged in
+	if (Radio.JustFound() && !Radio.IsCalibrated()) Radio.StartSetup();
+	if (PC->WasInputKeyJustPressed(EKeys::K))
+	{
+		if (Radio.IsInSetup()) Radio.CancelSetup();
+		else Radio.StartSetup();
+	}
+	if (Radio.IsInSetup())
+	{
+		if (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::SpaceBar)) Radio.SkipStep();
+		if (PC->WasInputKeyJustPressed(EKeys::BackSpace)) Radio.CancelSetup();
+		// leaving the setup never arms by surprise: the drone's own checks want the switch off first
+		Source = EFpvInputSource::Radio;
+		bRadioArmLatch = false;
+		return;
+	}
+	if (!bRead) return;
+	if (Radio.StickMotion() > 0.02f) bUsed = true;
+	fpv::Sticks& S = Rad.Sticks;
+	S.throttle = Radio.Throttle();
+	S.roll = Radio.Roll();
+	S.pitch = Radio.Pitch();
+	S.yaw = Radio.Yaw();
+	Rad.bArm = Radio.HasArmSwitch() ? Radio.ArmSwitch() : bRadioArmLatch;
+}
+
 TArray<EFpvAction> FFpvInput::TakeActions()
 {
 	TArray<EFpvAction> Out = MoveTemp(Actions);
@@ -114,5 +159,6 @@ void FFpvInput::ResetSticks()
 	Keys.Sticks.throttle = 0;
 	Keys.bArm = false;
 	Pad.bArm = false;
+	bRadioArmLatch = false;
 	if (!bThrottleIsStick) Pad.Sticks.throttle = 0;
 }

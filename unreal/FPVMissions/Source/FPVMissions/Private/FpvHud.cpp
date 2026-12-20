@@ -224,7 +224,16 @@ void AFpvHud::DrawHUD()
 	}
 
 	// ---- the game's own hints, outside the goggles' picture
-	const bool bPad = Pawn->GetInput().IsGamepad();
+	const FFpvInput& In = Pawn->GetInput();
+	const FFpvRadio& Radio = In.GetRadio();
+	if (Radio.IsInSetup())
+	{
+		DrawRadioSetup(Radio);
+		return;
+	}
+	const bool bPad = In.IsGamepad();
+	const bool bRadio = In.IsRadio();
+	const TCHAR* ArmKey = bPad ? TEXT("A") : bRadio && Radio.HasArmSwitch() ? TEXT("Arm switch") : TEXT("Enter");
 	TArray<FFpvKeyHint> Hint;
 	if (D.crashed || D.upsideDown || (!D.armed && D.armBlock == fpv::ArmBlock::Battery))
 	{
@@ -232,19 +241,120 @@ void AFpvHud::DrawHUD()
 		Hint.Add({ bPad ? TEXT("Hold B") : TEXT("Shift + R"), TEXT("Back to the start") });
 	}
 	else if (!D.armed && D.armBlock == fpv::ArmBlock::Throttle)
-		Hint.Add({ bPad ? TEXT("Left stick") : TEXT("S"), TEXT("Throttle down to arm") });
+		Hint.Add({ bPad ? TEXT("Left stick") : bRadio ? TEXT("Throttle stick") : TEXT("S"), TEXT("Throttle down to arm") });
 	else if (!D.armed && D.armBlock == fpv::ArmBlock::Switch)
-		Hint.Add({ bPad ? TEXT("A") : TEXT("Enter"), TEXT("Disarm, then arm again") });
+		Hint.Add({ ArmKey, TEXT("Disarm, then arm again") });
 	else if (!D.armed)
-		Hint.Add({ bPad ? TEXT("A") : TEXT("Enter"), TEXT("Arm") });
+		Hint.Add({ ArmKey, TEXT("Arm") });
 	if (Hint.Num() > 0) HintRow(Hint, W / 2, H - 120 * Px, 20);
 
 	if (Pawn->IsHelpVisible()) DrawHelp(*Pawn);
-	else if (Now < ControlsReminder)
+	else if (Now < ControlsReminder || Radio.IsConnected())
 	{
-		const TArray<FFpvKeyHint> Reminder = { { TEXT("H"), TEXT("Controls") } };
+		TArray<FFpvKeyHint> Reminder;
+		if (Radio.IsConnected()) Reminder.Add({ TEXT("K"), TEXT("Radio setup") });
+		if (Now < ControlsReminder) Reminder.Add({ TEXT("H"), TEXT("Controls") });
 		HintRow(Reminder, W - 40 * Px - HintRowWidth(Reminder, 18) / 2, H - 64 * Px, 18);
 	}
+}
+
+void AFpvHud::DrawRadioSetup(const FFpvRadio& Radio)
+{
+	const float W = Canvas->ClipX;
+	const float H = Canvas->ClipY;
+	const float CardW = 900 * Px;
+	const float CardH = 640 * Px;
+	const float X = (W - CardW) / 2;
+	const float Y = (H - CardH) / 2;
+	DrawRect(FLinearColor(0, 0, 0, 0.45f), 0, 0, W, H);
+	Frame(X, Y, CardW, CardH, Panel, PanelLine);
+	DrawRect(Accent, X, Y, CardW, 3 * Px);
+	DrawString(TEXT("RADIO SETUP"), X + 40 * Px, Y + 30 * Px, FontInfo(true, 30, true, false), White);
+	DrawString(Radio.Name(), X + CardW - 40 * Px, Y + 40 * Px, FontInfo(true, 18, false, false), Muted, 1);
+
+	// what to do now
+	const EFpvRadioStep Step = Radio.SetupStep();
+	const bool bRelease = Radio.IsWaitingRelease();
+	FString Title, Detail;
+	switch (Step)
+	{
+	case EFpvRadioStep::Rest:
+		Title = TEXT("Let go of the sticks");
+		Detail = TEXT("Throttle all the way down, the other sticks centred, arm switch off.");
+		break;
+	case EFpvRadioStep::Throttle:
+		Title = TEXT("Throttle all the way up");
+		Detail = TEXT("Hold it at the top.");
+		break;
+	case EFpvRadioStep::Yaw:
+		Title = TEXT("Yaw all the way right");
+		Detail = TEXT("The throttle stick, pushed to the right (Mode 2). Hold it there.");
+		break;
+	case EFpvRadioStep::Pitch:
+		Title = TEXT("Pitch all the way forward");
+		Detail = TEXT("The other stick, pushed away from you. Hold it there.");
+		break;
+	case EFpvRadioStep::Roll:
+		Title = TEXT("Roll all the way right");
+		Detail = TEXT("The same stick, pushed to the right. Hold it there.");
+		break;
+	case EFpvRadioStep::Arm:
+		Title = TEXT("Flip your arm switch to ARMED");
+		Detail = TEXT("No arm switch set up? Press Enter: you will arm with Enter instead.");
+		break;
+	case EFpvRadioStep::Ends:
+		Title = TEXT("Circle both sticks to every corner");
+		Detail = TEXT("Slowly, all the way round, so the game sees each end. Then let go, throttle down.");
+		break;
+	default:
+		Title = TEXT("Radio ready");
+		Detail = TEXT("Saved on this PC. You fly on Betaflight rates; press K any time to set up again.");
+		break;
+	}
+	if (bRelease)
+	{
+		Title = TEXT("Got it");
+		Detail = Step == EFpvRadioStep::Arm ? TEXT("Now flip the switch back to disarmed.")
+			: Step == EFpvRadioStep::Throttle ? TEXT("Now throttle back down and let go.")
+			: TEXT("Now let go: back to the centre.");
+	}
+	const int32 Num = FMath::Clamp(int32(Step), 1, 7);
+	if (Step != EFpvRadioStep::Done)
+		DrawString(FString::Printf(TEXT("STEP %d OF 7"), Num), X + 40 * Px, Y + 96 * Px, FontInfo(true, 16, true, false), Accent);
+	DrawString(Title, X + 40 * Px, Y + 124 * Px, FontInfo(true, 34, true, false), White);
+	DrawString(Detail, X + 40 * Px, Y + 176 * Px, FontInfo(true, 19, false, false), Muted);
+
+	// how far along this step is
+	const float BarX = X + 40 * Px;
+	const float BarW = CardW - 80 * Px;
+	DrawRect(FLinearColor(1, 1, 1, 0.1f), BarX, Y + 220 * Px, BarW, 6 * Px);
+	DrawRect(bRelease || Step == EFpvRadioStep::Done ? FLinearColor(0.3f, 0.85f, 0.45f, 1) : Accent, BarX, Y + 220 * Px, BarW * Radio.StepProgress(), 6 * Px);
+
+	// the channels live, as the radio sends them, with what each was found to be
+	const FSlateFontInfo Label = FontInfo(true, 18, true, false);
+	const FSlateFontInfo RoleFont = FontInfo(true, 18, false, false);
+	for (int32 i = 0; i < FFpvRadio::NumChannels; i++)
+	{
+		const float RowY = Y + (262 + i * 46) * Px;
+		DrawString(FString::Printf(TEXT("CH%d"), i + 1), BarX, RowY, Label, Muted);
+		const float TrackX = BarX + 70 * Px;
+		const float TrackW = BarW - 70 * Px - 140 * Px;
+		const float Mid = TrackX + TrackW / 2;
+		const float V = Radio.RawChannel(i);
+		DrawRect(FLinearColor(1, 1, 1, 0.08f), TrackX, RowY + 4 * Px, TrackW, 16 * Px);
+		DrawRect(FLinearColor(1, 1, 1, 0.3f), Mid, RowY + 1 * Px, Px, 22 * Px);
+		const FString Role = Radio.ChannelRole(i);
+		const FLinearColor Fill = Role.IsEmpty() ? FLinearColor(1, 1, 1, 0.45f) : Accent;
+		const float Len = V * TrackW / 2;
+		DrawRect(Fill, Len >= 0 ? Mid : Mid + Len, RowY + 4 * Px, FMath::Abs(Len), 16 * Px);
+		DrawString(Role.IsEmpty() ? FString(TEXT("-")) : Role, X + CardW - 40 * Px, RowY, RoleFont, Role.IsEmpty() ? Muted : White, 1);
+	}
+
+	DrawRect(PanelLine, X + 40 * Px, Y + CardH - 72 * Px, CardW - 80 * Px, Px);
+	TArray<FFpvKeyHint> Keys = { { TEXT("K"), TEXT("Cancel") } };
+	if (Step == EFpvRadioStep::Arm && !bRelease) Keys.Insert({ TEXT("Enter"), TEXT("No arm switch") }, 0);
+	if (Step == EFpvRadioStep::Ends) Keys.Insert({ TEXT("Enter"), TEXT("Finish (sticks can't reach the ends)") }, 0);
+	if (Step != EFpvRadioStep::Done) HintRow(Keys, X + CardW / 2, Y + CardH - 52 * Px, 16);
 }
 
 void AFpvHud::DrawCentre(const AFpvDronePawn& Pawn)
@@ -313,8 +423,10 @@ void AFpvHud::DrawHelp(const AFpvDronePawn& Pawn)
 	Frame(X, Y, CardW, CardH, Panel, PanelLine);
 	DrawRect(Accent, X, Y, CardW, 3 * Px);
 	DrawString(TEXT("CONTROLS"), X + 40 * Px, Y + 30 * Px, FontInfo(true, 30, true, false), White);
-	const bool bPad = Pawn.GetInput().IsGamepad();
-	DrawString(bPad ? TEXT("Flying with the controller") : TEXT("Flying with the keyboard"), X + CardW - 40 * Px, Y + 40 * Px, FontInfo(true, 18, false, false), Muted, 1);
+	const FFpvInput& In = Pawn.GetInput();
+	const FFpvRadio& Radio = In.GetRadio();
+	const TCHAR* Flying = In.IsRadio() ? TEXT("Flying with the radio") : In.IsGamepad() ? TEXT("Flying with the controller") : TEXT("Flying with the keyboard");
+	DrawString(Flying, X + CardW - 40 * Px, Y + 40 * Px, FontInfo(true, 18, false, false), Muted, 1);
 
 	using FRow = FFpvKeyHint;
 	const TArray<FRow> Keys = {
@@ -347,7 +459,18 @@ void AFpvHud::DrawHelp(const AFpvDronePawn& Pawn)
 		}
 	};
 	Column(TEXT("KEYBOARD"), Keys, X + 40 * Px);
-	Column(TEXT("CONTROLLER"), Pad, X + CardW / 2 + 20 * Px);
+	const TArray<FRow> RadioRows = {
+		{ TEXT("Left stick"), TEXT("Throttle and yaw") },
+		{ TEXT("Right stick"), TEXT("Pitch and roll") },
+		{ Radio.HasArmSwitch() ? FString::Printf(TEXT("CH%d"), Radio.ArmChannel() + 1) : FString(TEXT("Enter")), TEXT("Arm switch") },
+		{ TEXT("R"), TEXT("Continue after a crash") },
+		{ TEXT("Shift + R"), TEXT("Back to the start") },
+		{ TEXT("M"), TEXT("Angle / Acro mode") },
+		{ TEXT("C"), TEXT("FPV / chase camera") },
+		{ TEXT("K"), Radio.IsCalibrated() ? TEXT("Radio setup") : TEXT("Radio setup (not done yet)") },
+	};
+	if (Radio.IsConnected()) Column(TEXT("RADIO"), RadioRows, X + CardW / 2 + 20 * Px);
+	else Column(TEXT("CONTROLLER"), Pad, X + CardW / 2 + 20 * Px);
 	DrawRect(PanelLine, X + CardW / 2, Y + 96 * Px, Px, 380 * Px);
 	DrawRect(PanelLine, X + 40 * Px, Y + CardH - 72 * Px, CardW - 80 * Px, Px);
 	const TArray<FRow> Close = { { TEXT("H"), TEXT("Close") } };

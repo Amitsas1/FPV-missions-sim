@@ -6,6 +6,7 @@
 #include "FpvHud.generated.h"
 
 class AFpvDronePawn;
+class FFpvRadio;
 
 /** A key and what it does, drawn as a key cap and a label. */
 struct FFpvKeyHint
@@ -54,6 +55,8 @@ private:
 	void OsdLine(FVector2D A, FVector2D B, float Width, const FLinearColor& Colour = FLinearColor::White);
 	void DrawCentre(const AFpvDronePawn& Pawn);
 	void DrawHelp(const AFpvDronePawn& Pawn);
+	/** The radio setup: what to do now, and every channel live. */
+	void DrawRadioSetup(const FFpvRadio& Radio);
 
 	UPROPERTY()
 	TObjectPtr<UFont> Font;

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Fpv/Controller.h"
+#include "FpvRadio.h"
 
 class APlayerController;
 
@@ -19,6 +20,7 @@ enum class EFpvInputSource : uint8
 {
 	Keyboard,
 	Gamepad,
+	Radio,
 };
 
 /** Sticks plus the arm switch, as every device hands them to the game. */
@@ -38,6 +40,7 @@ struct FFpvSticks
  *   R continue · Shift+R start · M Acro/Angle · C camera · H help
  *   Gamepad (Mode 2): left stick throttle + yaw, right stick pitch + roll;
  *   A arm · B continue (hold: start) · X mode · Y camera
+ *   RC radio over USB (FFpvRadio): its sticks, its arm switch (or Enter) · K radio setup
  */
 class FFpvInput
 {
@@ -59,6 +62,8 @@ public:
 	void ResetSticks();
 	/** The arm switch and throttle of the device in use (for the OSD hints). */
 	bool IsGamepad() const { return Source == EFpvInputSource::Gamepad; }
+	bool IsRadio() const { return Source == EFpvInputSource::Radio; }
+	const FFpvRadio& GetRadio() const { return Radio; }
 
 	/** Scripted sticks instead of the devices (the -FpvDemo flight). */
 	bool bScripted = false;
@@ -67,9 +72,16 @@ public:
 private:
 	void UpdateKeyboard(APlayerController* PC, float Dt, bool& bUsed);
 	void UpdateGamepad(APlayerController* PC, float Dt, bool& bUsed);
+	void UpdateRadio(APlayerController* PC, float Dt, bool& bUsed);
 
 	FFpvSticks Keys;
 	FFpvSticks Pad;
+	FFpvSticks Rad;
+	/** Nothing flies while the radio setup is open. */
+	FFpvSticks Idle;
+	FFpvRadio Radio;
+	/** A radio with no arm switch arms with Enter. */
+	bool bRadioArmLatch = false;
 	TArray<EFpvAction> Actions;
 	float BHeld = 0;
 	bool bBFired = false;
