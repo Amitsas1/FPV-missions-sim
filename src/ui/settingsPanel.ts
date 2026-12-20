@@ -12,6 +12,17 @@ const FIELDS: { title: string; fields: Field[] }[] = [
     fields: [
       { key: 'raceLine', label: 'Line to the next gate', kind: 'toggle' },
       { key: 'raceGhost', label: 'Best-lap ghost', kind: 'toggle' },
+      {
+        key: 'tagLevel',
+        label: 'Ring tag bots',
+        kind: 'choice',
+        options: [
+          ['rookie', 'Rookie: slower, often miss'],
+          ['pilot', 'Pilot'],
+          ['ace', 'Ace: fast and sharp'],
+        ],
+      },
+      { key: 'tagBots', label: 'How many bots', kind: 'range', min: 1, max: 7, step: 1, unit: '' },
       { key: 'sound', label: 'Sounds', kind: 'toggle' },
     ],
   },

@@ -14,6 +14,7 @@ import { TownLook } from './render/townLook';
 import { createRenderer, isTouchDevice } from './render/renderer';
 import { HUNTS, HuntMode } from './huntMode';
 import { RaceMode, TRACKS } from './raceMode';
+import { TAG_GAMES, TagMode } from './tagMode';
 import { CalibrationWizard } from './ui/calibrationWizard';
 import { Osd } from './ui/osd';
 import { PropView } from './ui/propView';
@@ -59,6 +60,7 @@ async function start(): Promise<void> {
     exposure.snap(isInside(level.zones, drone.state.p));
     race.teleported(); // the race clock keeps running, but the jump doesn't fly through gates
     hunt.teleported(); // nor pop balloons
+    tag.teleported(); // nor fly through rings
   };
   respawn();
 
@@ -75,6 +77,7 @@ async function start(): Promise<void> {
   const sounds = new Sounds();
   const race = new RaceMode(level.scene, level.world, drone, placed);
   const hunt = new HuntMode(level.scene, drone, sounds, level.spawn, placed);
+  const tag = new TagMode(level.scene, level.world, drone, config, sounds, level.spawn, placed);
   const rig = new CameraRig();
   const input = new InputManager(ui, () => void toggleFullscreen());
   const props = new PropView(ui); // under the OSD
@@ -90,6 +93,7 @@ async function start(): Promise<void> {
     drone.mode = s.flightMode;
     drone.controller.airMode = s.airMode;
     drone.toughness = s.crashes;
+    tag.setToughness(s.crashes);
     drone.battery.drain = s.battery;
     input.gamepad.stickMode = s.stickMode;
     input.gamepad.throttleStyle = s.throttleStyle;
@@ -119,25 +123,27 @@ async function start(): Promise<void> {
     missions: [
       ...TRACKS.map((t) => ({ id: `race:${t.id}`, name: t.name, group: 'Gate race' })),
       ...HUNTS.map((h) => ({ id: `hunt:${h.id}`, name: h.name, group: 'Balloon hunt' })),
+      ...TAG_GAMES.map((g) => ({ id: `tag:${g.id}`, name: g.name, group: 'Ring tag (bots below)' })),
     ],
     best: (id) => {
       const [kind, which] = id.split(':');
-      return kind === 'race' ? race.bestText(which) : hunt.bestText(which);
+      return kind === 'race' ? race.bestText(which) : kind === 'hunt' ? hunt.bestText(which) : '';
     },
-    current: () => (race.trackId ? `race:${race.trackId}` : hunt.level ? `hunt:${hunt.level}` : null),
+    current: () => (race.trackId ? `race:${race.trackId}` : hunt.level ? `hunt:${hunt.level}` : tag.active ? 'tag:trail' : null),
     start: (id) => {
       const [kind, which] = id.split(':');
-      if (kind === 'race') {
-        hunt.leave();
-        race.start(which).catch((err: unknown) => console.error(err));
-      } else {
-        race.leave();
-        hunt.start(which === 'hard' ? 'hard' : 'easy').catch((err: unknown) => console.error(err));
-      }
+      // one mission at a time
+      if (kind !== 'race') race.leave();
+      if (kind !== 'hunt') hunt.leave();
+      if (kind !== 'tag') tag.leave();
+      if (kind === 'race') race.start(which).catch((err: unknown) => console.error(err));
+      else if (kind === 'hunt') hunt.start(which === 'hard' ? 'hard' : 'easy').catch((err: unknown) => console.error(err));
+      else tag.start({ bots: settings.tagBots, level: settings.tagLevel, crashes: settings.crashes }).catch((err: unknown) => console.error(err));
     },
     leave: () => {
       race.leave();
       hunt.leave();
+      tag.leave();
       input.resetSticks();
       respawn();
       physics.reset();
@@ -156,7 +162,7 @@ async function start(): Promise<void> {
 
   // The overlay is on by default while the project is young; ?debug=0 hides it.
   const overlay = params.get('debug') === '0' ? null : new DebugOverlay(ui, ctx.backend, ctx.renderer);
-  if (params.has('debug')) Object.assign(window, { fpv: { config, drone, rig, input, settings, look, renderer: ctx.renderer, level, race, hunt } });
+  if (params.has('debug')) Object.assign(window, { fpv: { config, drone, rig, input, settings, look, renderer: ctx.renderer, level, race, hunt, tag } });
 
   const onResize = (): void => {
     ctx.resize();
@@ -192,6 +198,7 @@ async function start(): Promise<void> {
         input.resetSticks();
         if (race.trackId) race.restart();
         else if (hunt.level) hunt.restart();
+        else if (tag.active) tag.restart();
         else respawn();
         physics.reset();
       } else if (action === 'mode') {
@@ -226,6 +233,7 @@ async function start(): Promise<void> {
         drone.step(step, sticks, sticks.arm, level.world);
         race.physicsStep(step);
         hunt.physicsStep(step);
+        tag.physicsStep(step);
       });
       // disarming after a crash (radio switch, Enter, A, ARM) also continues from the crash spot
       if (drone.wantsContinue) {
@@ -260,7 +268,8 @@ async function start(): Promise<void> {
     const missionDt = panel.isOpen || wizard.isOpen ? 0 : dt;
     const hud =
       race.frame(missionDt, rig.camera, { line: settings.raceLine, ghost: settings.raceGhost, startHint: againHint(input) }) ??
-      hunt.frame(missionDt, rig.camera, { againHint: againHint(input) });
+      hunt.frame(missionDt, rig.camera, { againHint: againHint(input) }) ??
+      tag.frame(missionDt, alpha, rig.camera, { againHint: againHint(input) });
     look.render(rig.camera);
     props.draw(rig.view === 'fpv', s.motor, drone.armed, rig.uptilt, rig.hFov, dt);
     osd.update(drone, sticks, rig.view, armHint(input), crashHint(input));

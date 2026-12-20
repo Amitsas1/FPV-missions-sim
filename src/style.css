@@ -63,6 +63,13 @@ html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: 
 .race-row small { color: #8b95a7; font-size: 12px; }
 .race-row > span { line-height: 1.3; }
 .osd-marks { position: absolute; inset: 0; pointer-events: none; }
+/* ring tag: the scoreboard down the right, and the small flash round the edge */
+.osd-board { position: absolute; right: max(12px, env(safe-area-inset-right)); top: 30%; text-align: right; font-size: 0.8em; line-height: 1.45; white-space: pre; }
+.osd-board .me { font-weight: bold; text-decoration: underline; }
+.osd-flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.35s ease-out; }
+.osd-flash.on { opacity: 1; transition: none; }
+.osd-flash.good { box-shadow: inset 0 0 28px 4px rgba(84, 224, 138, 0.55); }
+.osd-flash.bad { box-shadow: inset 0 0 28px 4px rgba(255, 70, 80, 0.6); }
 /* a small diamond over a balloon, with how far it is under it */
 .osd-mark { position: absolute; transform: translate(-50%, -100%); padding-bottom: 2px; font-size: 0.75em; text-align: center; white-space: nowrap; }
 .osd-mark::before { content: ''; display: block; width: 9px; height: 9px; margin: 0 auto 2px; border: 2px solid currentColor; transform: rotate(45deg); }

@@ -28,6 +28,10 @@ export interface MissionHud {
   results: string;
   /** Markers over things to find (Easy balloon hunt); empty for none. */
   markers: HudMarker[];
+  /** A scoreboard down the right side (ring tag): one line each, yours marked. */
+  board?: { text: string; colour: string; me: boolean }[];
+  /** A short flash round the screen's edge: green when you scored, red when scored on. A new id flashes again. */
+  flash?: { kind: 'good' | 'bad'; id: number };
 }
 
 /** Shown top centre, like the craft name set in Betaflight. */
@@ -74,6 +78,10 @@ export class Osd {
   private readonly raceBig: HTMLDivElement;
   private readonly raceResults: HTMLDivElement;
   private readonly marks: HTMLDivElement;
+  private readonly board: HTMLDivElement;
+  private readonly flashEl: HTMLDivElement;
+  private flashId = 0;
+  private flashTimer = 0;
   private readonly arrow: SVGGElement;
   private readonly last = new Map<Element, string>();
   private lastPad = '';
@@ -138,6 +146,9 @@ export class Osd {
     this.raceResults = el('div', 'osd-results', this.root);
     this.raceSplit.hidden = this.raceBig.hidden = this.raceResults.hidden = true;
     this.marks = el('div', 'osd-marks', this.root);
+    this.board = el('div', 'osd-board', this.root);
+    this.board.hidden = true;
+    this.flashEl = el('div', 'osd-flash', this.root);
 
     this.status = el('div', 'osd-status', this.root);
     this.warn = el('div', 'osd-warn', this.root);
@@ -172,7 +183,16 @@ export class Osd {
       this.arrow.setAttribute('visibility', 'hidden');
       this.last.delete(this.arrow);
       this.setMarkers([]);
+      this.setBoard(undefined);
       return;
+    }
+    this.setBoard(h.board);
+    if (h.flash && h.flash.id !== this.flashId) {
+      this.flashId = h.flash.id;
+      this.flashEl.className = `osd-flash ${h.flash.kind} on`;
+      window.clearTimeout(this.flashTimer);
+      // on for a moment, then it fades out (CSS transition)
+      this.flashTimer = window.setTimeout(() => this.flashEl.classList.remove('on'), 90);
     }
     this.text(this.raceLine, h.line);
     this.text(this.raceClock, h.clock);
@@ -185,6 +205,27 @@ export class Osd {
     if (this.set(this.arrow, arrow)) {
       this.arrow.setAttribute('visibility', h.arrow === null ? 'hidden' : 'visible');
       if (h.arrow !== null) this.arrow.setAttribute('transform', arrow);
+    }
+  }
+
+  /** The scoreboard lines, reusing the elements. */
+  private setBoard(lines: MissionHud['board']): void {
+    const b = this.board;
+    if (!lines || lines.length === 0) {
+      if (!b.hidden) b.hidden = true;
+      return;
+    }
+    b.hidden = false;
+    const kids = b.children;
+    while (kids.length < lines.length) el('div', '', b);
+    for (let i = 0; i < kids.length; i++) {
+      const e = kids[i] as HTMLDivElement;
+      const l = lines[i];
+      e.hidden = !l;
+      if (!l) continue;
+      if (e.textContent !== l.text) e.textContent = l.text;
+      e.style.color = l.colour;
+      e.className = l.me ? 'me' : '';
     }
   }
 

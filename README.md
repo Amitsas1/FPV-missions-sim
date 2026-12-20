@@ -202,11 +202,37 @@ Ten balloons are hidden round the village, a different ten every time (from 35 p
 
 The places are in `public/missions/balloons.json` (each with its height; those inside also have the way in).
 
+## Ring tag
+
+Esc → **Missions** → **Ring tag** → **Start**. Pick the bots first, a little further down: **Ring tag bots**
+(Rookie, Pilot or Ace) and **How many bots** (1–7, 3 to begin with). Everyone starts on the church square;
+arm to start the 3-2-1 countdown. The bots wait for GO too.
+
+- Every quad trails a ring 2.5 m behind it, along the path it flew. **Fly through someone else's ring:**
+  +1 for you, −1 for them. Fly through it yourself: a ring sweeping over a hovering quad doesn't count.
+- A ring that was just flown through goes **dark** for 3 seconds (it can't be scored again yet). After a
+  crash, your ring is dark until 3 seconds after you continue. Scoring lights your own ring again.
+- **5 minutes**, most points wins. The scoreboard is down the right; the results show at the end.
+- A small **green flash** round the edge of the screen when you score, **red** when someone scores on you.
+- The bots fly the same quad as you, in Angle mode, through the same village (outdoors), and follow your
+  **Crashes** setting: they crash too, then go on after 2 seconds. Each has its colour and name over it.
+- Shift+R (hold B, hold RESET) starts a new round.
+
+| | Rookie | Pilot | Ace |
+| --- | --- | --- | --- |
+| Top speed | 7 m/s | 11 m/s | 16 m/s |
+| Tilt | 25° | 35° | 50° |
+| Reaction | 0.35 s | 0.2 s | 0.08 s |
+| Runs away when chased | often | sometimes | seldom |
+
+The bots find their way with a map of the village (`public/missions/nav.json`): about 7,000 waypoints
+over the streets and roofs, every link between them checked clear of walls, leaves and wires.
+
 ## Code map
 
 - `src/flight/` — the flight model and flight controller. No Three.js, fully unit-tested.
   All feel settings live in `src/flight/config.ts`.
-- `src/game/drone.ts` — one drone: flight model + arming + crashes (player and, later, bots).
+- `src/game/drone.ts` — one drone: flight model + arming + crashes (the player and every bot).
 - `src/world/terrain.ts` — the land as a height function (hillside, terraces, the mountain, the village
   shelf and the roads carved in), and the drone's sphere against its 1 m triangles. `src/world/noise.ts`:
   the noise it is made from. `src/world/town/roads.ts`: the roads, the lanes and the church square.
@@ -249,6 +275,13 @@ The places are in `public/missions/balloons.json` (each with its height; those i
   strings, the pop), `src/render/dottedLine.ts` (the dotted guide line, shared with the gate race),
   `src/ui/sound.ts` (the pop sound), `src/world/town/spotCheck.ts` (checks every balloon place has room
   and can be reached; used by the tests).
+- Ring tag: `src/game/ringTag.ts` (the trailing ring, flying through one, scores, dark rings, the
+  round), `src/tagMode.ts` (a game in the village), `src/render/tagView.ts` (the bots' quads and the
+  rings). The bots, in `src/game/bots/`: `navGraph.ts` (the waypoint map: nearest waypoint, shortest
+  way), `navRules.ts` (how the map was made, checked by its tests), `autopilot.ts` (turns "fly this way at
+  this speed" into stick positions, on the real flight model), `bot.ts` (one bot: finds its way, cuts
+  corners it can see past, brakes for walls and leaves, continues after a crash; Rookie, Pilot, Ace),
+  `tagBrain.ts` (chase a ring from behind, or run).
 - `src/render/`, `src/ui/`, `src/input/` — drawing, on-screen display, controls.
 
 ## Run it

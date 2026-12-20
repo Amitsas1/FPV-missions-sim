@@ -1,5 +1,6 @@
 import { type FlightProfile, type RateCurve, type Toughness, RATE_PRESETS } from '../flight/config';
 import type { FlightMode } from '../flight/controller';
+import type { BotLevel } from '../game/bots/bot';
 
 /** Everything the player can change, saved in this browser (localStorage). */
 export interface Settings {
@@ -33,8 +34,11 @@ export interface Settings {
   raceLine: boolean;
   /** Gate race: fly against a ghost of your best lap. */
   raceGhost: boolean;
-  /** Game sounds (balloon pops). */
+  /** Game sounds (balloon pops, ring tag). */
   sound: boolean;
+  /** Ring tag: how many bots (1–7) and how good they are. */
+  tagBots: number;
+  tagLevel: BotLevel;
   /** Touch sticks: radius, and distance from the side and bottom edges (CSS px). */
   stickSize: number;
   stickInsetX: number;
@@ -59,6 +63,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   raceLine: true,
   raceGhost: true,
   sound: true,
+  tagBots: 3,
+  tagLevel: 'pilot',
   stickSize: 70,
   stickInsetX: 40,
   stickInsetY: 30,
@@ -153,6 +159,8 @@ export function sanitize(s: Settings): Settings {
     raceLine: s.raceLine !== false,
     raceGhost: s.raceGhost !== false,
     sound: s.sound !== false,
+    tagBots: Math.round(num(s.tagBots, 1, 7, DEFAULT_SETTINGS.tagBots)),
+    tagLevel: s.tagLevel === 'rookie' || s.tagLevel === 'ace' ? s.tagLevel : 'pilot',
     stickSize: num(s.stickSize, 45, 120, DEFAULT_SETTINGS.stickSize),
     stickInsetX: num(s.stickInsetX, 0, 250, DEFAULT_SETTINGS.stickInsetX),
     stickInsetY: num(s.stickInsetY, 0, 200, DEFAULT_SETTINGS.stickInsetY),
