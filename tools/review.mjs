@@ -5,7 +5,7 @@ import { mkdir } from 'node:fs/promises';
 
 await mkdir('captures', { recursive: true });
 const server = await preview({ preview: { host: '127.0.0.1', port: 4173, strictPort: true } });
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   const errors = [];
@@ -17,7 +17,11 @@ try {
     await page.locator('output').filter({ hasText: '60 frames' }).waitFor({ timeout: 180000 });
     console.log(await page.locator('output').textContent());
     await page.keyboard.press('h');
-    await page.screenshot({ path: 'captures/' + view + '.jpg', quality: 92 });
+    const still = await page.screenshot({ path: 'captures/' + view + '.jpg', quality: 90 });
+    // The read-only review client can read job logs but cannot unpack artifact archives.
+    console.log('::group::Review JPEG ' + view);
+    for (const chunk of still.toString('base64').match(/.{1,6000}/g)) console.log('frame-' + view + ' ' + chunk);
+    console.log('::endgroup::');
   }
   await page.goto('http://127.0.0.1:4173/?debug=0&webgl=1');
   await page.getByText(/Enter to arm/i).first().waitFor({ timeout: 60000 });
