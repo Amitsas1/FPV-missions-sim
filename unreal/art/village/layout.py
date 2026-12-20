@@ -497,6 +497,10 @@ def build(out_dir, preview=False):
     slope = np.hypot(gx2, gy2)
     olive_patch = smoothstep(-0.2, 0.05, vnoise(X, Y, 90, SEED + 11))
     forest = np.clip(smoothstep(0.3, 0.5, ridge) + smoothstep(70, 30, rav) * smoothstep(0.25, 0.45, grade) * 0.9, 0, 1)
+    # the outskirts: patchy pine and oak wood over the last 150 m to the edge, as the far land's woods come
+    # up to the village. Bare grass there was a pale straw band between the terraces and the dark hills
+    outskirts = smoothstep(150, 50, edge_d) * smoothstep(-0.35, 0.15, vnoise(X, Y, 60, SEED + 14))
+    forest = np.maximum(forest, outskirts * (1 - smoothstep(0.4, 0.7, terrace)))
     forest *= 1 - w_road
     wt = {name: np.zeros_like(h) for name in LAYERS}
     paved = (1 - smoothstep(HW - 0.3, HW + 0.2, D)) * (HW > ROAD_HALF - 0.1)
