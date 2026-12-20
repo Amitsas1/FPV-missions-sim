@@ -10,7 +10,7 @@ import type { TownLook } from '../../render/townLook';
 import type { Level } from '../level';
 import { faceShade, interiorZones } from '../zones';
 import { CLUTTER_COLOURS } from './clutter';
-import { Deliveries, type DeliveryRouteData } from './deliveries';
+import { Deliveries, type DeliveryRouteData, deliveryGround } from './deliveries';
 import DELIVERY_ROUTES from './deliveries.json';
 import { houseTint } from './houses';
 import { MeshData } from './meshData';
@@ -124,6 +124,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   const traffic = new Traffic(villageRoute());
   // and the delivery drones: slow, heavy, solid, on their loops through the streets
   const deliveries = new Deliveries(DELIVERY_ROUTES as DeliveryRouteData[]);
+  deliveries.setGround(deliveryGround(world, traffic.route, layout.spawn));
   world.movers = [...traffic.movers, ...deliveries.movers];
   const deliveryView = new DeliveryView(deliveries);
   scene.add(deliveryView.group);

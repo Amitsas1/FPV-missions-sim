@@ -77,6 +77,8 @@ export interface Contact {
   vz: number;
   /** How far the sphere is inside the surface, metres. */
   depth: number;
+  /** A soft bump (a delivery drone you are meant to touch): it pushes you off but never crashes you. */
+  gentle?: boolean;
 }
 
 export function box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): AABB {
@@ -219,6 +221,7 @@ export class CollisionWorld {
       if (!out[n]) out[n] = { nx: 0, ny: 0, nz: 0, vx: 0, vy: 0, vz: 0, depth: 0 };
       const c = out[n];
       c.vx = c.vy = c.vz = 0;
+      c.gentle = false;
       return c;
     };
     if (this.ground) {
@@ -267,6 +270,7 @@ export class CollisionWorld {
         c.vx = m.vx;
         c.vy = m.vy;
         c.vz = m.vz;
+        c.gentle = m.gentle === true;
         n++;
       }
     }
@@ -287,6 +291,8 @@ export interface Mover {
   vx: number;
   vy: number;
   vz: number;
+  /** A touch only bumps you away, however hard (never a crash). */
+  gentle?: boolean;
 }
 
 /**

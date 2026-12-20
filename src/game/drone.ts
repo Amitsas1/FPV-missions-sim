@@ -17,6 +17,9 @@ interface SafePoint extends Vec3 {
   t: number;
 }
 
+/** Fastest a soft bump (a delivery drone in the parcel game) pushes the quad away, m/s. */
+export const GENTLE_BUMP = 1.5;
+
 export class Drone {
   readonly state: QuadState = createQuadState();
   /** State before the last physics step, for smooth drawing between steps. */
@@ -252,13 +255,19 @@ export class Drone {
       const isFloor = c.ny > 0.7;
       // only the speed straight into the surface counts: scrapes and skids never crash.
       // Falling with a dead battery, the first thing it hits ends the flight.
-      if (!this.crashed && (-into > crashSpeed || this.powerLost)) this.crash();
+      if (!this.crashed && !c.gentle && (-into > crashSpeed || this.powerLost)) this.crash();
       if (isFloor && this.up.y < 0) onBack = true;
       // push out, and bounce off a real hit (resting contact just stops)
       s.p.x += c.nx * c.depth;
       s.p.y += c.ny * c.depth;
       s.p.z += c.nz * c.depth;
-      if (into < 0) {
+      if (into < 0 && c.gentle) {
+        // a soft bump: stop the speed into it, and float off gently (never faster than GENTLE_BUMP)
+        const away = Math.min(GENTLE_BUMP, -into * this.cfg.bounce.wall);
+        s.v.x += c.nx * (away - into);
+        s.v.y += c.ny * (away - into);
+        s.v.z += c.nz * (away - into);
+      } else if (into < 0) {
         const e = -into > 1 ? (isFloor ? this.cfg.bounce.floor : this.cfg.bounce.wall) : 0;
         s.v.x -= c.nx * into * (1 + e);
         s.v.y -= c.ny * into * (1 + e);

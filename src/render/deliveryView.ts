@@ -56,13 +56,21 @@ export function deliveryGeometry(): THREE.BufferGeometry {
     parts.push(part(0.03, 0.16, 0.03, sx * 0.2, -0.14, 0.15, C.arm));
     parts.push(part(0.035, 0.03, 0.5, sx * 0.2, S.bottom - 0.1, 0, C.arm));
   }
-  // the parcel, hanging under it on a short hanger, taped round
-  const top = -0.3;
+  // the hanger the parcel hangs from
+  parts.push(part(0.03, 0.12, 0.03, 0, S.bottom - 0.06, 0, C.arm));
+  const g = mergeGeometries(parts);
+  for (const p of parts) p.dispose();
+  return g;
+}
+
+/** The parcel under a drone, taped round. */
+export function parcelGeometry(): THREE.BufferGeometry {
+  const C = DELIVERY_COLOURS;
+  const S = DELIVERY_SIZE;
+  const top = S.bottom - 0.12;
   const h = top - S.parcelBottom;
-  const w = 2 * S.parcelHalf - 0.04;
-  parts.push(part(0.03, top - S.bottom + 0.02, 0.03, 0, (top + S.bottom) / 2, 0, C.arm));
-  parts.push(part(w, h, w * 0.85, 0, top - h / 2, 0, C.parcel));
-  parts.push(part(w + 0.01, h + 0.01, 0.08, 0, top - h / 2, 0, C.tape));
+  const w = 2 * S.parcelHalf - 0.02;
+  const parts = [part(w, h, w * 0.85, 0, top - h / 2, 0, C.parcel), part(w + 0.01, h + 0.01, 0.06, 0, top - h / 2, 0, C.tape)];
   const g = mergeGeometries(parts);
   for (const p of parts) p.dispose();
   return g;
@@ -82,11 +90,13 @@ function propGeometry(): THREE.BufferGeometry {
   return g;
 }
 
-/** Draws the delivery drones: one draw call for the bodies and one for the props, moved every frame. */
+/** Draws the delivery drones: one draw call each for the bodies, the parcels and the props, moved every frame. */
 export class DeliveryView {
   readonly group = new THREE.Group();
   private readonly bodies: THREE.InstancedMesh;
   private readonly props: THREE.InstancedMesh;
+  private readonly parcels: THREE.InstancedMesh;
+  private readonly none = new THREE.Matrix4().makeScale(0, 0, 0);
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly e = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -101,10 +111,14 @@ export class DeliveryView {
     this.bodies.receiveShadow = true;
     const propMat = new THREE.MeshBasicNodeMaterial({ color: DELIVERY_COLOURS.prop, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide });
     this.props = new THREE.InstancedMesh(propGeometry(), propMat, n);
+    this.parcels = new THREE.InstancedMesh(parcelGeometry(), mat, n);
+    this.parcels.castShadow = true;
+    this.parcels.receiveShadow = true;
+    this.parcels.frustumCulled = false;
     // they fly all over: never skip drawing them for being out of an old bounding box
     this.bodies.frustumCulled = false;
     this.props.frustumCulled = false;
-    this.group.add(this.bodies, this.props);
+    this.group.add(this.bodies, this.parcels, this.props);
     this.update();
   }
 
@@ -116,8 +130,11 @@ export class DeliveryView {
       this.m.compose(this.p.set(d.x, d.y, d.z), this.q, this.one);
       this.bodies.setMatrixAt(i, this.m);
       this.props.setMatrixAt(i, this.m);
+      // a parcel only while it has one
+      this.parcels.setMatrixAt(i, d.parcel ? this.m : this.none);
     });
     this.bodies.instanceMatrix.needsUpdate = true;
+    this.parcels.instanceMatrix.needsUpdate = true;
     this.props.instanceMatrix.needsUpdate = true;
   }
 }
