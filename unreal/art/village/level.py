@@ -390,6 +390,19 @@ def assign_slots(mesh, mats):
 # ---------------------------------------------------------------- the level
 
 
+def find_layer_info(folder, name):
+    if not lib.does_directory_exist(folder):
+        return None
+    for info in assets_of(folder, unreal.LandscapeLayerInfoObject):
+        try:
+            layer = str(info.get_editor_property("layer_name"))
+        except Exception:
+            layer = info.get_name().split("_LayerInfo")[0]
+        if layer == name:
+            return info
+    return None
+
+
 def W(layout, x, y, z):
     s = layout["size"] / 2
     return unreal.Vector((y - s) * 100.0, (x - s) * 100.0, z * 100.0)
@@ -561,8 +574,7 @@ def build():
     existing = [str(n) for n in land.get_target_layer_names()]
     for name in layout["layers"]:
         # kept between runs, like the map (made again under the same name, it would be refused)
-        info = next((i for i in assets_of(info_folder, unreal.LandscapeLayerInfoObject)
-                     if str(i.get_editor_property("layer_name")) == name), None) if lib.does_directory_exist(info_folder) else None
+        info = find_layer_info(info_folder, name)
         if not info:
             info = land_sub.create_target_layer_info(name, info_folder)
             lib.save_asset(info.get_path_name())
