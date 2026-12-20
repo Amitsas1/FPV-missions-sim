@@ -14,7 +14,7 @@
   Finds Unreal 5.9 through the Epic launcher's registry entry, and Blender (art) on the PATH
   or where its installer puts it.
 #>
-param([Parameter(Mandatory = $true)][ValidateSet('build', 'test', 'shot', 'demo', 'art', 'village', 'tour', 'core', 'editor')][string]$Action)
+param([Parameter(Mandatory = $true)][ValidateSet('build', 'test', 'shot', 'demo', 'art', 'village', 'tour', 'collide', 'core', 'editor')][string]$Action)
 
 $ErrorActionPreference = 'Stop'
 $project = Join-Path $PSScriptRoot 'FPVMissions\FPVMissions.uproject'
@@ -113,6 +113,14 @@ switch ($Action) {
     if ($found) { $found | ForEach-Object { "Saved $($_.FullName)" } } else { throw 'No screenshot was saved' }
     $log = Join-Path $PSScriptRoot 'FPVMissions\Saved\Logs\FPVMissions.log'
     if (Test-Path $log) { Select-String -Path $log -Pattern 'LogFpv' | ForEach-Object { $_.Line } }
+  }
+  'collide' {
+    # the drone against the village: contacts with houses, the church and terrace walls, and flights into them
+    $p = Start-Process $editor -ArgumentList "`"$project`" /Game/Art/Maps/Village -game -windowed -ResX=1280 -ResY=720 -FpvCollide -nosplash -log" -PassThru
+    if (-not $p.WaitForExit(900000)) { $p.Kill(); throw 'The collision test did not finish within 15 minutes' }
+    $log = Join-Path $PSScriptRoot 'FPVMissions\Saved\Logs\FPVMissions.log'
+    if (Test-Path $log) { Select-String -Path $log -Pattern 'Collide|collision test' | ForEach-Object { $_.Line } }
+    if (-not (Select-String -Path $log -Pattern 'Village collision test PASSED' -Quiet)) { throw 'Village collision test did not pass' }
   }
   'core' {
     $src = Join-Path $PSScriptRoot 'core-tests'

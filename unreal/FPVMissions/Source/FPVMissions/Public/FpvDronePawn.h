@@ -69,6 +69,8 @@ private:
 	void UpdateDemo(float Dt);
 	/** Compare the scene's contacts with the plain-box version of the course; logs the result. */
 	bool CheckSceneCollision();
+	/** -FpvCollide: the drone against the village's houses, church and terrace walls (contacts, then flights into them). */
+	void RunVillageCollisionTest();
 	void UpdateRotors(float Dt);
 
 	UPROPERTY(VisibleAnywhere)
@@ -115,6 +117,8 @@ private:
 
 	// -FpvDemo: a scripted flight that saves screenshots and quits
 	bool bDemo = false;
+	bool bCollideTest = false;
+	float CollideWarm = 0;
 	float DemoWarm = 0;
 	int32 DemoSmoothFrames = 0;
 	float DemoTime = -1;

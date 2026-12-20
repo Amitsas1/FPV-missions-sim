@@ -1,6 +1,7 @@
 #include "FpvDronePawn.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -154,6 +155,7 @@ void AFpvDronePawn::BeginPlay()
 	Respawn();
 
 	bDemo = FParse::Param(FCommandLine::Get(), TEXT("FpvDemo"));
+	bCollideTest = FParse::Param(FCommandLine::Get(), TEXT("FpvCollide"));
 	Input.bScripted = bDemo;
 	UE_LOG(LogFpv, Display, TEXT("Drone ready: origin %s, floor %s, heading %.1f deg%s"), *Origin.ToString(), bFloor ? TEXT("found") : TEXT("not found"), GetActorRotation().Yaw, bDemo ? TEXT(", demo flight") : TEXT(""));
 }
@@ -241,6 +243,18 @@ void AFpvDronePawn::Tick(float DeltaSeconds)
 	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
 
 	if (bDemo) UpdateDemo(Dt);
+	if (bCollideTest)
+	{
+		// let the level's collision finish loading first
+		CollideWarm += Dt;
+		if (CollideWarm > 12)
+		{
+			bCollideTest = false;
+			RunVillageCollisionTest();
+			FPlatformMisc::RequestExit(false, TEXT("FpvCollide"));
+			return;
+		}
+	}
 	const FFpvSticks& Sticks = Input.Update(Cast<APlayerController>(GetController()), Dt);
 	// a real radio flies on Betaflight's rates; keyboard and gamepad on the soft ones
 	if (Input.IsRadio() != bRadioRates)
@@ -462,4 +476,111 @@ bool AFpvDronePawn::CheckSceneCollision()
 	UE_LOG(LogFpv, Display, TEXT("Collision check %s: %d points, %d contacts, depth differs by up to %.2f mm, direction by up to %.2f deg, %d count mismatches"),
 		bOk ? TEXT("PASSED") : TEXT("FAILED"), Points, Contacts, MaxDepth * 1000, MaxAngle, CountMismatches);
 	return bOk;
+}
+
+void AFpvDronePawn::RunVillageCollisionTest()
+{
+	struct FTarget
+	{
+		const UPrimitiveComponent* Comp;
+		int32 Item;
+		FBox Box;
+		FString Kind;
+	};
+	TArray<FTarget> Targets;
+	int32 Houses = 0;
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		TInlineComponentArray<UStaticMeshComponent*> Comps(*It);
+		for (UStaticMeshComponent* C : Comps)
+		{
+			const UStaticMesh* Mesh = C->GetStaticMesh();
+			if (!Mesh) continue;
+			const FString N = Mesh->GetName();
+			if (const UInstancedStaticMeshComponent* I = Cast<UInstancedStaticMeshComponent>(C))
+			{
+				if (!N.Contains(TEXT("Wall"))) continue;
+				const int32 Count = I->GetInstanceCount();
+				for (int32 k = 0; k < Count; k += FMath::Max(1, Count / 30))
+				{
+					FTransform Xf;
+					I->GetInstanceTransform(k, Xf, true);
+					Targets.Add({ C, k, Mesh->GetBoundingBox().TransformBy(Xf), TEXT("wall") });
+				}
+			}
+			else if (N.StartsWith(TEXT("SM_House")))
+			{
+				const bool bChurch = N.Contains(TEXT("church"));
+				if (bChurch || (Houses++ % 5) == 0) Targets.Add({ C, INDEX_NONE, C->Bounds.GetBox(), bChurch ? TEXT("church") : TEXT("house") });
+			}
+		}
+	}
+
+	const double R = Config.quad.radius;
+	const double Dt = 1.0 / Config.physicsHz;
+	const FVector Dirs[4] = { FVector(1, 0, 0), FVector(-1, 0, 0), FVector(0, 1, 0), FVector(0, -1, 0) };
+	std::vector<fpv::Contact> Contacts;
+	TMap<FString, FIntVector4> Tally; // per kind: faces, contact ok, crashes, passed through
+	int32 Shown = 0;
+	for (const FTarget& T : Targets)
+	{
+		const FVector Size = T.Box.GetSize();
+		const FVector Centre(T.Box.GetCenter().X, T.Box.GetCenter().Y, T.Box.Min.Z + (T.Kind == TEXT("wall") ? 0.55 * Size.Z : FMath::Min(300.0, 0.5 * Size.Z)));
+		FIntVector4& K = Tally.FindOrAdd(T.Kind);
+		for (const FVector& D : Dirs)
+		{
+			// find this object's face from outside
+			const double Reach = FMath::Abs(D.X) * Size.X + FMath::Abs(D.Y) * Size.Y;
+			FHitResult Hit;
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(FpvCollideTest), true, this);
+			if (!GetWorld()->LineTraceSingleByChannel(Hit, Centre - D * (Reach + 600), Centre, ECC_FpvDrone, Params)) continue;
+			if (Hit.GetComponent() != T.Comp || (T.Item != INDEX_NONE && Hit.Item != T.Item) || FMath::Abs(Hit.ImpactNormal.Z) > 0.5) continue;
+			K.X++;
+			// 1. the drone's sphere 5 cm into the face touches it, pushed straight back out; 30 cm off it, nothing
+			const FVector In = Hit.ImpactPoint - D * (R * 100 - 5);
+			const FVector Off = Hit.ImpactPoint - D * (R * 100 + 30);
+			const int NIn = Scene->sphereContacts(FpvUnits::SimPos(In, Origin), R, Contacts);
+			bool bPush = false;
+			for (int k = 0; k < NIn; k++)
+			{
+				const FVector Nrm = FpvUnits::Dir(fpv::Vec3{ Contacts[k].nx, Contacts[k].ny, Contacts[k].nz });
+				if (FVector::DotProduct(Nrm, -D) > 0.7 && Contacts[k].depth > 0.02 && Contacts[k].depth < 0.09) bPush = true;
+			}
+			const int NOff = Scene->sphereContacts(FpvUnits::SimPos(Off, Origin), R, Contacts);
+			const bool bContactOk = bPush && NOff == 0;
+			if (bContactOk) K.Y++;
+			// 2. flown straight at it (disarmed, coasting), at a fast cruise and at racing speed
+			bool bAllCrash = true, bAnyThrough = false;
+			for (const double Speed : { 12.0, 25.0 })
+			{
+				// 3 m out: close enough that it does not sink to the ground on the way (it coasts, disarmed)
+				Drone->reset(FpvUnits::SimPos(Hit.ImpactPoint - D * 300, Origin), SpawnYaw);
+				const fpv::Vec3 V = FpvUnits::SimDir(D * Speed);
+				Drone->state.v = V;
+				const fpv::Sticks Zero;
+				bool bThrough = false;
+				for (int32 Step = 0; Step < int32(1.5 / Dt) && !Drone->crashed; Step++)
+				{
+					Drone->step(Dt, Zero, false, *Scene);
+					// past the face by more than the drone's size: it went through
+					if (FVector::DotProduct(FpvUnits::Pos(Drone->state.p, Origin) - Hit.ImpactPoint, D) > R * 100 + 5) bThrough = true;
+				}
+				bAllCrash &= Drone->crashed;
+				bAnyThrough |= bThrough;
+			}
+			if (bAllCrash && !bAnyThrough) K.Z++;
+			if (bAnyThrough) K.W++;
+			if ((!bContactOk || !bAllCrash || bAnyThrough) && Shown++ < 12)
+				UE_LOG(LogFpv, Warning, TEXT("Collide: %s at %s, face %s: contact %s (%d in, %d off), %s%s"), *T.Kind, *Hit.ImpactPoint.ToString(), *D.ToString(),
+					bContactOk ? TEXT("ok") : TEXT("WRONG"), NIn, NOff, bAllCrash ? TEXT("crashed") : TEXT("DID NOT CRASH"), bAnyThrough ? TEXT(", WENT THROUGH") : TEXT(""));
+		}
+	}
+	bool bOk = true;
+	for (const auto& E : Tally)
+	{
+		const FIntVector4& K = E.Value;
+		bOk &= K.X > 0 && K.Y == K.X && K.Z == K.X && K.W == 0;
+		UE_LOG(LogFpv, Display, TEXT("Collide %s: %d faces, contact right on %d, crashed into %d (12 and 25 m/s), went through %d"), *E.Key, K.X, K.Y, K.Z, K.W);
+	}
+	UE_LOG(LogFpv, Display, TEXT("Village collision test %s (%d objects)"), bOk ? TEXT("PASSED") : TEXT("FAILED"), Targets.Num());
 }
