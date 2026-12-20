@@ -521,6 +521,7 @@ void AFpvDronePawn::RunVillageCollisionTest()
 	const FVector Dirs[4] = { FVector(1, 0, 0), FVector(-1, 0, 0), FVector(0, 1, 0), FVector(0, -1, 0) };
 	std::vector<fpv::Contact> Contacts;
 	TMap<FString, FIntVector4> Tally; // per kind: faces, contact ok, crashes, passed through
+	TMap<FString, int32> Gaps, Crowded; // per kind: drawn but not solid; faces with something else in front
 	int32 Shown = 0;
 	for (const FTarget& T : Targets)
 	{
@@ -531,17 +532,32 @@ void AFpvDronePawn::RunVillageCollisionTest()
 		{
 			// find this object's face from outside
 			const double Reach = FMath::Abs(D.X) * Size.X + FMath::Abs(D.Y) * Size.Y;
-			FHitResult Hit;
-			// simple collision, what the drone touches (the complex mesh's stones sit a few cm inside the wall's box)
-			FCollisionQueryParams Params(SCENE_QUERY_STAT(FpvCollideTest), false, this);
-			if (!GetWorld()->LineTraceSingleByChannel(Hit, Centre - D * (Reach + 600), Centre, ECC_FpvDrone, Params)) continue;
-			if (Hit.GetComponent() != T.Comp || (T.Item != INDEX_NONE && Hit.Item != T.Item) || FMath::Abs(Hit.ImpactNormal.Z) > 0.5) continue;
-			K.X++;
+			// the face as drawn (complex) and as the drone touches it (simple collision)
+			const FVector Start = Centre - D * (Reach + 600);
+			FHitResult Seen, Hit;
+			const bool bSeen = GetWorld()->LineTraceSingleByChannel(Seen, Start, Centre, ECC_FpvDrone, FCollisionQueryParams(SCENE_QUERY_STAT(FpvCollideTest), true, this))
+				&& Seen.GetComponent() == T.Comp && (T.Item == INDEX_NONE || Seen.Item == T.Item);
+			const bool bSolid = GetWorld()->LineTraceSingleByChannel(Hit, Start, Centre, ECC_FpvDrone, FCollisionQueryParams(SCENE_QUERY_STAT(FpvCollideTest), false, this));
+			// 0. nothing drawn may stand more than a drone's radius in front of what it collides with
+			if (bSeen && (!bSolid || Hit.Distance > Seen.Distance + R * 100))
+			{
+				Gaps.FindOrAdd(T.Kind)++;
+				if (Shown++ < 12) UE_LOG(LogFpv, Warning, TEXT("Collide: %s #%d drawn at %s but solid only %s"), *T.Kind, T.Item, *Seen.ImpactPoint.ToString(),
+					bSolid ? *FString::Printf(TEXT("%.0f cm further"), Hit.Distance - Seen.Distance) : TEXT("nowhere on that line"));
+			}
+			if (!bSolid || Hit.GetComponent() != T.Comp || (T.Item != INDEX_NONE && Hit.Item != T.Item) || FMath::Abs(Hit.ImpactNormal.Z) > 0.5) continue;
 			// the face's own outward direction (houses and walls stand at any angle)
 			const FVector Out = FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0).GetSafeNormal();
-			// 1. the drone's sphere 5 cm into the face touches it, pushed straight back out; 30 cm off it, nothing
 			const FVector In = Hit.ImpactPoint + Out * (R * 100 - 5);
 			const FVector Off = Hit.ImpactPoint + Out * (R * 100 + 30);
+			// a face with the ground or something else in the drone's way in front of it says nothing on its own
+			if (GetWorld()->SweepTestByChannel(Hit.ImpactPoint + Out * 300, Off, FQuat::Identity, ECC_FpvDrone, FCollisionShape::MakeSphere(R * 100 + 5), FCollisionQueryParams(SCENE_QUERY_STAT(FpvCollideTest), false, this)))
+			{
+				Crowded.FindOrAdd(T.Kind)++;
+				continue;
+			}
+			K.X++;
+			// 1. the drone's sphere 5 cm into the face touches it, pushed straight back out; 30 cm off it, nothing
 			const int NIn = Scene->sphereContacts(FpvUnits::SimPos(In, Origin), R, Contacts);
 			bool bPush = false;
 			for (int k = 0; k < NIn; k++)
@@ -598,8 +614,10 @@ void AFpvDronePawn::RunVillageCollisionTest()
 	for (const auto& E : Tally)
 	{
 		const FIntVector4& K = E.Value;
-		bOk &= K.X > 0 && K.Y == K.X && K.Z == K.X && K.W == 0;
-		UE_LOG(LogFpv, Display, TEXT("Collide %s: %d faces, contact right on %d, crashed into %d (12 and 25 m/s), went through %d"), *E.Key, K.X, K.Y, K.Z, K.W);
+		const int32 G = Gaps.FindRef(E.Key);
+		bOk &= K.X > 0 && K.Y == K.X && K.Z == K.X && K.W == 0 && G == 0;
+		UE_LOG(LogFpv, Display, TEXT("Collide %s: %d faces, contact right on %d, crashed into %d (12 and 25 m/s), went through %d; drawn but not solid %d; %d more faces left out (ground or another thing in front)"),
+			*E.Key, K.X, K.Y, K.Z, K.W, G, Crowded.FindRef(E.Key));
 	}
 	UE_LOG(LogFpv, Display, TEXT("Village collision test %s (%d objects)"), bOk ? TEXT("PASSED") : TEXT("FAILED"), Targets.Num());
 }
