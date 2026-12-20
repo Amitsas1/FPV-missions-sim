@@ -7,6 +7,7 @@
 #include "Fpv/Drone.h"
 #include "Fpv/FixedStep.h"
 #include "FpvInput.h"
+#include "FpvSceneWorld.h"
 #include "FpvDronePawn.generated.h"
 
 class UCameraComponent;
@@ -19,9 +20,9 @@ class USceneComponent;
  * model, ported) at 500 Hz whatever the frame rate, draws the quad between
  * the last two physics states, and moves the FPV or chase camera.
  *
- * Unreal's own physics and collision are not used for flying: the drone
- * collides with the FpvCore collision world, exactly as in the web game.
- * For now (milestone 2) that world is a flat floor and a small test course.
+ * Unreal's physics does not move the drone (the flight core does), but what it
+ * hits is the level's own collision, through FFpvSceneWorld. For now the level
+ * is a flat floor and a small test course.
  */
 UCLASS()
 class FPVMISSIONS_API AFpvDronePawn : public APawn
@@ -59,6 +60,8 @@ private:
 	void ContinueHere();
 	void UpdateCamera(const FVector& DrawPos, const FQuat& DrawRot, float Dt);
 	void UpdateDemo(float Dt);
+	/** Compare the scene's contacts with the plain-box version of the course; logs the result. */
+	bool CheckSceneCollision();
 	UStaticMeshComponent* AddPart(UStaticMesh* Mesh, const FVector& LocCm, const FRotator& Rot, const FVector& SizeM, const FLinearColor& Colour);
 
 	UPROPERTY(VisibleAnywhere)
@@ -75,7 +78,10 @@ private:
 	// the simulation (Config must outlive Drone: the drone keeps a reference to it)
 	fpv::FlightConfig Config;
 	TUniquePtr<fpv::Drone> Drone;
-	TUniquePtr<fpv::CollisionWorld> World;
+	/** What the drone collides with: the level's own collision. */
+	TUniquePtr<FFpvSceneWorld> Scene;
+	/** The test course as plain boxes, only to cross-check the scene collision (-FpvDemo). */
+	TUniquePtr<fpv::CollisionWorld> CourseBoxes;
 	TUniquePtr<fpv::FixedStep> Physics;
 	FFpvInput Input;
 
@@ -94,4 +100,5 @@ private:
 	int32 DemoSmoothFrames = 0;
 	float DemoTime = -1;
 	int32 DemoShots = 0;
+	float CrashTime = -1;
 };

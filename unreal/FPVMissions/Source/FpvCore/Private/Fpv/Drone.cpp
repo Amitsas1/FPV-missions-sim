@@ -34,7 +34,7 @@ void Drone::reset(const Vec3& pos, double yaw)
 	controller.reset();
 }
 
-void Drone::continueHere(const CollisionWorld& world, const Vec3& start, double startYaw)
+void Drone::continueHere(const World& world, const Vec3& start, double startYaw)
 {
 	// after the battery died you'd put in a fresh one before flying on
 	if (battery.dead) battery.plugIn();
@@ -55,7 +55,7 @@ void Drone::continueHere(const CollisionWorld& world, const Vec3& start, double 
 	trail.push_back(SafePoint{ at.x, at.y, at.z, chosen.yaw, time });
 }
 
-void Drone::updateTrail(double dt, const CollisionWorld& world)
+void Drone::updateTrail(double dt, const World& world)
 {
 	if (!armed || down()) return;
 	trailTimer += dt;
@@ -105,7 +105,7 @@ void Drone::updateArming(bool armSwitch, double throttle)
 	lastArmSwitch = armSwitch;
 }
 
-void Drone::step(double dt, const Sticks& sticks, bool armSwitch, const CollisionWorld& world)
+void Drone::step(double dt, const Sticks& sticks, bool armSwitch, const World& world)
 {
 	QuadState& s = state;
 	prevP = s.p;
@@ -137,7 +137,7 @@ void Drone::updateGForce(double dt)
 	gForce += (now - gForce) * (1 - std::exp(-dt / 0.05));
 }
 
-void Drone::brush(double dt, const CollisionWorld& world)
+void Drone::brush(double dt, const World& world)
 {
 	QuadState& s = state;
 	const double d = world.foliageAt(s.p);
@@ -169,7 +169,7 @@ double Drone::shake()
 	return static_cast<double>(t ^ (t >> 14)) / 4294967296.0;
 }
 
-void Drone::collide(double dt, const CollisionWorld& world)
+void Drone::collide(double dt, const World& world)
 {
 	QuadState& s = state;
 	const int n = world.sphereContacts(s.p, cfg.quad.radius, contacts);

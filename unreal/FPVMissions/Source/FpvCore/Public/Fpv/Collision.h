@@ -81,7 +81,24 @@ private:
 	std::unordered_map<int64_t, std::vector<int>> cells;
 };
 
-class FPVCORE_API CollisionWorld
+/**
+ * Everything the drone can touch. The game's own scenes implement it on top of
+ * their engine's collision (in Unreal: FFpvSceneWorld); CollisionWorld below is
+ * the web game's version (boxes, terrain, soft zones), used by the tests.
+ */
+class FPVCORE_API World
+{
+public:
+	virtual ~World() = default;
+	/** Drop a sphere straight down from p until it rests on something facing up; returns its centre's height there. */
+	virtual double floorBelow(const Vec3& p, double r) const = 0;
+	/** How deep p is in leaves or wires: 0 outside, up to 1. */
+	virtual double foliageAt(const Vec3& p) const = 0;
+	/** All surfaces a sphere at p touches: fills out from the start, returns how many. */
+	virtual int sphereContacts(const Vec3& p, double r, std::vector<Contact>& out) const = 0;
+};
+
+class FPVCORE_API CollisionWorld : public World
 {
 public:
 	/** Boxes, a flat ground at groundY (used when there is no terrain), grid cell size, and the terrain if any. */
@@ -93,12 +110,10 @@ public:
 	/** Trees' leaves, wires and washing (none in a level without them). */
 	std::unique_ptr<Foliage> foliage;
 
-	/** Drop a sphere straight down from p until it rests on something facing up; returns its centre's height there. */
-	double floorBelow(const Vec3& p, double r) const;
-	double foliageAt(const Vec3& p) const { return foliage ? foliage->density(p) : 0; }
+	double floorBelow(const Vec3& p, double r) const override;
+	double foliageAt(const Vec3& p) const override { return foliage ? foliage->density(p) : 0; }
 	double groundAt(double x, double z) const { return ground ? ground->surface(x, z) : groundY; }
-	/** All surfaces a sphere at p touches: fills out from the start, returns how many. */
-	int sphereContacts(const Vec3& p, double r, std::vector<Contact>& out) const;
+	int sphereContacts(const Vec3& p, double r, std::vector<Contact>& out) const override;
 
 private:
 	std::vector<AABB> boxList;

@@ -4,6 +4,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -29,7 +30,7 @@ struct FCourseBox
 };
 
 /** Milestone 2's test course: a gate, pillars, a wall, a platform to land on and a low bar. */
-TArray<FCourseBox> CourseBoxes()
+TArray<FCourseBox> CourseLayout()
 {
 	const FLinearColor Orange = FLinearColor::FromSRGBColor(FColor(0xff, 0x8a, 0x1f));
 	const FLinearColor Blue = FLinearColor::FromSRGBColor(FColor(0x3a, 0x7b, 0xd5));
@@ -159,7 +160,7 @@ void AFpvDronePawn::BuildTestCourse()
 	std::vector<fpv::AABB> Boxes;
 	// the course is laid out ahead of the start spot, whichever way it faces
 	const fpv::Turn T = fpv::makeTurn(0, 0, SpawnYaw);
-	for (const FCourseBox& C : CourseBoxes())
+	for (const FCourseBox& C : CourseLayout())
 	{
 		fpv::AABB B = fpv::box(C.X0, C.Y0, C.Z0, C.X1, C.Y1, C.Z1);
 		B.turned = true;
@@ -178,7 +179,8 @@ void AFpvDronePawn::BuildTestCourse()
 		UStaticMeshComponent* M = A->GetStaticMeshComponent();
 		M->SetStaticMesh(Cube);
 		M->SetWorldScale3D(FVector(C.Z1 - C.Z0, C.X1 - C.X0, C.Y1 - C.Y0));
-		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		// the drone hits it through the level's collision (the cube's own box)
+		M->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
 		if (Base)
 		{
 			UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(Base, A);
@@ -186,8 +188,10 @@ void AFpvDronePawn::BuildTestCourse()
 			M->SetMaterial(0, Mat);
 		}
 	}
-	// the floor is flat at the origin's height: y = 0 in the simulation
-	World = MakeUnique<fpv::CollisionWorld>(std::move(Boxes), 0.0);
+	// the same course as plain boxes over a flat floor at y = 0, to cross-check the scene collision
+	CourseBoxes = MakeUnique<fpv::CollisionWorld>(std::move(Boxes), 0.0);
+	Scene = MakeUnique<FFpvSceneWorld>(GetWorld(), Origin);
+	Scene->Ignore.Add(this);
 }
 
 void AFpvDronePawn::PossessedBy(AController* NewController)
@@ -208,7 +212,7 @@ void AFpvDronePawn::Respawn()
 void AFpvDronePawn::ContinueHere()
 {
 	Input.ResetSticks();
-	Drone->continueHere(*World, fpv::Vec3{ 0, 0, 0 }, SpawnYaw);
+	Drone->continueHere(*Scene, fpv::Vec3{ 0, 0, 0 }, SpawnYaw);
 	Physics->reset();
 	bChaseReady = false;
 }
@@ -239,7 +243,7 @@ void AFpvDronePawn::Tick(float DeltaSeconds)
 		}
 	}
 
-	double Alpha = Physics->advance(Dt, [this, &Sticks](double Step) { Drone->step(Step, Sticks.Sticks, Sticks.bArm, *World); });
+	double Alpha = Physics->advance(Dt, [this, &Sticks](double Step) { Drone->step(Step, Sticks.Sticks, Sticks.bArm, *Scene); });
 	// disarming after a crash also continues from the crash spot
 	if (Drone->wantsContinue)
 	{
@@ -294,6 +298,7 @@ void AFpvDronePawn::UpdateDemo(float Dt)
 		{
 			DemoTime = 0;
 			UE_LOG(LogFpv, Display, TEXT("Demo flight starts after %.1f s"), DemoWarm);
+			CheckSceneCollision();
 		}
 		return;
 	}
@@ -316,9 +321,88 @@ void AFpvDronePawn::UpdateDemo(float Dt)
 	if (DemoShots == 0 && DemoTime > 4.0f) Shot(TEXT("FpvShot_fpv.png"));
 	if (DemoShots == 1 && DemoTime > 4.2f) bChase = true;
 	if (DemoShots == 1 && DemoTime > 5.4f) Shot(TEXT("FpvShot_chase.png"));
-	if (DemoShots == 2 && DemoTime > 7.0f)
+	// then on into the first pillar: a crash against the level's collision
+	if (Drone->crashed && CrashTime < 0)
+	{
+		CrashTime = DemoTime;
+		UE_LOG(LogFpv, Display, TEXT("Crashed at %.2f s, %.1f m ahead, %.2f m right"), DemoTime, -St.p.z, St.p.x);
+	}
+	if (DemoShots == 2 && CrashTime >= 0 && DemoTime > CrashTime + 0.8f) Shot(TEXT("FpvShot_crash.png"));
+	if (DemoShots == 2 && CrashTime < 0 && DemoTime > 10.0f)
+	{
+		UE_LOG(LogFpv, Warning, TEXT("Demo: no crash by 10 s"));
+		DemoShots++;
+	}
+	if (DemoShots == 3 && DemoTime > FMath::Max(CrashTime, 0.f) + 1.5f)
 	{
 		DemoShots++;
+		UE_LOG(LogFpv, Display, TEXT("Scene collision: %lld overlap queries in the flight"), Scene->Queries);
 		FPlatformMisc::RequestExit(false, TEXT("FpvDemo"));
 	}
+}
+
+bool AFpvDronePawn::CheckSceneCollision()
+{
+	// points all around every box, within a drone's radius of its faces, edges and corners
+	const double R = Config.quad.radius;
+	FRandomStream Rand(1234);
+	auto Between = [&Rand](double Lo, double Hi) { return Lo + (Hi - Lo) * double(Rand.GetFraction()); };
+	int32 Points = 0, Contacts = 0, CountMismatches = 0;
+	double MaxDepth = 0, MaxAngle = 0;
+	std::vector<fpv::Contact> A, B;
+	for (const fpv::AABB& Box : CourseBoxes->boxes())
+	{
+		for (int32 i = 0; i < 300; i++)
+		{
+			const double Lx = Between(Box.min.x - R, Box.max.x + R);
+			const double Ly = Between(FMath::Max(Box.min.y - R, R + 0.01), Box.max.y + R);
+			const double Lz = Between(Box.min.z - R, Box.max.z + R);
+			const fpv::Turn& T = Box.turn;
+			const fpv::Vec3 P{ T.x + Lx * T.cos + Lz * T.sin, Ly, T.z - Lx * T.sin + Lz * T.cos };
+			// leave out centres inside a box: both push out, but either way may be "right"
+			bool bInside = false;
+			for (const fpv::AABB& Other : CourseBoxes->boxes())
+			{
+				const fpv::Turn& U = Other.turn;
+				const double dx = P.x - U.x, dz = P.z - U.z;
+				const double ox = dx * U.cos - dz * U.sin, oz = dx * U.sin + dz * U.cos;
+				if (ox > Other.min.x && ox < Other.max.x && P.y > Other.min.y && P.y < Other.max.y && oz > Other.min.z && oz < Other.max.z) bInside = true;
+			}
+			if (bInside) continue;
+			Points++;
+			const int Na = CourseBoxes->sphereContacts(P, R, A);
+			const int Nb = Scene->sphereContacts(P, R, B);
+			if (Na != Nb)
+			{
+				// a graze of a few tenths of a millimetre can be in one and not the other
+				double Deepest = 0;
+				for (int k = 0; k < Na; k++) Deepest = FMath::Max(Deepest, A[k].depth);
+				for (int k = 0; k < Nb; k++) Deepest = FMath::Max(Deepest, B[k].depth);
+				if (Deepest > 0.002 || FMath::Abs(Na - Nb) > 1)
+				{
+					if (CountMismatches < 5) UE_LOG(LogFpv, Warning, TEXT("Collision check: %d box contacts, %d scene contacts at (%.2f, %.2f, %.2f)"), Na, Nb, P.x, P.y, P.z);
+					CountMismatches++;
+				}
+				continue;
+			}
+			for (int k = 0; k < Na; k++)
+			{
+				// the scene contact pointing the same way
+				int Best = -1;
+				double BestDot = -2;
+				for (int m = 0; m < Nb; m++)
+				{
+					const double Dot = A[k].nx * B[m].nx + A[k].ny * B[m].ny + A[k].nz * B[m].nz;
+					if (Dot > BestDot) BestDot = Dot, Best = m;
+				}
+				Contacts++;
+				MaxDepth = FMath::Max(MaxDepth, FMath::Abs(A[k].depth - B[Best].depth));
+				MaxAngle = FMath::Max(MaxAngle, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(BestDot, -1.0, 1.0))));
+			}
+		}
+	}
+	const bool bOk = CountMismatches == 0 && MaxDepth < 0.005 && MaxAngle < 2;
+	UE_LOG(LogFpv, Display, TEXT("Collision check %s: %d points, %d contacts, depth differs by up to %.2f mm, direction by up to %.2f deg, %d count mismatches"),
+		bOk ? TEXT("PASSED") : TEXT("FAILED"), Points, Contacts, MaxDepth * 1000, MaxAngle, CountMismatches);
+	return bOk;
 }

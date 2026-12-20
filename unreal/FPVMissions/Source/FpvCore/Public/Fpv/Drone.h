@@ -58,8 +58,8 @@ public:
 	/** Put the drone back on the ground at pos, facing yaw (0 = -z), disarmed. */
 	void reset(const Vec3& pos, double yaw);
 	/** Back on the floor just before where it crashed, upright and disarmed. */
-	void continueHere(const CollisionWorld& world, const Vec3& start, double startYaw);
-	void step(double dt, const Sticks& sticks, bool armSwitch, const CollisionWorld& world);
+	void continueHere(const World& world, const Vec3& start, double startYaw);
+	void step(double dt, const Sticks& sticks, bool armSwitch, const World& world);
 	void crash();
 
 private:
@@ -68,12 +68,12 @@ private:
 		double x, y, z, yaw, t;
 	};
 
-	void updateTrail(double dt, const CollisionWorld& world);
+	void updateTrail(double dt, const World& world);
 	void updateArming(bool armSwitch, double throttle);
 	void updateGForce(double dt);
-	void brush(double dt, const CollisionWorld& world);
+	void brush(double dt, const World& world);
 	double shake();
-	void collide(double dt, const CollisionWorld& world);
+	void collide(double dt, const World& world);
 	void losePower();
 
 	const FlightConfig& cfg;
