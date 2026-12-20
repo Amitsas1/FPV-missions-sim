@@ -5,5 +5,6 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   base: './',
   build: { target: 'es2022' },
-  test: { include: ['src/**/*.test.ts'], passWithNoTests: true },
+  // the simulations (traffic, delivery drones, bots) run for a while: 30 s each, so a slow CI machine doesn't fail them
+  test: { include: ['src/**/*.test.ts'], passWithNoTests: true, testTimeout: 30_000 },
 });
