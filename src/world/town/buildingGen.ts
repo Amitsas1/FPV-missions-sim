@@ -3,7 +3,7 @@ import { type Built, type Part, addPoly, addWall, emptyBuilt } from './built';
 import { Frame } from './frame';
 import { garageParts } from './garage';
 import { archHead, stainedGlass } from './arches';
-import { type Face, HOUSE_COLOURS, churchDome, houseParts, houseRandom, roofClutter, wallFaces } from './houses';
+import { type Face, HOUSE_COLOURS, MINARET, churchDome, houseParts, houseRandom, minaret, roofClutter, wallFaces } from './houses';
 import { CEILING_PAINT, INTERIOR_PAINTS, buildInterior, planInterior, stairZone } from './interiors';
 import type { BuildingSpec, Side, TownLayout } from './layout';
 import { type Place, placeBox, placeTurn } from './place';
@@ -260,11 +260,24 @@ function shellParts(spec: BuildingSpec, out: Built): void {
   parts.push({ b: box(spec.x0, h - 0.3, spec.z0, spec.x1, h - 0.24, spec.z1), colour: SLAB_COLOUR, solid: true, drawn: true });
   parts.push({ b: box(spec.x0, h - 0.24, spec.z0, spec.x1, h, spec.z1), colour: spec.roof, solid: true, drawn: true });
   if (tall) {
-    // the church: a dome over the middle of the nave
+    // the church: a dome over the middle of the nave, and a tall minaret on the roof's front corner
     churchDome(out, (spec.x0 + spec.x1) / 2, (spec.z0 + spec.z1) / 2, h, 3.4, spec.colour, CHURCH_DOME);
+    const [mx, mz] = minaretSpot(spec);
+    minaret(out, mx, mz, h, spec.colour, CHURCH_DOME, HOUSE_COLOURS.dressed);
   } else {
     roofClutter(out, spec, spec.x0, spec.z0, spec.x1, spec.z1, h, houseRandom(spec.id), spec.colour);
   }
+}
+
+/**
+ * Where the church's minaret stands on its roof, in the building's own
+ * coordinates: the front corner on its left (west when it faces the square),
+ * in just far enough that its balcony stays over the roof.
+ */
+export function minaretSpot(spec: BuildingSpec): [number, number] {
+  const half = MINARET.balcony + 0.05;
+  const front = spec.front === 's' ? spec.z1 - half : spec.front === 'n' ? spec.z0 + half : (spec.z0 + spec.z1) / 2;
+  return [spec.x0 + half, front];
 }
 
 /** The church dome's pale lead-and-plaster colour. */

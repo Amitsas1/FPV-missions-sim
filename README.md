@@ -38,7 +38,8 @@ never).
 
 You start on the south side of the square, facing north. Around you:
 
-- **The church square** (44 × 44 m) with a fountain, the **church** on the north side, two **arcades**
+- **The church square** (44 × 44 m) with a fountain, the **church** on the north side (no cross on its dome, and a tall
+  minaret, about 36 m, on its front corner: the tallest thing in the village), two **arcades**
   to fly under on the west side, and the **bell tower** in the north-east corner: go in at the bottom
   door, zig-zag up the shaft through the holes in two wooden landings, past the bell, and out through the
   belfry.
@@ -54,8 +55,8 @@ You start on the south side of the square, facing north. Around you:
   arch (1.4 m wide, 2.6 m high) between the front and back room. Stairs with a gap beside them lead to the
   next floor. The furniture is real 3D models (sofas, armchairs, rugs, kitchen tables and chairs, beds,
   café tables with plastic chairs, shop shelves, crates, plants); everything you see is solid. Upstairs,
-  fly out through a balcony door. The church has pews, a red carpet up the aisle, two rows of columns to
-  slalom, chandeliers and an altar at the back; its round-topped windows are coloured glass (solid), and
+  fly out through a balcony door. The church's floor is covered in rows of prayer rugs (burgundy, brown,
+  green and yellow), with two rows of columns to slalom, chandeliers and the altar on a step at the back; its round-topped windows are coloured glass (solid), and
   its doors are arched.
 - **The parking garage** on the Main road at the east edge of the village, its entrance on the road:
   three open decks on a grid of columns, parked cars, and a ramp up to each level. Climb all the ramps
@@ -241,7 +242,7 @@ over the streets and roofs, every link between them checked clear of walls, leav
   village as data: where every building stands, its angle, height and level plot), `place.ts` (turning
   and raising a building onto its plot),
   `buildingGen.ts` (buildings → walls with door and window holes, floors, roofs), `houses.ts` (the
-  village houses' styles: walls, windows, hip roofs, balconies, the roof clutter, the church dome),
+  village houses' styles: walls, windows, hip roofs, balconies, the roof clutter, the church dome and minaret),
   `trees.ts` (where the trees grow, their trunks and canopies), `clutter.ts` (where the parked cars,
   power poles and wires, bins, junk, rubble, café terrace, benches, market stalls and string lights
   go), `cars.ts` and `moped.ts` (the cars and mopeds, built in code), `traffic.ts` (the traffic's loop,

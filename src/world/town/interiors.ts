@@ -591,9 +591,55 @@ function rug(out: Built, f: Frame, r: LRect, floorY: number, border: number, fie
 }
 
 /**
- * The church: pews either side of the aisle, a red carpet up the aisle,
- * columns down both sides, the altar on a step at the back with plants
- * beside it, and chandeliers down the nave.
+ * Prayer rugs' colours: border, field and the arch at the head, one set per
+ * colour (burgundy, brown, green and yellow).
+ */
+export const PRAYER_RUGS: readonly (readonly [number, number, number])[] = [
+  [0xc9a23a, 0x6e1a2a, 0xc9a23a],
+  [0x2f5a35, 0x6b4423, 0xc9a23a],
+  [0xc9a23a, 0x2f5a35, 0x6e1a2a],
+  [0x6e1a2a, 0xc9a23a, 0x2f5a35],
+];
+
+/** One prayer rug's size, metres: across and deep (from foot to head). */
+const PRAYER_RUG = { w: 0.95, d: 1.3, gap: 0.04 };
+
+/**
+ * Rows of prayer rugs filling a floor, each with a border, a field and a
+ * pointed arch at its head (towards the back); each row a different colour
+ * and the next rug along shifted one colour on (drawn only).
+ */
+function prayerRugs(out: Built, f: Frame, r: LRect): void {
+  const { w, d, gap } = PRAYER_RUG;
+  const across = Math.floor((r.a1 - r.a0 + gap) / (w + gap));
+  const rows = Math.floor((r.b1 - r.b0 + gap) / (d + gap));
+  const a0 = (r.a0 + r.a1) / 2 - (across * (w + gap) - gap) / 2;
+  const b0 = r.b1 - (rows * (d + gap) - gap);
+  // under the rugs, one big carpet so the gaps between them show colour too
+  floorRect(out, f, { a0: a0 - 0.08, a1: a0 + across * (w + gap) - gap + 0.08, b0: b0 - 0.08, b1: r.b1 + 0.08 }, 0.022, PRAYER_RUGS[0][1]);
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < across; i++) {
+      const [border, field, arch] = PRAYER_RUGS[(i + j) % PRAYER_RUGS.length];
+      const rug: LRect = { a0: a0 + i * (w + gap), a1: a0 + i * (w + gap) + w, b0: b0 + j * (d + gap), b1: b0 + j * (d + gap) + d };
+      floorRect(out, f, rug, 0.026, border);
+      const inner = shrink(rug, 0.08);
+      floorRect(out, f, inner, 0.028, field);
+      // the arch at the head: a pointed niche shape
+      const ca = (inner.a0 + inner.a1) / 2;
+      const hw = (inner.a1 - inner.a0) * 0.3;
+      const top = inner.b1 - 0.1;
+      const shoulder = top - 0.22;
+      const foot = top - 0.62;
+      const y = 0.03;
+      addPoly(out, [f.local(ca - hw, foot, y), f.local(ca + hw, foot, y), f.local(ca + hw, shoulder, y), f.local(ca, top, y), f.local(ca - hw, shoulder, y)], [0, 1, 0], arch, true);
+    }
+  }
+}
+
+/**
+ * The church: its floor covered in rows of coloured prayer rugs, columns
+ * down both sides, the altar on a step at the back with plants beside it, and
+ * chandeliers down the hall.
  */
 function church(out: Built, f: Frame, p: InteriorPlan): void {
   const t = p.wallT;
@@ -615,24 +661,11 @@ function church(out: Built, f: Frame, p: InteriorPlan): void {
     placeModel(out, f, model('plant', s, 0, [0, -1]), 0.4);
   }
 
-  // pews: a seat and a backrest, rows from near the door to the altar step
-  let lastPew = t + 3.0;
-  for (let b = t + 3.0; b + 0.5 <= backB - 4.5; b += 1.1) {
-    lastPew = b + 0.53;
-    for (const [a0, a1] of [
-      [Math.max(room.a0 + 1.0, d - 7.2), d - 1.2],
-      [d + 1.2, Math.min(room.a1 - 1.0, d + 7.2)],
-    ]) {
-      if (a1 - a0 < 1) continue;
-      addBox(out, f.box(a0, a1, b, b + 0.45, 0, 0.45), C.pew);
-      addBox(out, f.box(a0, a1, b + 0.45, b + 0.53, 0, 0.95), C.pew);
-    }
-  }
-  // the carpet up the aisle to the altar step
-  const carpet: LRect = { a0: d - 0.7, a1: d + 0.7, b0: t + 0.6, b1: step.b0 - 0.05 };
-  floorRect(out, f, carpet, 0.026, RUG_COLOURS.gold);
-  floorRect(out, f, shrink(carpet, 0.1), 0.028, RUG_COLOURS.red);
-  // columns down both sides of the pews, floor to ceiling: a slalom
+  // the floor covered in rows of prayer rugs, from near the door to the step
+  const hall: LRect = { a0: room.a0 + 0.3, a1: room.a1 - 0.3, b0: t + 0.6, b1: step.b0 - 0.15 };
+  prayerRugs(out, f, hall);
+  const lastRow = hall.b1 - 2;
+  // columns down both sides of the hall, floor to ceiling: a slalom
   for (const a of [d - 7.9, d + 7.9, d - 13.5, d + 13.5]) {
     if (a - 0.35 < room.a0 + 0.5 || a + 0.35 > room.a1 - 0.5) continue;
     for (let b = t + 2.2; b + 0.7 <= backB - 1.0; b += 3.4) {
@@ -640,5 +673,5 @@ function church(out: Built, f: Frame, p: InteriorPlan): void {
     }
   }
   // big chandeliers down the nave, high over the aisle
-  for (const b of [t + 4.0, (t + 4.0 + lastPew) / 2, lastPew]) chandelier(out, f, d, b, ceiling, 1.8);
+  for (const b of [t + 4.0, (t + 4.0 + lastRow) / 2, lastRow]) chandelier(out, f, d, b, ceiling, 1.8);
 }
