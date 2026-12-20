@@ -122,16 +122,18 @@ def import_ph_model(key):
     return mesh
 
 
-def setup_mesh(mesh, nanite=False, collision=None, foliage=False):
-    """collision: None, 'box', 'complex' (the mesh itself) or 'convex' (a few hulls)."""
+def setup_mesh(mesh, nanite=False, collision=None, foliage=None):
+    """collision: None, 'box', 'complex' (the mesh itself) or 'convex' (a few hulls).
+    foliage: None, 'area' or 'voxel': how Nanite keeps thin leaves and needles from thinning away
+    as it simplifies the tree with distance (voxels hold a far forest's volume best)."""
     ns = mesh.get_editor_property("nanite_settings")
     ns.enabled = nanite
     if foliage:
-        # keeps thin leaves and needles from thinning away as Nanite simplifies the tree with distance
+        mode = unreal.NaniteShapePreservation.VOXELIZE if foliage == "voxel" else unreal.NaniteShapePreservation.PRESERVE_AREA
         try:
-            ns.set_editor_property("preserve_area", True)
+            ns.set_editor_property("shape_preservation", mode)
         except Exception as e:
-            log(f"{mesh.get_name()}: preserve_area: {e}")
+            log(f"{mesh.get_name()}: shape_preservation: {e}")
     meshes_sub.set_nanite_settings(mesh, ns, True)
     meshes_sub.remove_collisions(mesh)
     if collision == "box":
@@ -320,22 +322,11 @@ def foliage_material(tex):
 
 
 def far_material(tex, colours, layout):
-    """M_Far: the far land's colours (kit.py's far_color.png, laid over the land by world position),
-    broken up by a ground texture."""
+    """M_Far: the far land's colours (kit.py's far_color.png, laid over the land by the mesh's second
+    UV set), broken up by a ground texture."""
     m = new_material("M_Far")
-    # the picture covers village x -7000..9000 (Unreal Y) and y -7000..8000 (Unreal X), metres
-    s = layout["size"] / 2
-    x0, x1, y0, y1 = (-7000 - s) * 100, (9000 - s) * 100, (-7000 - s) * 100, (8000 - s) * 100
-    wp = node(m, unreal.MaterialExpressionWorldPosition, -1400, -300)
-    ux = node(m, unreal.MaterialExpressionComponentMask, -1200, -350, r=False, g=True, b=False, a=False)
-    vx = node(m, unreal.MaterialExpressionComponentMask, -1200, -200, r=True, g=False, b=False, a=False)
-    link(wp, "", ux, "")
-    link(wp, "", vx, "")
-    u = mul(m, add(m, ux, "", const(m, -x0, -1100, -420), "", -1000, -380), "", const(m, 1 / (x1 - x0), -1000, -460), "", -850, -380)
-    v = mul(m, add(m, vx, "", const(m, -y0, -1100, -250), "", -1000, -220), "", const(m, 1 / (y1 - y0), -1000, -300), "", -850, -220)
-    uv = node(m, unreal.MaterialExpressionAppendVector, -700, -300)
-    link(u, "", uv, "A")
-    link(v, "", uv, "B")
+    # the mesh's second UV set (kit.py) says where each point is in the picture
+    uv = node(m, unreal.MaterialExpressionTextureCoordinate, -700, -300, coordinate_index=1)
     c = node(m, unreal.MaterialExpressionTextureSample, -550, -300, texture=colours)
     link(uv, "", c, "UVs")
     tc = node(m, unreal.MaterialExpressionTextureCoordinate, -900, 100)
@@ -639,6 +630,7 @@ def build():
         setup_mesh(mesh, nanite=nanite, collision=coll)
         assign_slots(mesh, mats)
         km[name] = mesh
+    log(f"far land UV sets: {km['far'].get_num_uv_channels(0)} (M_Far reads the second)")
     # the cypress cards get the foliage material with the texture Blender drew
     sprig = assets_of(f"{ROOT}/Meshes/cypress", unreal.Texture2D)
     if sprig:
@@ -655,7 +647,7 @@ def build():
         mesh = import_ph_model(key)
         solid = key in ("boulder", "boulders", "chair")
         setup_mesh(mesh, nanite=key != "chair", collision="complex" if solid else None,
-                   foliage=key in ("olive_a", "olive_b", "olive_c", "pine", "shrub"))
+                   foliage={"pine": "voxel", "olive_a": "area", "olive_b": "area", "olive_c": "area", "shrub": "area"}.get(key))
         scan_slots(key, mesh, m_scan, m_leaves)
         ph[key] = mesh
         log(f"model {key}: height {mesh_height(mesh) / 100:.2f} m")

@@ -873,6 +873,13 @@ def far_land(name):
     loops = quads.ravel()
     uv = np.stack([verts[loops, 0] / 100.0, verts[loops, 1] / 100.0], axis=1).astype(np.float32)
     lay.data.foreach_set("uv", uv.ravel())
+    # second UV set: where each point is in far_color.png (u west to east, v south to north from the
+    # picture's top row; the glTF export turns v over, so it is written turned over here)
+    pic = me.uv_layers.new(name="Picture")
+    px = ((X.ravel()[loops] - xs[0]) / step + 0.5) / nx  # the centre of the point's pixel
+    py = ((Y.ravel()[loops] - ys[0]) / step + 0.5) / ny
+    pic.data.foreach_set("uv", np.stack([px, 1.0 - py], axis=1).astype(np.float32).ravel())
+    me.uv_layers.active = lay
     me.materials.append(mat("far"))
     ob = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(ob)
