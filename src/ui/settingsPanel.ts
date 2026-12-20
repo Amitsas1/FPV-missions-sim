@@ -31,6 +31,7 @@ const FIELDS: { title: string; fields: Field[] }[] = [
       { key: 'tagAggression', label: 'Aggression (hide → hunt)', kind: 'range', min: 0, max: 100, step: 5, unit: '%' },
       { key: 'tagReaction', label: 'Reaction time', kind: 'range', min: 0.1, max: 1, step: 0.05, unit: ' s' },
       { key: 'tagBots', label: 'How many bots', kind: 'range', min: 1, max: 7, step: 1, unit: '' },
+      { key: 'deliverySpeed', label: 'Delivery drones\' top speed', kind: 'range', min: 20, max: 60, step: 5, unit: ' km/h' },
       { key: 'sound', label: 'Sounds', kind: 'toggle' },
     ],
   },

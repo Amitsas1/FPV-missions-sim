@@ -96,6 +96,7 @@ async function start(): Promise<void> {
     drone.controller.airMode = s.airMode;
     drone.toughness = s.crashes;
     tag.setToughness(s.crashes);
+    level.deliveries.setSpeed(s.deliverySpeed);
     drone.battery.drain = s.battery;
     input.gamepad.stickMode = s.stickMode;
     input.gamepad.throttleStyle = s.throttleStyle;

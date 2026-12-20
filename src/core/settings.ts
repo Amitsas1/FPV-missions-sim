@@ -46,6 +46,8 @@ export interface Settings {
   tagAgility: number;
   tagAggression: number;
   tagReaction: number;
+  /** Delivery drones' top speed, km/h (20–60 in steps of 5). */
+  deliverySpeed: number;
   /** Touch sticks: radius, and distance from the side and bottom edges (CSS px). */
   stickSize: number;
   stickInsetX: number;
@@ -77,6 +79,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   tagAgility: 50,
   tagAggression: 60,
   tagReaction: 0.3,
+  deliverySpeed: 25,
   stickSize: 70,
   stickInsetX: 40,
   stickInsetY: 30,
@@ -178,6 +181,7 @@ export function sanitize(s: Settings): Settings {
     tagAgility: Math.round(num(s.tagAgility, 0, 100, DEFAULT_SETTINGS.tagAgility)),
     tagAggression: Math.round(num(s.tagAggression, 0, 100, DEFAULT_SETTINGS.tagAggression)),
     tagReaction: Math.round(num(s.tagReaction, 0.1, 1, DEFAULT_SETTINGS.tagReaction) * 100) / 100,
+    deliverySpeed: Math.round(num(s.deliverySpeed, 20, 60, DEFAULT_SETTINGS.deliverySpeed) / 5) * 5,
     stickSize: num(s.stickSize, 45, 120, DEFAULT_SETTINGS.stickSize),
     stickInsetX: num(s.stickInsetX, 0, 250, DEFAULT_SETTINGS.stickInsetX),
     stickInsetY: num(s.stickInsetY, 0, 200, DEFAULT_SETTINGS.stickInsetY),

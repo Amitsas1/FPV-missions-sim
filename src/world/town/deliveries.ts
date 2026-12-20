@@ -45,7 +45,12 @@ export const DELIVERY = {
   /** Leaning forward with speed (rad per m/s), and how quickly the tilt follows, s. */
   lean: 0.035,
   tiltEase: 0.6,
+  /** Leaning forward at most, rad (when they fly fast). */
+  leanMost: 0.45,
 };
+
+/** The speed setting: slowest, usual and fastest top speed, km/h. Everything above is for the usual one. */
+export const DELIVERY_SPEEDS = { min: 20, usual: 25, max: 60 };
 
 /** The solid parts in the drone's own frame (front −z... any way: they are square): its middle is at y = 0. */
 export const DELIVERY_SIZE = {
@@ -290,6 +295,12 @@ export class Deliveries {
   private ground: LandingGround | null = null;
   private readonly lanes = new Map<number, { x: number; z: number }[]>();
   private readonly starts: number[];
+  /**
+   * How much faster than usual they fly (1 = about 25 km/h). Their bends
+   * are the same, so turning gets quicker too: speeds and turn rates grow
+   * with it, speeding up and braking with its square.
+   */
+  private speed = 1;
 
   constructor(routes: DeliveryRouteData[]) {
     this.starts = [];
@@ -358,7 +369,7 @@ export class Deliveries {
     this.game = true;
     this.drones.forEach((d, i) => {
       d.s = this.starts[i];
-      d.v = d.route.limitAt(d.s) * 0.6;
+      d.v = d.route.limitAt(d.s) * 0.6 * this.speed;
       d.wait = 0;
       d.parcel = true;
       d.state = 'fly';
@@ -489,7 +500,7 @@ export class Deliveries {
     const ahead = list.map((d) => {
       const r = d.route;
       if (d.state !== 'fly' && d.state !== 'seek') return [{ x: d.x, y: d.y, z: d.z, along: 0 }];
-      const look = (d.v * d.v) / (2 * D.brake) + D.lookAhead + R.apart;
+      const look = (d.v * d.v) / (2 * D.brake * this.speed * this.speed) + D.lookAhead + R.apart;
       const pts: { x: number; y: number; z: number; along: number }[] = [{ x: d.x, y: d.y, z: d.z, along: 0 }];
       for (let k = (r.index(d.s) + 1) % r.n, n = 0; n < r.n; k = (k + 1) % r.n, n++) {
         const along = r.wrap(r.at[k] - d.s);
@@ -525,6 +536,16 @@ export class Deliveries {
     }
   }
 
+  /** Top speed in km/h (DELIVERY_SPEEDS.min to max). */
+  setSpeed(kmh: number): void {
+    const S = DELIVERY_SPEEDS;
+    this.speed = Math.max(S.min, Math.min(S.max, kmh)) / S.usual;
+  }
+
+  get topSpeed(): number {
+    return DELIVERY.top * this.speed;
+  }
+
   step(dt: number): void {
     const D = DELIVERY;
     this.lookClock -= dt;
@@ -550,6 +571,8 @@ export class Deliveries {
   private fly(d: DeliveryDrone, dt: number, looking: boolean): void {
     const D = DELIVERY;
     const r = d.route;
+    const f = this.speed;
+    const brakeAt = D.brake * f * f;
     let sink = 0;
     if (d.wait > 0) {
       // hovering at a stop: sink to lower the parcel, then climb back
@@ -557,13 +580,13 @@ export class Deliveries {
       sink = D.drop * Math.sin((Math.PI * (D.wait - d.wait)) / D.wait);
       if (d.wait === 0) d.next = (d.next + 1) % r.stops.length;
     } else {
-      let target = Math.min(r.limitAt(d.s), r.limitAt(d.s + 1));
+      let target = Math.min(r.limitAt(d.s), r.limitAt(d.s + 1)) * f;
       // where it must stop next: a delivery, or the place it is going to land
       let toStop = Infinity;
       if (d.state === 'seek') {
         if (Number.isNaN(d.landS) && looking) {
           // can it land where it would stop if it started braking now?
-          const at = r.wrap(d.s + (d.v * d.v) / (2 * D.brake) + 0.5);
+          const at = r.wrap(d.s + (d.v * d.v) / (2 * brakeAt) + 0.5);
           r.pose(at, pose);
           const y = this.landingAt(pose.x, pose.y, pose.z, d);
           if (y !== null) {
@@ -577,17 +600,17 @@ export class Deliveries {
         // just left it (the only stop on the loop): next time round
         if (toStop < 1e-6) toStop = r.length;
       }
-      if (toStop < Infinity) target = Math.min(target, Math.max(0.25, Math.sqrt(2 * D.brake * toStop)));
+      if (toStop < Infinity) target = Math.min(target, Math.max(0.25, Math.sqrt(2 * brakeAt * toStop)));
       // another delivery drone in the way: wait behind it
-      let brake = D.brake * 1.5;
+      let brake = brakeAt * 1.5;
       if (d.clear < Infinity) {
         const room = d.clear - D.keep;
-        const most = room > 0 ? Math.sqrt(2 * D.brake * room) : 0;
-        if (most < d.v - 0.5) brake = D.hardBrake;
+        const most = room > 0 ? Math.sqrt(2 * brakeAt * room) : 0;
+        if (most < d.v - 0.5) brake = D.hardBrake * f * f;
         target = Math.min(target, most);
       }
       const dv = target - d.v;
-      d.v = Math.max(0, d.v + Math.max(-brake * dt, Math.min(D.accel * dt, dv)));
+      d.v = Math.max(0, d.v + Math.max(-brake * dt, Math.min(D.accel * f * f * dt, dv)));
       const ds = d.v * dt;
       if (ds >= toStop && d.state === 'seek') {
         // there: down it goes
@@ -605,13 +628,13 @@ export class Deliveries {
     r.pose(d.s, pose);
     // the body turns towards where it is going, never faster than its turn rate
     const turn = angleDiff(pose.yaw, d.yaw);
-    const most = D.turnRate * 1.3 * dt;
+    const most = D.turnRate * f * 1.3 * dt;
     d.yaw += Math.max(-most, Math.min(most, turn));
     this.place(d, pose.x, pose.y - sink, pose.z);
     // tilt: forward with speed and when speeding up, sideways into a bend
     const i = r.index(d.s);
     const k = angleDiff(r.yaw[(i + 1) % r.n], r.yaw[i]) / Math.max(r.dist(i, (i + 1) % r.n), 0.2);
-    this.tilt(d, D.lean * d.v, Math.atan((d.v * d.v * k) / 9.81), dt);
+    this.tilt(d, Math.min(D.leanMost, D.lean * d.v), Math.atan((d.v * d.v * k) / 9.81), dt);
   }
 
   /** Straight down to land, sitting landed, or straight back up to its loop. */
