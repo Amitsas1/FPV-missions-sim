@@ -155,11 +155,13 @@ def far_detail(x, y):
     y = np.asarray(y, dtype=np.float64)
     out_d = np.maximum(np.maximum(-x, x - SIZE), np.maximum(-y, y - SIZE))
     w = smoothstep(20, 320, out_d) * smoothstep(-3700, -3000, x)
-    # ridged noise: sharp crests, rounded gullies, running more down the slope (east-west) than across it
+    # ridged noise: crests and gullies, running more down the slope (east-west) than across it. Rounded at the
+    # crest and lower than at first: tall knife-edged ridges lit on one side by the low sun and dark on the other
+    # streaked the hills in long beige and green bands, like dunes
     d = 0.0
-    for scale, amp, seed in ((700, 38.0, 501), (300, 17.0, 502), (130, 7.0, 503), (60, 2.5, 504)):
-        n = wnoise(x * 0.6, y, scale, SEED + seed)
-        d = d + amp * (0.45 - np.abs(n))
+    for scale, amp, seed in ((700, 26.0, 501), (300, 11.0, 502), (130, 4.5, 503), (60, 1.8, 504)):
+        n = wnoise(x * 0.75, y, scale, SEED + seed)
+        d = d + amp * (0.45 - np.sqrt(n * n + 0.015))
     # bigger in the mountains to the east
     d = d * (0.6 + 0.8 * smoothstep(-1500, 4000, x))
     return w * d
@@ -187,8 +189,9 @@ def far_colour(X, Y, Z, step):
     gully = smoothstep(0.004, 0.03, lap)
     rng = np.random.default_rng(SEED + 7)
     speck = rng.random(Z.shape)  # one value per 25 m: clumps of shrubs and trees
-    maquis = np.array([0.055, 0.07, 0.036])
-    garrigue = np.array([0.11, 0.11, 0.08])
+    # greener than they read on paper: the low, warm sun turns olive and grey-green to khaki on the lit slopes
+    maquis = np.array([0.045, 0.068, 0.028])
+    garrigue = np.array([0.085, 0.095, 0.058])
     lime = np.array([0.27, 0.26, 0.23])
     pine = np.array([0.025, 0.04, 0.02])
     straw = np.array([0.19, 0.165, 0.11])
