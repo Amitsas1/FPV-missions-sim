@@ -188,7 +188,7 @@ export class Bot {
     if (this.phase === 'down') {
       this.downClock += dt;
       if (this.downClock >= BOT.downTime) {
-        d.continueHere(this.world, this.start, this.startYaw);
+        d.continueHere(this.world, this.start, this.startYaw, false);
         this.arm();
         this.onContinue?.();
       }

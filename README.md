@@ -109,7 +109,10 @@ load after the village; until then plain boxes stand in for them.
 crashes when it hits something hard, straight on (Settings → Crashes: Easy never crashes, Normal above
 about 17 km/h, Hard above about 13 km/h), or lies upside down for a moment. To carry on from just
 before the crash: press R, B on the gamepad, tap RESET on the phone, or flip the radio's arm switch off
-and on. To go back to the start: Shift+R, hold B, or hold RESET.
+and on. The quad is put down on the floor straight below that spot (the ground, a floor inside, or a roof),
+never left in the air; if the ground there slopes, on the nearest level patch within 5 m that it can see
+from there, so it doesn't slide or roll away. Sitting disarmed, it grips the ground like a real quad on grass
+(slopes up to about 30°). To go back to the start: Shift+R, hold B, or hold RESET.
 
 **The OSD** is laid out like Betaflight's: flight mode (AIR / ACRO / ANGL), height, g-force and speed top left,
 the craft name top centre, the battery top right, the FLY and ON timers bottom left, and side bars with an
