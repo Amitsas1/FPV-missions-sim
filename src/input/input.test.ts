@@ -129,6 +129,19 @@ describe('continue or start again after a crash', () => {
     delete old.crashes;
     expect(sanitize(old as Settings).crashes).toBe('normal');
   });
+
+  it('keeps the delivery drone speed between 20 and 60 km/h in steps of 5 (25 by default and for old saves)', () => {
+    const speed = (v: unknown) => sanitize({ ...DEFAULT_SETTINGS, deliverySpeed: v } as unknown as Settings).deliverySpeed;
+    expect(DEFAULT_SETTINGS.deliverySpeed).toBe(25);
+    expect(speed(45)).toBe(45);
+    expect(speed(43)).toBe(45);
+    expect(speed(5)).toBe(20);
+    expect(speed(200)).toBe(60);
+    expect(speed('fast')).toBe(25);
+    const old = { ...DEFAULT_SETTINGS } as Partial<Settings>;
+    delete old.deliverySpeed;
+    expect(sanitize(old as Settings).deliverySpeed).toBe(25);
+  });
 });
 
 describe('the balloon hunt hint', () => {

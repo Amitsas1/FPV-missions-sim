@@ -81,7 +81,9 @@ You start on the south side of the square, facing north. Around you:
   cardboard parcel hanging under each) fly loops through the streets and round the houses, 4–9 m up,
   in free flight and every mission. They never change direction quickly: every bend has a speed limit
   (no faster than about 37° of turn a second), they speed up and brake gently, and their top speed is
-  25 km/h. Now and then one stops for 3 s and sinks a little to deliver its parcel. Like the cars, **a
+  25 km/h. You can change that top speed in Settings → Missions → "Delivery drones' top speed", from
+  20 to 60 km/h in steps of 5. Their loops and bends stay the same, so faster drones also turn faster
+  and brake harder (at 60 km/h, up to about 90° of turn a second). Now and then one stops for 3 s and sinks a little to deliver its parcel. Like the cars, **a
   delivery drone is a wall that moves**: a hard hit crashes (its speed counts too: one flying into you at
   full speed is a crash on Normal), a light touch pushes you away, and they don't swerve. They give way to
   each other at crossings and queue behind each other, and their loops never meet head-on. In the

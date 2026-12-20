@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cloneConfig } from '../../flight/config';
 import { Drone } from '../../game/drone';
 import { CollisionWorld } from '../collision';
-import { DELIVERY, DELIVERY_ROOM, DELIVERY_SIZE, Deliveries, type DeliveryRouteData, DeliveryRoute, LANDING, angleDiff, deliveryClear, deliveryGround } from './deliveries';
+import { DELIVERY, DELIVERY_ROOM, DELIVERY_SPEEDS, DELIVERY_SIZE, Deliveries, type DeliveryRouteData, DeliveryRoute, LANDING, angleDiff, deliveryClear, deliveryGround } from './deliveries';
 import { createVillage } from './layout';
 import { villageRoute } from './traffic';
 import ROUTES from './deliveries.json';
@@ -110,9 +110,10 @@ describe('delivery drone loops', () => {
   });
 });
 
-describe('delivery drones flying', () => {
-  it('go round and round for ten minutes: slow, turning gently, stopping to deliver, never bumping into each other', () => {
+/** Fly the six for a while at a top speed (km/h) and measure them. */
+function flyAll(kmh: number, seconds: number) {
     const d = new Deliveries(routes);
+    d.setSpeed(kmh);
     const dt = 0.01;
     const laps = d.drones.map(() => 0);
     const stops = d.drones.map(() => 0);
@@ -124,7 +125,7 @@ describe('delivery drones flying', () => {
     let closest = Infinity;
     const vOld = d.drones.map(() => ({ x: 0, y: 0, z: 0 }));
     const ticks = d.drones.map(() => 0);
-    for (let t = 0; t < 600; t += dt) {
+    for (let t = 0; t < seconds; t += dt) {
       d.step(dt);
       d.drones.forEach((q, i) => {
         const m = q.mover;
@@ -151,6 +152,12 @@ describe('delivery drones flying', () => {
         }
       }
     }
+    return { d, maxSpeed, maxTurn, maxAcc, closest, laps, stops };
+}
+
+describe('delivery drones flying', () => {
+  it('go round and round for ten minutes: slow, turning gently, stopping to deliver, never bumping into each other', () => {
+    const { maxSpeed, maxTurn, maxAcc, closest, laps, stops } = flyAll(DELIVERY_SPEEDS.usual, 600);
     expect(maxSpeed).toBeLessThanOrEqual(DELIVERY.top + 0.05);
     expect(maxTurn).toBeLessThanOrEqual(DELIVERY.turnRate * 1.31);
     // never a jerk sideways or a sudden stop (bar braking hard for another in the way)
@@ -158,6 +165,26 @@ describe('delivery drones flying', () => {
     expect(closest).toBeGreaterThan(2 * DELIVERY_SIZE.half * Math.SQRT2);
     for (const n of laps) expect(n).toBeGreaterThanOrEqual(1);
     for (const n of stops) expect(n).toBeGreaterThanOrEqual(2);
+  });
+
+  it('set to 60 km/h: faster, turning quicker in step, still stopping and never bumping into each other', () => {
+    const f = DELIVERY_SPEEDS.max / DELIVERY_SPEEDS.usual;
+    const { d, maxSpeed, maxTurn, maxAcc, closest, laps, stops } = flyAll(DELIVERY_SPEEDS.max, 300);
+    expect(d.topSpeed * 3.6).toBeCloseTo(60.5, 0);
+    expect(maxSpeed).toBeLessThanOrEqual(DELIVERY.top * f * 1.01);
+    expect(maxSpeed).toBeGreaterThan(DELIVERY.top * 1.8);
+    expect(maxTurn).toBeLessThanOrEqual(DELIVERY.turnRate * f * 1.31);
+    expect(maxAcc).toBeLessThan((DELIVERY.hardBrake + 1) * f * f);
+    expect(closest).toBeGreaterThan(2 * DELIVERY_SIZE.half * Math.SQRT2);
+    for (const n of laps) expect(n).toBeGreaterThanOrEqual(1);
+    for (const n of stops) expect(n).toBeGreaterThanOrEqual(2);
+  });
+
+  it('set to 20 km/h: slower than usual', () => {
+    const { maxSpeed, closest, laps } = flyAll(DELIVERY_SPEEDS.min, 300);
+    expect(maxSpeed).toBeLessThanOrEqual(DELIVERY.top * 0.8 + 0.05);
+    expect(closest).toBeGreaterThan(2 * DELIVERY_SIZE.half * Math.SQRT2);
+    for (const n of laps) expect(n).toBeGreaterThanOrEqual(1);
   });
 });
 
