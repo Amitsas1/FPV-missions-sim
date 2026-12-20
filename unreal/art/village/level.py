@@ -122,10 +122,16 @@ def import_ph_model(key):
     return mesh
 
 
-def setup_mesh(mesh, nanite=False, collision=None):
+def setup_mesh(mesh, nanite=False, collision=None, foliage=False):
     """collision: None, 'box', 'complex' (the mesh itself) or 'convex' (a few hulls)."""
     ns = mesh.get_editor_property("nanite_settings")
     ns.enabled = nanite
+    if foliage:
+        # keeps thin leaves and needles from thinning away as Nanite simplifies the tree with distance
+        try:
+            ns.set_editor_property("preserve_area", True)
+        except Exception as e:
+            log(f"{mesh.get_name()}: preserve_area: {e}")
     meshes_sub.set_nanite_settings(mesh, ns, True)
     meshes_sub.remove_collisions(mesh)
     if collision == "box":
@@ -610,6 +616,9 @@ def build():
     import_file(os.path.join(SRC, "far_color.png"), folder, "T_FarColor")
     far_colours = lib.load_asset(f"{folder}/T_FarColor")
     far_colours.set_editor_property("srgb", True)
+    # read by world position, not by the mesh's UVs: the streamer would keep only its tiniest mip (one beige average)
+    far_colours.set_editor_property("never_stream", True)
+    far_colours.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
     far_colours.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
     far_colours.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
     lib.save_asset(far_colours.get_path_name())
@@ -645,7 +654,8 @@ def build():
     for key in MODELS:
         mesh = import_ph_model(key)
         solid = key in ("boulder", "boulders", "chair")
-        setup_mesh(mesh, nanite=key != "chair", collision="complex" if solid else None)
+        setup_mesh(mesh, nanite=key != "chair", collision="complex" if solid else None,
+                   foliage=key in ("olive_a", "olive_b", "olive_c", "pine", "shrub"))
         scan_slots(key, mesh, m_scan, m_leaves)
         ph[key] = mesh
         log(f"model {key}: height {mesh_height(mesh) / 100:.2f} m")
