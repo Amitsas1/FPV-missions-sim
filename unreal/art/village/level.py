@@ -243,19 +243,17 @@ def flat_material():
     return m
 
 
-def scan_material(name, leaves):
+def scan_material(name, leaves, defaults):
     """M_Scan / M_ScanLeaves: a Poly Haven model's own textures (glTF: OpenGL normals, AO-roughness-metal).
     Leaves are modelled, not cut out of cards: solid, both sides, lit through."""
     m = new_material(name)
     if leaves:
         m.set_editor_property("two_sided", True)
         m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
-    col = node(m, unreal.MaterialExpressionTextureSampleParameter2D, -700, -200, parameter_name="Color",
-               sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
-    nor = node(m, unreal.MaterialExpressionTextureSampleParameter2D, -700, 100, parameter_name="Normal",
-               sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
-    arm = node(m, unreal.MaterialExpressionTextureSampleParameter2D, -700, 400, parameter_name="ARM",
-               sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    # a parameter without a texture does not compile: any of ours (set up for its kind) stands in
+    col = tex_param(m, "Color", defaults["color"], "color", -700, -200)
+    nor = tex_param(m, "Normal", defaults["normal"], "normal", -700, 100)
+    arm = tex_param(m, "ARM", defaults["arm"], "arm", -700, 400)
     tint = node(m, unreal.MaterialExpressionVectorParameter, -700, -400, parameter_name="Tint", default_value=unreal.LinearColor(1, 1, 1, 1))
     base = mul(m, col, "RGB", tint, "", -400, -250)
     to(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
@@ -282,6 +280,14 @@ def scan_slots(key, mesh, m_scan, m_leaves):
             log(f"{key}: slot {name} has no imported material to take textures from")
             continue
         tex = {str(p.parameter_info.name): p.parameter_value for p in src.get_editor_property("texture_parameter_values")}
+        # the importer's maps, set up as their kind so the samplers accept them
+        for k, comp in (("NormalTexture", unreal.TextureCompressionSettings.TC_NORMALMAP),
+                        ("MetallicRoughnessTexture", unreal.TextureCompressionSettings.TC_MASKS)):
+            t = tex.get(k)
+            if t and (t.get_editor_property("compression_settings") != comp or t.get_editor_property("srgb")):
+                t.set_editor_property("srgb", False)
+                t.set_editor_property("compression_settings", comp)
+                lib.save_asset(t.get_path_name())
         leaves = "leaves" in name.lower() or key == "shrub"
         mi = instance(m_leaves if leaves else m_scan, f"MI_{key}_{i}",
                       textures={"Color": tex.get("BaseColorTexture"), "Normal": tex.get("NormalTexture"),
@@ -540,9 +546,10 @@ def sky_and_light():
     sc.set_mobility(unreal.ComponentMobility.MOVABLE)
     setp(sc, real_time_capture=True)
     # haze that is thickest down toward the coast and thin up in the village
-    fog = spawn(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 30000), label="HeightFog", folder="Village/Sky")
+    # (the land west of the village is 100-500 m up: thicker haze there hides it in a beige wall)
+    fog = spawn(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 20000), label="HeightFog", folder="Village/Sky")
     fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
-    setp(fc, fog_density=0.02, fog_height_falloff=0.2, enable_volumetric_fog=True,
+    setp(fc, fog_density=0.004, fog_height_falloff=0.2, enable_volumetric_fog=True,
          volumetric_fog_scattering_distribution=0.75, volumetric_fog_extinction_scale=0.6)
     spawn(unreal.VolumetricCloud, unreal.Vector(0, 0, 0), label="Clouds", folder="Village/Sky")
     pp = spawn(unreal.PostProcessVolume, unreal.Vector(0, 0, 0), label="PostProcess", folder="Village/Sky")
@@ -626,7 +633,7 @@ def build():
 
     # --- Poly Haven models (imported once)
     ph = {}
-    m_scan, m_leaves = scan_material("M_Scan", False), scan_material("M_ScanLeaves", True)
+    m_scan, m_leaves = scan_material("M_Scan", False, textures["stone"]), scan_material("M_ScanLeaves", True, textures["stone"])
     for key in MODELS:
         mesh = import_ph_model(key)
         solid = key in ("boulder", "boulders", "chair")
