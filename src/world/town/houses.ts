@@ -476,6 +476,19 @@ export function houseParts(spec: BuildingSpec, out: Built): void {
   const hasShutters = stone || (style === 'tiled' && rand() < 0.6);
   const frame = rand() < 0.75 ? C.frame[0] : C.frame[1];
 
+  // The two shop thresholds stand above the sloping shoulder. The slab
+  // and four steps are collision geometry as well as visible concrete.
+  if (spec.id === 'h222') {
+    addBox(out, box(x0, -1.02, z1, x1, 0.018, z1 + 1.38), C.bare);
+    for (let i = 0; i < 4; i++) {
+      const d = z1 + 1.38 + i * 0.275;
+      addBox(out, box(x0 + 0.08, -1.02, d, x1 - 0.07, -0.15 - i * 0.17, d + 0.275), C.dressed);
+    }
+    for (const x of [x0,0,x1]) {
+      addBox(out, box(x-0.145,0.018,z1+0.12,x+0.145,fh,z1+0.35), C.bare, false);
+    }
+  }
+
   // the body: one solid block; a stone base band along the bottom of plastered houses
   addBox(out, box(x0, 0, z0, x1, h, z1), wall);
   if (!stone && style !== 'bare') addBox(out, box(x0 - 0.04, -0.2, z0 - 0.04, x1 + 0.04, 0.55, z1 + 0.04), C.dressed, false);

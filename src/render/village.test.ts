@@ -1,3 +1,5 @@
+import * as THREE from 'three/webgpu';
+import { inMarket, Produce, relief, streetProps } from './marketFront';
 import { describe, expect, it } from 'vitest';
 import { createVillage } from '../world/town/layout';
 import { TREE_KINDS, TREE_SHAPES } from '../world/town/trees';
@@ -36,5 +38,42 @@ describe('Village demo', () => {
     expect(g.index!.count).toBe(segments * 6 * 6);
     expect(g.getAttribute('position').count).toBe((segments + layout.roads.length) * 7);
     expect(g.index!.array.every(n => n < g.getAttribute('position').count)).toBe(true);
+  });
+});
+
+describe('Market Street detail', () => {
+  it('keeps the 200 metre boundary and shoulder stones off the roadway', () => {
+    const { layout, land } = createVillage();
+    const props = streetProps(layout.buildings, land);
+    expect(inMarket(-100, -180)).toBe(true);
+    expect(inMarket(100, 20)).toBe(true);
+    expect(inMarket(0, 20.01)).toBe(false);
+    expect(props.filter(p => p.kind === 'rock').length).toBeGreaterThan(10);
+    for (const p of props) {
+      expect(land.roadGap(p.x,p.z)).toBeGreaterThan(0);
+      expect(p.size.every(n => n > 0)).toBe(true);
+      if (p.kind === 'rock') expect(inMarket(p.x,p.z)).toBe(true);
+    }
+  });
+
+  it('keeps mirrored panels in their atlas cell and recesses the windows', () => {
+    for (let tile = 0; tile < 8; tile++) for (const flip of [true, false]) {
+      const depths = new Set<number>();
+      relief(tile, flip, 6, points => {
+        for (const [x,h,d] of points) {
+          expect(x >= 0 && x <= 1 && h >= 0 && h <= 1).toBe(true);
+          depths.add(d);
+        }
+      });
+      expect(depths.has(0.108) && depths.has(0.245)).toBe(true);
+    }
+  });
+
+  it('culls individual fruit once the drone leaves the market', () => {
+    const fruit = new Produce();
+    fruit.update(new THREE.Vector3(3, 5, -39));
+    expect(fruit.mesh.count).toBeGreaterThan(100);
+    fruit.update(new THREE.Vector3(0, 95, -39));
+    expect(fruit.mesh.count).toBe(0);
   });
 });

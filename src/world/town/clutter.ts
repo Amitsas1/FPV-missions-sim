@@ -243,7 +243,17 @@ export function placeClutter(layout: TownLayout, land: Terrain, trees: Tree[]): 
       if (Math.abs(hf - hb) > 0.32) return; // not on the steep bits
       const { built } = piece(cx, cz, dx * front, dz * front, Math.min(hf, hb) + 0.02);
       if (kind === 'covered') model(built, 'coveredCar', 0, 0, 0);
-      else addCar(built, kind, CAR_PAINT[Math.floor(rand() * CAR_PAINT.length)], 0, 0, 0);
+      else {
+        const paint = CAR_PAINT[Math.floor(rand() * CAR_PAINT.length)];
+        addCar(built, kind, paint, 0, 0, 0);
+        // A car awaiting repairs outside the workshop. Keep its original
+        // body and cabin colliders, even when the cover has loaded.
+        if (cx > 4 && cx < 8 && cz < -46 && cz > -54) {
+          built.polys.length = 0;
+          for (const part of built.parts) part.drawn = part.furniture = true;
+          built.models.push({ kind: 'coveredCar', yaw: 0, box: box(-W/2,0,-L/2,W/2,carSize(kind)[2],L/2) });
+        }
+      }
       spots.push({ what: kind === 'covered' ? 'coveredCar' : 'car', x: cx, z: cz, r });
     });
   });

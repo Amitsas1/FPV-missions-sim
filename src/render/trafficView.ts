@@ -29,7 +29,7 @@ export class TrafficView {
     const parts = traffic.vehicles.map(({ spec }) => {
       const built = emptyBuilt();
       if (spec.kind === 'moped') addMoped(built, spec.moped!, 0, 0, 0);
-      else addCar(built, spec.kind, spec.paint, 0, 0, 0);
+      else addCar(built, spec.kind, spec.paint, 0, 0, 0, 0, true);
       const data = new MeshData(rgb, look);
       for (const p of built.parts) if (p.drawn) data.box(p.b, p.colour);
       for (const q of built.polys) data.polygon(q.points, q.outward, q.colour);

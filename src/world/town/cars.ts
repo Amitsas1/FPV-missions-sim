@@ -14,7 +14,7 @@ export const CAR_KINDS: readonly CarKind[] = ['hatchback', 'sedan', 'pickup', 'v
 /** Faded paint: mostly white and silver, a few old reds, blues, greens and beiges. */
 export const CAR_PAINT = [0xe6e3dc, 0xe9e7e2, 0xb6b9bb, 0xa9adb0, 0x8f3a31, 0x2e3b50, 0xc4b08a, 0x5b6b52, 0x6b6e70, 0x8ea3b2, 0xd9cfa8] as const;
 /** Windows, tyres, bumpers, lights and number plates. */
-export const CAR_TRIM = { glass: 0x1c2126, tyre: 0x1f1f1f, bumper: 0x34363a, front: 0xf2f0e6, rear: 0x9a1f1a, plate: 0xeeeeea, bed: 0x2b2a28 } as const;
+export const CAR_TRIM = { glass: 0x39454b, tyre: 0x1f1f1f, bumper: 0x34363a, front: 0xf2f0e6, rear: 0x9a1f1a, plate: 0xd6c397, bed: 0x2b2a28 } as const;
 
 interface CarShape {
   /** Length and width, metres. */
@@ -89,7 +89,7 @@ export function carSize(kind: CarKind): [number, number, number] {
  * Add a car to `out`, standing on y at (x, z), its front facing +z turned by
  * `quarter` quarter turns to the left (0: +z, 1: +x, 2: -z, 3: -x).
  */
-export function addCar(out: Built, kind: CarKind, paint: number, x: number, y: number, z: number, quarter = 0): void {
+export function addCar(out: Built, kind: CarKind, paint: number, x: number, y: number, z: number, quarter = 0, moving = false): void {
   const s = SHAPES[kind];
   const q = ((quarter % 4) + 4) % 4;
   // a point in the car's own frame (x across, z along) into out's frame
@@ -136,6 +136,31 @@ export function addCar(out: Built, kind: CarKind, paint: number, x: number, y: n
   prism(s.cabin, lean, (i) => (s.cabinEdges[i] === 'glass' ? CAR_TRIM.glass : s.cabinEdges[i] === 'paint' ? paint : null), paint);
   for (const w of s.windows) for (const sx of [-1, 1]) poly(w.map(([lz, ly]) => [sx * (lean(ly) + 0.012), ly, lz]), [sx, 0, 0], CAR_TRIM.glass);
 
+  // Split the glass from the A and C pillars. The trim follows the slant
+  // of each window and stays attached as the traffic climbs a slope.
+  for (const sx of [-1, 1]) {
+    for (const i of [0,2]) {
+      if (s.cabinEdges[i] !== 'glass') continue;
+      const [za, ya] = s.cabin[i], [zb, yb] = s.cabin[i+1];
+      const offset = i === 0 ? 0.009 : -0.009;
+      const edge = (z: number, y: number, inset: number) => [sx*(lean(y)-inset), y, z+offset];
+      poly([edge(za,ya,0),edge(za,ya,0.084),edge(zb,yb,0.084),edge(zb,yb,0)], [0,1,offset*120], paint, true);
+    }
+    // Reserve sub-decimetre trim for the small moving fleet.
+    if (!moving) continue;
+    const x = sx * (hw + 0.008);
+    const [front] = s.cabin[0];
+    const trim = (z: number, h: number, w: number, t: number) =>
+      poly([[x,h,z],[x,h,z+w],[x,h+t,z+w],[x,h+t,z]], [sx,0,0], CAR_TRIM.bumper, true);
+    trim(s.axles[0]+s.wheelR, s.wheelR+0.05, s.axles[1]-s.axles[0]-2*s.wheelR, 0.055);
+    for (const win of s.windows) trim(win[2][0]+0.045, y0-0.115, 0.16, 0.033);
+    const a = front - 0.33;
+    const mirror = (u: number, h: number, z: number) => [sx*(hw+u), y0+h, a+z];
+    poly([mirror(-0.08,0.05,0),mirror(0.16,0.055,0),mirror(0.13,0.18,0),mirror(-0.06,0.15,0)], [0,0,-1], CAR_TRIM.bumper, true);
+    poly([mirror(-0.08,0.05,0),mirror(0.16,0.055,0),mirror(0.13,0.18,0),mirror(-0.06,0.15,0)], [0,0,1], paint, true);
+    poly([mirror(-0.06,0.15,0),mirror(0.13,0.18,0),mirror(0.1,0.12,0.095),mirror(-0.08,0.11,0.09)], [0,1,0], paint, true);
+  }
+
   // a pickup's load bed: dark inside, seen from above
   if (s.bed) {
     const top = s.body[5][1]; // the flat top behind the cab
@@ -169,6 +194,11 @@ export function addCar(out: Built, kind: CarKind, paint: number, x: number, y: n
   for (const [z, nz] of [[front, 1], [rear, -1]] as const) {
     poly([[-hw + 0.04, yb, z], [hw - 0.04, yb, z], [hw - 0.04, yb + 0.14, z], [-hw + 0.04, yb + 0.14, z]], [0, 0, nz], CAR_TRIM.bumper, true);
     poly([[-0.22, yb + 0.16, z], [0.22, yb + 0.16, z], [0.22, yb + 0.28, z], [-0.22, yb + 0.28, z]], [0, 0, nz], CAR_TRIM.plate, true);
+    const rim = z + nz*0.008;
+    poly([[-0.18,yb+0.205,rim],[0.18,yb+0.205,rim],[0.18,yb+0.238,rim],[-0.18,yb+0.238,rim]], [0,0,nz], CAR_TRIM.bumper, true);
+    if (nz > 0) {
+      poly([[-0.35,yb+0.31,z],[0.35,yb+0.31,z],[0.39,yb+0.43,z],[-0.39,yb+0.43,z]], [0,0,nz], CAR_TRIM.bumper, true);
+    }
     const light = nz > 0 ? CAR_TRIM.front : CAR_TRIM.rear;
     const ly = nz > 0 ? yb + 0.24 : yb + 0.3;
     for (const sx of [-1, 1]) {

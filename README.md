@@ -15,9 +15,16 @@ averages 60 frames after 12 warm-up frames, with no dynamic resolution
 scaling in these views. Flight still uses adaptive resolution. The branch
 check captures an earlier sample on a software renderer for smoke testing.
 
-The new files in `public/village` are original AI-generated texture sheets
-for the wall panels, foliage cutouts and ground. The underlying geometry,
-collision map and other texture credits are unchanged.
+High and Ultra add masonry reveals, signs, nearby fruit and scanned stone
+props around Market Street (200 m square centred on x=0, z=-80). The
+workshop steps have matching solid geometry. The signs, produce, window
+trim and other small decorations are visual only. Lighting, road materials,
+vehicle trim and tree changes also affect the rest of the map. See
+[material credits](public/village/CREDITS.md) and [models](public/models/CREDITS.md).
+
+For a self-contained desktop build, run npm ci, then
+`npm install --no-save --package-lock=false esbuild@0.21.5` and
+`node tools/offline.mjs`. Open dist/FPV-Market.html in a desktop browser.
 
 
 A browser FPV drone game prototype: fly a 5-inch quad around a small town centre with a real

@@ -83,6 +83,7 @@ export function frontages(buildings: BuildingSpec[], detailed = true): THREE.Gro
           const u = (tile % 2) / 2, v = 1 - Math.floor(tile / 2) / 4;
           const flip = rng() > 0.5;
           const width = face.len / bays;
+          const wrap = near ? 0.245 : 0;
           const at = (s: number, h: number, d: number) => {
             const [x, y, z] = face.at(s, h, d);
             return placePoint(b.place, x, y, z);
@@ -90,7 +91,9 @@ export function frontages(buildings: BuildingSpec[], detailed = true): THREE.Gro
           const panel: Parameters<typeof relief>[3] = (points, shade) => {
             const k = xyz.length / 3;
             for (const [a, h, d] of points) {
-              xyz.push(...at(width * (i+a), y + h * b.floorHeight, d));
+              const s = i + a;
+              const edge = s === 0 ? -wrap : s === bays ? wrap : 0;
+              xyz.push(...at(width * s + edge, y + h * b.floorHeight, d));
               uv.push(u + ((flip ? 1 - a : a) * 0.484 + 0.008), v - 0.244 + 0.238 * h);
               const t = tint * shade * (floor ? 1.01 - h * 0.13 : 0.62 + h * 0.28);
               colours.push(t, t, t);
@@ -141,7 +144,9 @@ export function crown(kind: TreeKind, near: boolean): THREE.BufferGeometry {
       const shift = kind === 'oak' && !h && !top ? 0.39 : 0;
       const taper = kind === 'cypress' && h ? 0.39 : 1;
       const x = (side + shift) * s.rx * taper, y = h * (s.cy + s.ry + 0.12) - 0.12;
-      if (top) xyz.push(x, s.cy + s.ry * (0.35 + 0.3 * h), (2 * h - 1) * s.rx);
+      if (top && kind === 'cypress') {
+        xyz.push(x * 0.43, s.cy + s.ry * (0.43 + 0.15*h), (2*h-1) * s.rx * 0.43);
+      } else if (top) xyz.push(x, s.cy + s.ry * (0.35 + 0.3 * h), (2 * h - 1) * s.rx);
       else xyz.push(x * Math.cos(a), y, x * Math.sin(a));
       normals.push(0, 1, 0);
       uv.push(u + 0.25 + side * 0.246, v + (top ? 0.2 + h * 0.28 : 0.006 + 0.489 * h));

@@ -1,5 +1,6 @@
 // Run after npm run build with Playwright installed. No external services.
 import { chromium } from 'playwright';
+import { pathToFileURL } from 'node:url';
 import { preview } from 'vite';
 import { mkdir } from 'node:fs/promises';
 
@@ -13,6 +14,20 @@ try {
   page.on('console', msg => { if (['error', 'warning'].includes(msg.type())) console.log(msg.text().slice(0, 500)); });
   page.on('response', r => { if (r.status() >= 400) errors.push(r.url()); });
   const target = process.argv[2];
+  if (target === 'offline') {
+    page.on('request', req => { if (/^https?:/.test(req.url())) errors.push('External resource ' + req.url()); });
+    await page.goto(pathToFileURL('dist/FPV-Market.html').href + '?webgl=1&view=shops&stats&quality=ultra');
+    await page.locator('body > output').filter({ hasText: /frames/ }).waitFor({ timeout: 360000 });
+    console.log('Offline render', await page.locator('body > output').textContent());
+    await page.keyboard.press('h');
+    const shot = await page.screenshot({ path: 'captures/ultra.jpg', quality: 90 });
+    console.log('::group::Standalone Ultra JPEG');
+    for (const chunk of shot.toString('base64').match(/.{1,6000}/g)) console.log('frame-offline ' + chunk);
+    console.log('::endgroup::');
+    await page.keyboard.press('Enter');
+    await page.getByText(/Enter to arm/i).first().waitFor({ timeout: 120000 });
+    console.log('Offline flight ready');
+  }
   for (const view of ['overview', 'market', 'homes', 'fields', 'shops']) {
     if (target && target !== view) continue;
     await page.goto('http://127.0.0.1:4173/?webgl=1&stats&view=' + view);

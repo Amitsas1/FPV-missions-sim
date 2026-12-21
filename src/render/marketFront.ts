@@ -47,10 +47,11 @@ export function relief(tile: number, flip: boolean, width: number, add: Panel) {
     add([[l,t,wall],[l,t,recess],[r,t,recess],[r,t,wall]], 0.49);
     const edge = b ? wall + 0.095 : 0.52;
     add([[l,b,edge],[r,b,edge],[r,b,recess],[l,b,recess]], 0.86);
-    flat(l, b - 0.033, r, b, edge, 0.88);
+    if (b > 0) flat(l, b - 0.033, r, b, edge, 0.88);
     left = r;
   }
   flat(left, 0, 1, 1, wall);
+  // Edge returns are needed only where adjoining walls have no cladding.
   for (const x of [0, 1]) add([[x,0,0],[x,0,wall],[x,1,wall],[x,1,0]], 0.71);
   add([[0,1,wall],[1,1,wall],[1,1,0],[0,1,0]], 0.73);
   add([[0,0,0],[1,0,0],[1,0,wall],[0,0,wall]], 0.42);
@@ -134,6 +135,19 @@ export function streetProps(buildings: BuildingSpec[], land: Terrain): Furniture
       if (land.roadGap(x, z) < 0.6 || Math.abs(ground - y) > 0.27) return;
       props.push({ kind, x, y: ground - 0.025, z, size, yaw: p.yaw + (rng() - 0.5) * 0.44 });
     };
+    if (b.id === 'h222') {
+      const display = (kind: FurniturePiece['kind'], s: number, d: number, size: FurniturePiece['size'], yaw = 0) => {
+        const [x, y, z] = placePoint(p, s, 0.018, b.z1 + d);
+        props.push({ kind, x, y, z, yaw: p.yaw + yaw, size });
+      };
+      display('tyre', 0.61, 0.63, [0.67,0.67,0.19], 0.09);
+      display('tyre', 1.19, 0.74, [0.62,0.62,0.17], -0.34);
+      display('barrel', 5.49, 0.76, [0.56,0.86,0.56]);
+      display('jerrycan', 4.93, 0.71, [0.34,0.43,0.18], 0.39);
+      display('bins', -5.05, 0.72, [1.36,0.75,0.53]);
+      display('compost', -1.07, 0.81, [1.4,0.52,0.61], -0.04);
+      continue;
+    }
     const end = side > 0 ? b.x1 - 0.68 : b.x0 + 0.68;
     if (shop || rng() < 0.28) {
       prop('trashbag', end, 0.57, [0.52, 0.51, 0.46]);

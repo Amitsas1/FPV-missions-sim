@@ -182,6 +182,7 @@ async function start(): Promise<void> {
   loading.remove();
   const view = params.get('view');
   if (view) {
+    if (params.get('quality') === 'ultra') await look.setQuality('ultra');
     const { review } = await import('./render/villageReview');
     if (await review(view, level, look, ctx, ui)) return;
   }

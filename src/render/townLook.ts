@@ -50,7 +50,7 @@ const SHADOW_HALF = 60;
 const SHADOW_MAX_LIFT = 40;
 
 /** Mountain haze: how quickly distant land fades into the sky's colour. */
-const HAZE = { colour: 0xd3d0c7, density: 0.00057 };
+const HAZE = { colour: 0xabbcc9, density: 0.000273 };
 
 /** The near scene is drawn out to here; the distant land in its own pass behind it. */
 export const NEAR_FAR = 1500;
@@ -214,8 +214,8 @@ export class TownLook {
     const flat = mix(irrigated, color(0x4e662a), mask.g.mul(soil.oneMinus())).mul(mix(grass, earth, soil));
     const side: ShaderNode = select(abs(n.x).greaterThan(abs(n.z)), vec2(p.z, p.y), vec2(p.x, p.y)).div(vec2(2.4, 1.2));
     const stone = color(DRYSTONE_TINT).mul(detail(this.landTexture('drystone', side).r, 0.82))
-      .mul(detail(this.landTexture('rock', side.div(4)).r, 1.17));
-    m.colorNode = mix(flat, stone, attribute('wall', 'float')).mul(mask.r);
+      .mul(detail(this.landTexture('rock', side.div(4)).r, 0.38));
+    m.colorNode = mix(flat, stone, attribute('wall', 'float').mul(0.8)).mul(mask.r);
     return m;
   }
 
@@ -273,11 +273,11 @@ export class TownLook {
     const sky = new SkyMesh();
     sky.scale.setScalar(100);
     sky.turbidity.value = 10.5;
-    sky.rayleigh.value = 0.8;
+    sky.rayleigh.value = 0.58;
     sky.mieCoefficient.value = 0.004;
     sky.mieDirectionalG.value = 0.8;
-    sky.cloudCoverage.value = 0.46;
-    sky.cloudDensity.value = 0.29;
+    sky.cloudCoverage.value = 0.29;
+    sky.cloudDensity.value = 0.13;
     sky.cloudSpeed.value = 0;
     sky.sunPosition.value.copy(SUN_DIRECTION);
     skyScene.add(sky);
@@ -437,7 +437,13 @@ export class TownLook {
     const nearPass = pass(this.scene, camera);
     nearPass.contextNode = builtinAOContext(aoPass.getTextureNode().sample(screenUV).r);
     const pipeline = new THREE.RenderPipeline(this.renderer);
-    pipeline.outputNode = select(isBackgroundDepth(nearPass.getTextureNode('depth').r), farPass, nearPass);
+    // Apply mild lens falloff and reduce saturation before the filmic curve.
+    // Fold it into Ultra's existing composite so no extra pass is needed.
+    const frame = select(isBackgroundDepth(nearPass.getTextureNode('depth').r), farPass, nearPass);
+    const radius = screenUV.sub(0.5);
+    const falloff = radius.dot(radius).mul(0.31).oneMinus();
+    const luma = frame.r.mul(0.2126).add(frame.g.mul(0.7152)).add(frame.b.mul(0.0722));
+    pipeline.outputNode = mix(frame.rgb, luma, 0.075).mul(falloff);
     this.pipeline = pipeline;
     this.pipelineCamera = camera;
     return pipeline;
