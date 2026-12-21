@@ -127,7 +127,7 @@ def import_ph_model(key):
     return mesh
 
 
-def setup_mesh(mesh, nanite=False, collision=None, foliage=None):
+def setup_mesh(mesh, nanite=False, collision=None, foliage=None, rebuild=True):
     """collision: None, 'box', 'complex' (the mesh itself) or 'convex' (a few hulls).
     foliage: None, 'area' or 'voxel': how Nanite keeps thin leaves and needles from thinning away
     as it simplifies the tree with distance (voxels hold a far forest's volume best)."""
@@ -139,10 +139,18 @@ def setup_mesh(mesh, nanite=False, collision=None, foliage=None):
             ns.set_editor_property("shape_preservation", mode)
         except Exception as e:
             log(f"{mesh.get_name()}: shape_preservation: {e}")
-    meshes_sub.set_nanite_settings(mesh, ns, True)
-    meshes_sub.remove_collisions(mesh)
+    # every change that rebuilds the mesh also rebuilds its distance field (seconds for a furnished house):
+    # with rebuild=False they are held back, and the mesh is rebuilt once, when assign_slots sets its materials
+    meshes_sub.set_nanite_settings(mesh, ns, rebuild)
+    if not rebuild and hasattr(meshes_sub, "remove_collisions_with_notification"):
+        meshes_sub.remove_collisions_with_notification(mesh, False)
+    else:
+        meshes_sub.remove_collisions(mesh)
     if collision == "box":
-        meshes_sub.add_simple_collisions(mesh, unreal.ScriptCollisionShapeType.BOX)
+        if not rebuild and hasattr(meshes_sub, "add_simple_collisions_with_notification"):
+            meshes_sub.add_simple_collisions_with_notification(mesh, unreal.ScriptCollisionShapeType.BOX, False)
+        else:
+            meshes_sub.add_simple_collisions(mesh, unreal.ScriptCollisionShapeType.BOX)
     elif collision == "convex":
         meshes_sub.set_convex_decomposition_collisions(mesh, 8, 24, 200000)
     meshes_sub.set_collision_complexity(mesh, unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE if collision == "complex" else unreal.CollisionTraceFlag.CTF_USE_DEFAULT)
@@ -591,12 +599,15 @@ SURF = {
 
 
 def assign_slots(mesh, mats):
-    for i, slot in enumerate(mesh.get_editor_property("static_materials")):
+    """Sets every slot's material in one change (one rebuild of the mesh, with what setup_mesh held back)."""
+    slots = list(mesh.get_editor_property("static_materials"))
+    for slot in slots:
         name = str(slot.get_editor_property("material_slot_name")).split(".")[0].lower()
         if name in mats:
-            mesh.set_material(i, mats[name])
+            slot.set_editor_property("material_interface", mats[name])
         else:
             log(f"{mesh.get_name()}: slot {name} keeps its imported material")
+    mesh.set_editor_property("static_materials", slots)
 
 
 # ---------------------------------------------------------------- the level
@@ -852,7 +863,7 @@ def build():
     km = {}
     for kit in sorted({h.get("variant") or h["kit"] for h in layout["houses"]}):
         mesh = import_mesh(os.path.join(SRC, f"house_{kit}.glb"), f"{ROOT}/Meshes/{kit}", f"SM_House_{kit}")
-        setup_mesh(mesh, nanite=False, collision="complex")
+        setup_mesh(mesh, nanite=False, collision="complex", rebuild=False)
         if "__" in kit:
             # rooms behind 30-50 cm walls: a finer distance field, so Lumen's light does not leak through them
             try:
@@ -870,7 +881,7 @@ def build():
                                ("greenhouse_b", False, "box"), ("hay_round", False, "box"), ("hay_stack", False, "box"),
                                ("patch_new", False, None), ("patch_old", False, None)):
         mesh = import_mesh(os.path.join(SRC, f"{name}.glb"), f"{ROOT}/Meshes/{name}", f"SM_{name}")
-        setup_mesh(mesh, nanite=nanite, collision=coll)
+        setup_mesh(mesh, nanite=nanite, collision=coll, rebuild=False)
         assign_slots(mesh, mats)
         km[name] = mesh
     log(f"far land UV sets: {meshes_sub.get_num_uv_channels(km['far'], 0)} (M_Far reads the second)")
