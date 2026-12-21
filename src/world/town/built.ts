@@ -1,3 +1,4 @@
+import type { CarKind } from './cars';
 import { type AABB, box } from '../collision';
 import type { FurnitureKind } from './furniture';
 import type { WallSpec } from './meshData';
@@ -70,6 +71,7 @@ export interface Wire {
 
 /** A building or the whole town: collision boxes plus what to draw. */
 export interface Built {
+  cars?: { kind: CarKind; paint: number; x: number; y: number; z: number; yaw: number }[];
   parts: Part[];
   walls: WallSpec[];
   ramps: RampSpec[];

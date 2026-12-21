@@ -5,7 +5,9 @@ import { surfaceIndex, surfaceOf } from '../../render/surfaces';
 import { TerrainView } from '../../render/terrainView';
 import { TREE_DETAIL, TreeView } from '../../render/trees';
 import { DeliveryView } from '../../render/deliveryView';
-import { TrafficView } from '../../render/trafficView';
+import { Fleet } from '../../render/fleet';
+import { courtyards } from '../../render/courtyards';
+import { Scooters } from '../../render/trafficView';
 import { Produce, streetProps } from '../../render/marketFront';
 import { frontages, verges } from '../../render/village';
 import type { TownLook } from '../../render/townLook';
@@ -30,7 +32,7 @@ import { Traffic, villageRoute } from './traffic';
 const CLEARANCE_MARGIN = 10;
 
 export function createTown(look: TownLook, opts: { landDetail: number } = { landDetail: 1 }): Level & { terrain: TerrainView; traffic: Traffic; deliveries: Deliveries } {
-  const { layout, land, trees, pieces, world, tallest } = townWorld();
+  const { layout, land, trees, pieces, courts, world, tallest } = townWorld();
   const zones = interiorZones(layout);
   const scene = look.scene;
 
@@ -63,6 +65,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   // plain boxes standing in for the furniture until its 3D models have loaded
   const standIns = new MeshData(rgb, () => ({ surface: plain, tile: [1, 1] }), shade);
   const furniture: FurniturePiece[] = opts.landDetail >= 1 ? streetProps(layout.buildings, land) : [];
+  if (opts.landDetail >= 1) scene.add(courtyards(courts, land, furniture, look.materials[surfaceIndex('concrete')]));
   // each building in its own coordinates, turned and raised onto its plot as it is added;
   // then the clutter (cars, poles, bins, junk), each piece standing on its own spot
   // wires and washing lines: drawn as thin lines (soft like leaves: see townWorld)
@@ -135,11 +138,9 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   world.movers = [...traffic.movers, ...deliveries.movers];
   const deliveryView = new DeliveryView(deliveries);
   scene.add(deliveryView.group);
-  const trafficView = new TrafficView(traffic, look.materials, rgb, (hex) => {
-    const s = surfaceOf(hex);
-    return { surface: surfaceIndex(s.name), tile: s.tile };
-  });
-  scene.add(trafficView.mesh);
+  const fleet = new Fleet(pieces, traffic, land, opts.landDetail >= 1 ? 74 : 34);
+  const scooters = new Scooters(traffic);
+  scene.add(fleet.group, scooters.group);
   return {
     scene,
     world,
@@ -155,7 +156,8 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
       treeView.update(camera);
       furnitureView.update(camera);
       produce?.update(camera);
-      trafficView.update();
+      fleet.update(camera);
+      scooters.update();
       deliveryView.update();
     },
     step: (dt) => {

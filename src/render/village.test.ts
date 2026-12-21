@@ -42,17 +42,22 @@ describe('Village demo', () => {
 });
 
 describe('Market Street detail', () => {
-  it('keeps the 200 metre boundary and shoulder stones off the roadway', () => {
+  it('extends shoulder stones beyond the market while keeping the road clear', () => {
     const { layout, land } = createVillage();
     const props = streetProps(layout.buildings, land);
     expect(inMarket(-100, -180)).toBe(true);
     expect(inMarket(100, 20)).toBe(true);
     expect(inMarket(0, 20.01)).toBe(false);
-    expect(props.filter(p => p.kind === 'rock').length).toBeGreaterThan(10);
+    const rocks = props.filter(p=>p.kind==='rock');
+      expect(rocks.filter(p=>inMarket(p.x,p.z)).length).toBeGreaterThan(10);
+      expect(rocks.filter(p=>!inMarket(p.x,p.z)).length).toBeGreaterThan(10);
     for (const p of props) {
       expect(land.roadGap(p.x,p.z)).toBeGreaterThan(0);
       expect(p.size.every(n => n > 0)).toBe(true);
-      if (p.kind === 'rock') expect(inMarket(p.x,p.z)).toBe(true);
+      if (p.kind === 'rock') {
+          expect(Math.hypot(p.x,p.z)).toBeLessThanOrEqual(328);
+          expect(land.roadGap(p.x,p.z)).toBeGreaterThanOrEqual(p.size[0]*0.65);
+        }
     }
   });
 

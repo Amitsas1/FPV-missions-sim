@@ -16,7 +16,7 @@ try {
   const target = process.argv[2];
   if (target === 'offline') {
     page.on('request', req => { if (/^https?:/.test(req.url())) errors.push('External resource ' + req.url()); });
-    await page.goto(pathToFileURL('dist/FPV-Market.html').href + '?webgl=1&view=roofs&stats&quality=ultra');
+    await page.goto(pathToFileURL('dist/FPV-Market.html').href + '?webgl=1&view=pickup&stats&quality=ultra');
     await page.locator('body > output').filter({ hasText: /frames/ }).waitFor({ timeout: 360000 });
     console.log('Offline render', await page.locator('body > output').textContent());
     await page.keyboard.press('h');
@@ -28,8 +28,8 @@ try {
     await page.getByText(/Enter to arm/i).first().waitFor({ timeout: 120000 });
     console.log('Offline flight ready');
   }
-  for (const view of ['overview', 'market', 'homes', 'fields', 'shops']) {
-    if (target && target !== view) continue;
+  for (const view of ['overview', 'market', 'homes', 'fields', 'shops', 'yards', 'parked']) {
+    if (target && target !== view && !(target === 'homes' && view === 'yards') && !(target === 'market' && view === 'parked')) continue;
     await page.goto('http://127.0.0.1:4173/?webgl=1&stats&view=' + view);
     await page.locator('body > output').filter({ hasText: /\b[1-6]\d frames/ }).waitFor({ timeout: 220000 });
     console.log(await page.locator('body > output').textContent());

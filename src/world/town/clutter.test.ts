@@ -78,7 +78,7 @@ describe('village clutter', () => {
     }
     // and stands each car on the road (not floating, not sunk)
     for (const { place, built } of clutter.pieces) {
-      if (!place || !built.polys.some((p) => p.colour === 0x1f1f1f)) continue;
+      if (!place || !built.cars?.length) continue;
       expect(Math.abs(place.y - land.surface(place.x, place.z))).toBeLessThan(0.25);
     }
   });
@@ -209,7 +209,7 @@ describe('cars', () => {
   });
 
   it('are solid, from the ground to the roof', () => {
-    const car = clutter.pieces.find((p) => p.place && p.built.polys.some((q) => q.colour === 0x1f1f1f))!;
+    const car = clutter.pieces.find((p) => p.place && p.built.cars?.length)!;
     const world = new CollisionWorld(car.built.parts.filter((p) => p.solid).map((p) => placeBox(p.b, car.place)));
     const out: Contact[] = [];
     expect(world.sphereContacts({ x: car.place!.x, y: car.place!.y + 0.1, z: car.place!.z }, 0.1, out)).toBeGreaterThan(0);

@@ -12,13 +12,16 @@ const views: Record<string, number[]> = {
   fields: [-104, 23, -236, -144, 33, -295],
   shops: [5.1, 2.7, -46, 11.7, 5.4, -50.1],
   roofs: [67, 14, -70, 45, 12, -88],
+  pickup: [-8.12, 1.56, -1.28, -8.34, 0.89, -5.38],
+  yards: [56.7, 2.94, 6.2, 49.5, 4.03, 7.1],
+  parked: [0.19, 1.57, -105.92, 4.04, 11.3, -107.87],
 };
 
 export async function review(view: string, level: Level & { terrain: { ready(p: THREE.Vector3): Promise<void> } },
   look: TownLook, ctx: RenderContext, ui: HTMLElement): Promise<boolean> {
   if (!Object.hasOwn(views, view)) return false;
   const [x, height, z, tx, ty, tz] = views[view];
-  const camera = new THREE.PerspectiveCamera(68, 1, 0.15, 1500);
+  const camera = new THREE.PerspectiveCamera(view === 'pickup' || view === 'parked' ? 49 : 68, 1, 0.15, 1500);
   camera.position.set(x, level.ground(x, z) + height, z);
   camera.lookAt(tx, ty, tz);
   look.follow(camera.position, level.ground(x, z));
@@ -34,7 +37,7 @@ export async function review(view: string, level: Level & { terrain: { ready(p: 
   const readout = document.createElement('output');
   readout.style.cssText = 'position:fixed;bottom:10px;left:10px;color:white;background:#111b;font:13px monospace;padding:8px';
   readout.hidden = !new URLSearchParams(location.search).has('stats');
-  readout.textContent = 'Measuring…   ·   1 Overview   2 Market   3 Homes   4 Fields  5 Shops  6 Roofs   ·   Enter to fly';
+  readout.textContent = 'Measuring…   ·   1 Overview   2 Market   3 Homes   4 Fields  5 Shops  6 Roofs  7 Pickup  8 Yards  9 Parked   ·   Enter to fly';
   document.body.append(readout);
   window.addEventListener('keydown', e => {
     if (e.key === 'Enter') location.assign(location.href.split('?')[0]);
@@ -56,7 +59,7 @@ export async function review(view: string, level: Level & { terrain: { ready(p: 
       const ms = samples.reduce((a, b) => a + b, 0) / samples.length;
       readout.textContent = [view, ctx.backend, ctx.renderer.domElement.width + '×' + ctx.renderer.domElement.height,
         (1000 / ms).toFixed(1) + ' fps', ms.toFixed(1) + ' ms', samples.length + ' frames',
-        ctx.renderer.info.render.drawCalls + ' calls', 'H hide · 1 Overview  2 Market  3 Homes  4 Fields  5 Shops  6 Roofs · Enter fly'].join('  ');
+        ctx.renderer.info.render.drawCalls + ' calls', 'H hide · 1 Overview  2 Market  3 Homes  4 Fields  5 Shops  6 Roofs  7 Pickup  8 Yards  9 Parked · Enter fly'].join('  ');
     }
     last = now;
   });

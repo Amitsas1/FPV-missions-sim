@@ -108,12 +108,13 @@ export class Buildings {
   }
 
   /** Distance from (x, z) to the nearest building's wall (0 inside one), up to about 24 m. */
-  gap(x: number, z: number): number {
+  gap(x: number, z: number, skip?: Footprint): number {
     const C = Buildings.CELL;
     let best = Infinity;
     for (let i = Math.floor(x / C) - 1; i <= Math.floor(x / C) + 1; i++) {
       for (let j = Math.floor(z / C) - 1; j <= Math.floor(z / C) + 1; j++) {
         for (const f of this.cells.get(`${i},${j}`) ?? []) {
+          if (f === skip) continue;
           const dx = x - f.x;
           const dz = z - f.z;
           const lx = dx * f.cos - dz * f.sin;

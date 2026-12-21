@@ -249,7 +249,7 @@ export function placeClutter(layout: TownLayout, land: Terrain, trees: Tree[]): 
         // A car awaiting repairs outside the workshop. Keep its original
         // body and cabin colliders, even when the cover has loaded.
         if (cx > 4 && cx < 8 && cz < -46 && cz > -54) {
-          built.polys.length = 0;
+          built.cars = [];
           for (const part of built.parts) part.drawn = part.furniture = true;
           built.models.push({ kind: 'coveredCar', yaw: 0, box: box(-W/2,0,-L/2,W/2,carSize(kind)[2],L/2) });
         }

@@ -164,7 +164,7 @@ export function streetProps(buildings: BuildingSpec[], land: Terrain): Furniture
   for (const road of land.roads) {
     for (let i = 1; i < road.points.length; i++) {
       const a = road.points[i - 1], b = road.points[i];
-      if (!inMarket(a.x, a.z) || rng() < 0.69) continue;
+      if (Math.hypot(a.x, a.z) > 328 || rng() < (inMarket(a.x,a.z) ? 0.48 : 0.77)) continue;
       const yaw = Math.atan2(b.x - a.x, b.z - a.z);
       const sign = rng() < 0.5 ? 1 : -1;
       for (let k = 0; k < 3; k++) {
@@ -172,8 +172,8 @@ export function streetProps(buildings: BuildingSpec[], land: Terrain): Furniture
         const along = rng() * 1.8;
         const x = a.x + off * Math.cos(yaw) + along * Math.sin(yaw);
         const z = a.z - off * Math.sin(yaw) + along * Math.cos(yaw);
-        if (!inMarket(x,z) || land.roadGap(x, z) < 0.18) continue;
         const w = 0.12 + rng() ** 2 * 0.49;
+          if (Math.hypot(x,z)>328 || land.roadGap(x, z) < w*0.65) continue;
         props.push({ kind: 'rock', x, y: land.surface(x,z) - w * 0.18, z,
           size: [w, w * (0.31 + rng() * 0.21), w * 0.69], yaw: rng() * 6.28 });
       }

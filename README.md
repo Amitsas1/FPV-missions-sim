@@ -9,7 +9,7 @@ their real openings. Shop signs and windows on solid blocks are decorative.
 
 Select **Preview village** from the initial desktop help screen or open
 `?view=overview&stats`. Keys 1–4 switch between the panorama, market,
-homes, fields, shopfronts and hillside rooftops. H toggles the frame counter and Enter returns to flight.
+homes, fields, shopfronts, hillside rooftops, pickup, side yard and parked hatchback. H toggles the frame counter and Enter returns to flight.
 The fixed cameras use the live renderer and no flight HUD. The counter
 averages 60 frames after 12 warm-up frames, with no dynamic resolution
 scaling in these views. Flight still uses adaptive resolution. The branch

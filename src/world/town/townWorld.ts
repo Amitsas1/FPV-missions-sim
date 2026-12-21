@@ -1,3 +1,4 @@
+import { type Yard, yards } from './yards';
 import { CollisionWorld, Foliage, type SoftZone } from '../collision';
 import type { Terrain } from '../terrain';
 import { type TownPiece, townPieces } from './buildingGen';
@@ -12,6 +13,7 @@ export interface TownWorld {
   trees: Tree[];
   /** Every building and the clutter, each with where it stands. */
   pieces: TownPiece[];
+  courts: Yard[];
   /** What is solid (buildings, clutter, tree trunks) and soft (leaves, wires): no traffic. */
   world: CollisionWorld;
   /** The most anything stands above the land under it (the bell tower). */
@@ -25,7 +27,9 @@ export function townWorld(): TownWorld {
   if (cached) return cached;
   const { layout, land, trees } = createVillage();
   // each building in its own coordinates, turned and raised onto its plot; then the clutter
-  const pieces = [...townPieces(layout), ...createClutter().pieces];
+  const clutter = createClutter();
+  const courts = yards(layout, land, trees, clutter.spots);
+  const pieces = [...townPieces(layout), ...clutter.pieces, ...courts];
   // wires and washing lines are soft, like leaves
   const soft: SoftZone[] = trees.map(canopyOf);
   for (const { built, place } of pieces) {
@@ -52,6 +56,6 @@ export function townWorld(): TownWorld {
   }
   const world = new CollisionWorld(solids, 0, 8, land);
   world.foliage = new Foliage(soft);
-  cached = { layout, land, trees, pieces, world, tallest };
+  cached = { layout, land, trees, pieces, courts, world, tallest };
   return cached;
 }
