@@ -16,7 +16,7 @@ try {
   const target = process.argv[2];
   if (target === 'offline') {
     page.on('request', req => { if (/^https?:/.test(req.url())) errors.push('External resource ' + req.url()); });
-    await page.goto(pathToFileURL('dist/FPV-Market.html').href + '?webgl=1&view=shops&stats&quality=ultra');
+    await page.goto(pathToFileURL('dist/FPV-Market.html').href + '?webgl=1&view=roofs&stats&quality=ultra');
     await page.locator('body > output').filter({ hasText: /frames/ }).waitFor({ timeout: 360000 });
     console.log('Offline render', await page.locator('body > output').textContent());
     await page.keyboard.press('h');

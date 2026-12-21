@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CollisionWorld, type Contact, box, toLocal } from '../collision';
 import { buildBuilding } from './buildingGen';
-import { HOUSE_COLOURS, type HouseStyle, hipRoof, houseStyle } from './houses';
+import { HOUSE_COLOURS, type HouseStyle, hipRoof, houseStyle, upperFloor, floorFaces } from './houses';
 import { type BuildingSpec, createTownLayout } from './layout';
 import { placeDir, placeTurn } from './place';
 import { emptyBuilt } from './built';
@@ -130,5 +130,35 @@ describe('placing', () => {
     expect(Math.abs(s.x)).toBeCloseTo(1, 9);
     expect(s.z).toBeCloseTo(0, 9);
     expect(box(0, 0, 0, 1, 1, 1).max.x).toBe(1);
+  });
+});
+
+describe('Stepped houses', () => {
+  it('keeps the existing footprint under each upper floor and skips flyable interiors', () => {
+    const sides = new Set<string>();
+    for (const b of layout.buildings) {
+      const p = upperFloor(b);
+      if (!p.terrace) continue;
+      sides.add(p.terrace.side);
+      expect(b.kind).toBe('block');
+      expect(b.floors).toBeGreaterThan(1);
+      expect(p.x0 >= b.x0 && p.x1 <= b.x1 && p.z0 >= b.z0 && p.z1 <= b.z1).toBe(true);
+      expect(floorFaces(b,0)[0].len).toBeCloseTo(b.x1-b.x0);
+      expect(floorFaces(b,b.floors-1)[0].len).toBeCloseTo(p.x1-p.x0);
+      expect(upperFloor(b)).toEqual(p);
+    }
+    expect(sides).toEqual(new Set(['n','s','w','e']));
+  });
+
+  it('leaves a usable landing instead of an invisible wall in the terrace', () => {
+    for (const b of houses) {
+      const p = upperFloor(b);
+      if (!p.terrace) continue;
+      const face = floorFaces(b,0).find(f => f.side === p.terrace!.side)!;
+      const y = (b.floors-1)*b.floorHeight;
+      const [x,,z] = face.at(face.len/2,y,-0.52);
+      const world = new CollisionWorld(buildBuilding(b).parts.filter(v=>v.solid).map(v=>v.b));
+      expect(world.floorBelow({x,y:y+0.6,z},0.08), b.id).toBeCloseTo(y+0.08);
+    }
   });
 });

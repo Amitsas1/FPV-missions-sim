@@ -18,8 +18,8 @@ import { placeTurn } from './place';
  *  - unfinished house: bare concrete, columns sticking out of the roof with
  *    their steel bars, waiting for the next floor
  *
- * All in the building's own coordinates (front = own +z). The body is one
- * solid box; windows, doors and shutters are drawn just in front of it.
+ * All in the building's own coordinates (front = own +z). A set-back floor has its own
+ * collision box; windows, doors and shutters are drawn just in front of it.
  * Everything you could hit (roofs, balconies, tanks, panels, huts) is solid.
  */
 
@@ -33,6 +33,8 @@ export const HOUSE_COLOURS = {
   /** Bare concrete of an unfinished house. */
   bare: 0xb3aea4,
   worn: 0x988c7a,
+  fired: 0x874d3c,
+  faded: 0xbb805d,
   riser: 0x70685e,
   glass: 0x46525c,
   /** Window frames: white aluminium on the newer houses, dark wood on the old ones. */
@@ -199,7 +201,7 @@ function spread(len: number, spacing: number, margin: number): number[] {
  * shrinking boxes that follow the slopes to within half a step.
  * Returns the ridge height.
  */
-export function hipRoof(out: Built, x0: number, z0: number, x1: number, z1: number, y: number, overhang: number, pitch: number, colour: number, under: number): number {
+export function hipRoof(out: Built, x0: number, z0: number, x1: number, z1: number, y: number, overhang: number, pitch: number, colour: number, under: number, profile?: () => number): number {
   const X0 = x0 - overhang;
   const X1 = x1 + overhang;
   const Z0 = z0 - overhang;
@@ -208,20 +210,29 @@ export function hipRoof(out: Built, x0: number, z0: number, x1: number, z1: numb
   const run = Math.min(X1 - X0, Z1 - Z0) / 2;
   const rise = run * t;
   const top = y + rise;
-  const cx = (X0 + X1) / 2;
-  const cz = (Z0 + Z1) / 2;
+  // Let the two end slopes have different runs. The sum of the two
+  // long-side runs is unchanged, so the ridge still meets at the same height.
+  const alongX = X1 - X0 >= Z1 - Z0;
+  const end = () => profile ? 0.34 + 0.65 * profile() : 1;
+  const shift = profile ? (profile() - 0.5) * 0.32 : 0;
+  const west = alongX ? end() : 1 + shift;
+  const east = alongX ? end() : 1 - shift;
+  const north = alongX ? 1 + shift : end();
+  const south = alongX ? 1 - shift : end();
+  const cx = X0 + run * west;
+  const cz = Z0 + run * north;
   if (X1 - X0 >= Z1 - Z0) {
     // ridge along x
-    const ra = [X0 + run, top, cz];
-    const rb = [X1 - run, top, cz];
+    const ra = [X0 + run * west, top, cz];
+    const rb = [X1 - run * east, top, cz];
     addPoly(out, [[X0, y, Z1], [X1, y, Z1], rb, ra], [0, 1, 1], colour);
     addPoly(out, [[X1, y, Z0], [X0, y, Z0], ra, rb], [0, 1, -1], colour);
     addPoly(out, [[X1, y, Z1], [X1, y, Z0], rb], [1, 1, 0], colour);
     addPoly(out, [[X0, y, Z0], [X0, y, Z1], ra], [-1, 1, 0], colour);
   } else {
     // ridge along z
-    const ra = [cx, top, Z0 + run];
-    const rb = [cx, top, Z1 - run];
+    const ra = [cx, top, Z0 + run * north];
+    const rb = [cx, top, Z1 - run * south];
     addPoly(out, [[X1, y, Z1], [X1, y, Z0], ra, rb], [1, 1, 0], colour);
     addPoly(out, [[X0, y, Z0], [X0, y, Z1], rb, ra], [-1, 1, 0], colour);
     addPoly(out, [[X0, y, Z1], [X1, y, Z1], rb], [0, 1, 1], colour);
@@ -242,7 +253,7 @@ export function hipRoof(out: Built, x0: number, z0: number, x1: number, z1: numb
     // the bottom layer covers the whole eave; above, each is as wide as the roof halfway up it
     const inset = i === 0 ? 0 : (rise * (i + 0.5)) / layers / t;
     if (X1 - X0 - 2 * inset <= 0 || Z1 - Z0 - 2 * inset <= 0) break;
-    out.parts.push({ b: box(X0 + inset, i === 0 ? y - e : ya, Z0 + inset, X1 - inset, yb, Z1 - inset), colour, solid: true, drawn: false });
+    out.parts.push({ b: box(X0 + west * inset, i === 0 ? y - e : ya, Z0 + north * inset, X1 - east * inset, yb, Z1 - south * inset), colour, solid: true, drawn: false });
   }
   return top;
 }
@@ -459,6 +470,105 @@ export function washingLine(out: Built, a: number[], b: number[], h: number, ran
   if (lowest > 0) out.wires.push({ points: line.map((p) => [p[0], p[1] - lowest / 2, p[2]]), radius: Math.max(0.3, lowest / 2 + 0.12), hidden: true });
 }
 
+// These roofs sit under low links of the existing waypoint map or a
+// balloon. Retain their original eaves, slopes and rooftop prop placement.
+const routeRoofs = new Set([
+  'h60', 'h123', 'h151', 'h185', 'h198', 'h286', 'h376', 'h416', 'h446', 'h481', 'h484',
+  'h489', 'h504', 'h666', 'h734', 'h763', 'h843', 'h921', 'h960',
+]);
+
+type Footprint = Pick<BuildingSpec, 'x0' | 'x1' | 'z0' | 'z1'>;
+
+export interface UpperFloor extends Footprint {
+  terrace?: { side: Side; depth: number };
+}
+
+// Separate seed so a change to a shutter or to a roof prop cannot move a wall.
+// Only solid houses can step in. A street-level route or doorway never moves.
+export function upperFloor(b: BuildingSpec): UpperFloor {
+  const { x0, x1, z0, z1 } = b;
+  const top: UpperFloor = { x0, x1, z0, z1 };
+  if (b.kind !== 'block' || routeRoofs.has(b.id) || b.floors < 2 || houseStyle(b) === 'bare') return top;
+  const rng = houseRandom(b.id + '/terrace');
+  if (rng() < 0.54) return top;
+  // Keep the old triple-arched front wide enough for its balcony.
+  const w = x1 - x0, d = z1 - z0;
+  const minWidth = houseStyle(b) === 'stone' ? 7.5 : 5.6;
+  const across = w >= minWidth + 1.75 && (rng() < 0.62 || d < 7.35);
+  const depth = Math.min(1.75 + rng() * 1.66, across ? w - minWidth : d - 5.6);
+  if (depth < 1.75) return top;
+  const side = across ? (rng() < 0.5 ? 'w' : 'e') : (rng() < 0.65 ? 's' : 'n');
+  if (side === 'w') top.x0 += depth;
+  if (side === 'e') top.x1 -= depth;
+  if (side === 's') top.z1 -= depth;
+  if (side === 'n') top.z0 += depth;
+  top.terrace = { side, depth };
+  return top;
+}
+
+export function floorFaces(b: BuildingSpec, floor: number): Face[] {
+  const p = floor === b.floors - 1 ? upperFloor(b) : b;
+  return wallFaces(p.x0, p.z0, p.x1, p.z1);
+}
+
+// Draw only exposed faces of a parapet. The collision volume is the full wall.
+// s runs along the outside face, and negative d points into the terrace.
+function parapet(out: Built, f: Face, s0: number, s1: number, y: number, h: number,
+  width: number, wall: number, ends = false): void {
+  const p = (s: number, v: number, d: number) => f.at(s, y + v, -d);
+  const a = p(s0,0,0), b = p(s1,0,0), c = p(s1,h,0), d = p(s0,h,0);
+  const e = p(s0,0,width), g = p(s1,0,width), k = p(s1,h,width), l = p(s0,h,width);
+  addPoly(out, [a,b,c,d], f.out, wall);
+  addPoly(out, [e,g,k,l], f.out.map(v => -v), wall);
+  addPoly(out, [d,c,k,l], [0,1,0], HOUSE_COLOURS.worn);
+  if (ends) {
+    const along = [f.out[2],0,-f.out[0]];
+    addPoly(out, [a,d,l,e], along.map(v => -v), wall);
+    addPoly(out, [b,c,k,g], along, wall);
+  }
+  out.parts.push({ b: wallBox(f,s0,s1,y,y+h,-width,0), colour: wall, solid: true, drawn: false });
+}
+
+function addTerrace(out: Built, b: BuildingSpec, top: UpperFloor, wall: number): void {
+  if (!top.terrace) return;
+  const { side, depth } = top.terrace;
+  const faces = wallFaces(b.x0,b.z0,b.x1,b.z1);
+  const i = faces.findIndex(f => f.side === side);
+  const f = faces[i], left = faces[(i+3)%4], right = faces[(i+1)%4];
+  const y = (b.floors-1)*b.floorHeight;
+  const h = 0.68 + houseRandom(b.id + '/coping')()*0.25;
+  const w = 0.15;
+  const p = (s: number, d: number) => f.at(s, y + 0.012, -d);
+  addPoly(out, [p(0,0),p(f.len,0),p(f.len,depth),p(0,depth)], [0,1,0], ROOF_PALE);
+  parapet(out, f, 0,f.len,y,h,w,wall,true);
+  parapet(out, left,left.len-depth,left.len-w,y,h,w,wall);
+  parapet(out, right,w,depth,y,h,w,wall);
+
+  // A few families have shaded just one end of their terrace.
+  const rand = houseRandom(b.id + '/shade');
+  if (rand() > 0.41 || houseStyle(b) === 'stone') return;
+  const length = Math.min(f.len * 0.58, 2.85 + rand() * 1.7);
+  const start = rand() < 0.5 ? 0.28 : f.len - length - 0.28;
+  const end = start + length;
+  const outer = -0.24;
+  const high = y + 2.6, low = y + 2.22;
+  const cloth = HOUSE_COLOURS.awning[Math.floor(rand()*HOUSE_COLOURS.awning.length)];
+  const panel = [f.at(start,high,-depth),f.at(end,high,-depth),f.at(end,low,outer),f.at(start,low,outer)];
+  addPoly(out,panel,[0,1,0],cloth);
+  addPoly(out,panel.slice().reverse(),[0,-1,0],cloth);
+  wallRect(out,f,start,end,low-0.12,low,outer,cloth);
+  for (const s of [start,end-0.05]) {
+    decorBox(out,wallBox(f,s,s+0.05,y,low,outer-0.05,outer),HOUSE_COLOURS.iron,true);
+  }
+  // Match the narrow slope with two thin boxes.
+  for (let i=0; i<2; i++) {
+    const d = (depth+outer)/2;
+    const mid = high-i*0.19;
+    out.parts.push({ b: wallBox(f,start,end,mid-0.2,mid,-depth+i*d,-depth+(i+1)*d), colour: cloth, solid:true, drawn:false });
+  }
+}
+
+
 // ---------------------------------------------------------------- the houses
 
 /** An ordinary house of the village, in its style. */
@@ -518,15 +628,24 @@ export function houseParts(spec: BuildingSpec, out: Built): void {
       }
     }
   }
-  // the body: one solid block; a stone base band along the bottom of plastered houses
-  addBox(out, box(x0, 0, z0, x1, h, z1), wall);
+  const top = upperFloor(spec);
+  const step = top.terrace ? h - fh : h;
+  addBox(out, box(x0,0,z0,x1,step,z1), wall);
+  if (top.terrace) {
+    addBox(out, box(top.x0,step,top.z0,top.x1,h,top.z1), wall);
+    addTerrace(out,spec,top,wall);
+  }
   if (!stone && style !== 'bare') addBox(out, box(x0 - 0.04, -0.2, z0 - 0.04, x1 + 0.04, 0.55, z1 + 0.04), C.dressed, false);
   if (stone) {
     // lighter dressed stone up the corners
-    for (const face of faces) {
-      wallRect(out, face, 0, 0.45, 0, h, 0.02, C.dressed);
-      wallRect(out, face, face.len - 0.45, face.len, 0, h, 0.02, C.dressed);
-    }
+    const trim = (walls: Face[], lo: number, hi: number) => {
+      for (const face of walls) {
+        wallRect(out, face, 0, 0.45, lo, hi, 0.02, C.dressed);
+        wallRect(out, face, face.len - 0.45, face.len, lo, hi, 0.02, C.dressed);
+      }
+    };
+    trim(faces,0,step);
+    if (top.terrace) trim(floorFaces(spec,spec.floors-1),step,h);
   }
 
   // the front: a door in the middle of the ground floor, and on the floor above,
@@ -559,8 +678,9 @@ export function houseParts(spec: BuildingSpec, out: Built): void {
 
   for (let f = 0; f < spec.floors; f++) {
     const base = f * fh;
-    for (const face of faces) {
-      const isFront = face === front;
+    for (const face of floorFaces(spec,f)) {
+      const isFront = face.side === 's';
+      const mid = face.len / 2;
       // what this floor of this wall has in the middle (a door, the arches or a balcony door)
       let midW = 0;
       if (isFront && f === 0) midW = doorW + 0.6;
@@ -568,7 +688,11 @@ export function houseParts(spec: BuildingSpec, out: Built): void {
       if (isFront && f > 0 && balconies) midW = 1.6;
       if (midW > 0 && f > 0) {
         if (arches) tripleArch(out, face, mid, base, C, rand);
-        else balcony(out, face, mid, base, balconyW, wall, ironRailing, C);
+        else if (f === spec.floors - 1 && top.terrace?.side === 's') {
+          // A sliding door onto the terrace instead of a second balcony.
+          wallRect(out, face, mid-0.82,mid+0.82,base,base+2.25,0.04,C.glass);
+          wallRect(out, face, mid-0.035,mid+0.035,base,base+2.25,0.05,C.frame[0]);
+        } else balcony(out, face, mid, base, Math.min(balconyW,face.len-0.82), wall, ironRailing, C);
       }
       // ordinary windows, skipping the middle where something else is
       const winW = stone ? 0.95 : 1.15;
@@ -599,14 +723,29 @@ export function houseParts(spec: BuildingSpec, out: Built): void {
     }
   }
 
-  // the roof
+  houseRoof(out, spec, top, rand, style, wall);
+}
+
+function houseRoof(out: Built, spec: BuildingSpec, p: UpperFloor, rand: () => number, style: HouseStyle, wall: number) {
+  const { x0,z0,x1,z1 } = p;
+  const h = spec.floorHeight * spec.floors;
+  const C = HOUSE_COLOURS;
+  const profile = houseRandom(spec.id + '/ridge');
   if (style === 'stone' || style === 'tiled') {
-    const pitch = ((20 + rand() * 9) * Math.PI) / 180;
-    hipRoof(out, x0, z0, x1, z1, h, 0.45 + rand() * 0.2, pitch, spec.roof, C.dressed);
+    if (routeRoofs.has(spec.id)) {
+      const pitch = ((20 + rand() * 9) * Math.PI) / 180;
+      hipRoof(out, x0,z0,x1,z1,h,0.45 + rand()*0.2,pitch,spec.roof,C.dressed);
+      return;
+    }
+    const pitch = ((16 + profile() * 13) * Math.PI) / 180;
+    const roof = houseRandom(spec.id + '/tiles')();
+    const tile = roof < 0.24 ? C.fired : roof < 0.46 ? C.faded : spec.roof;
+    hipRoof(out, x0, z0, x1, z1, h, 0.32 + profile() * 0.33, pitch, tile, C.dressed, profile);
     return;
   }
   // flat roof: a thin skin of roof concrete
-  addBox(out, box(x0 + 0.2, h, z0 + 0.2, x1 - 0.2, h + 0.02, z1 - 0.2), ROOF_PALE, false);
+  const y = h + 0.02;
+  addPoly(out, [[x0,y,z0],[x1,y,z0],[x1,y,z1],[x0,y,z1]], [0,1,0], ROOF_PALE);
   if (style === 'bare') {
     // columns sticking out of the roof with their steel bars, waiting for the next floor
     const cols: number[][] = [];
@@ -621,12 +760,13 @@ export function houseParts(spec: BuildingSpec, out: Built): void {
     return;
   }
   // a parapet round the roof
-  const ph = 0.9;
+  const ph = routeRoofs.has(spec.id) ? 0.9 : 0.52 + profile() * 0.4;
   const t = 0.2;
-  addBox(out, box(x0, h, z0, x1, h + ph, z0 + t), wall);
-  addBox(out, box(x0, h, z1 - t, x1, h + ph, z1), wall);
-  addBox(out, box(x0, h, z0 + t, x0 + t, h + ph, z1 - t), wall);
-  addBox(out, box(x1 - t, h, z0 + t, x1, h + ph, z1 - t), wall);
+  for (const face of wallFaces(x0,z0,x1,z1)) {
+    const full = face.side === 'n' || face.side === 's';
+    const inset = full ? 0 : t;
+    parapet(out,face,inset,face.len-inset,h,ph,t,wall,full);
+  }
   roofClutter(out, spec, x0 + t, z0 + t, x1 - t, z1 - t, h, rand, wall);
 }
 

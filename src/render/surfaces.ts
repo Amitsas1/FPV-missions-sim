@@ -71,6 +71,8 @@ export const SURFACE_ENTRIES: [number, SurfaceName][] = [
   [C.stair, 'stone'],
   // roofs: clay tiles; flat pale roofs are concrete terraces
   [ROOF_TERRACOTTA, 'roof'],
+  [H.faded, 'roof'],
+  [H.fired, 'roof'],
   [ROOF_PALE, 'concrete'],
   // streets
   [PAVING_COLOURS.square, 'paving'],

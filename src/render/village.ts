@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { inMarket, relief, ShopSigns } from './marketFront';
-import { houseRandom, houseStyle, wallFaces } from '../world/town/houses';
+import { houseRandom, houseStyle, floorFaces } from '../world/town/houses';
 import type { Terrain } from '../world/terrain';
 import type { BuildingSpec } from '../world/town/layout';
 import { placePoint } from '../world/town/place';
@@ -65,12 +65,14 @@ export function frontages(buildings: BuildingSpec[], detailed = true): THREE.Gro
     const style = houseStyle(b);
     const tint = 0.74 + rng() * 0.43;
     const wall = style === 'stone' ? 5 : style === 'bare' ? 6 : rng() < 0.25 ? 7 : 4;
-    for (const face of wallFaces(b.x0, b.z0, b.x1, b.z1)) {
-      const street = face.side === b.front;
+    const levels = Array.from({ length: b.floors }, (_, floor) => floorFaces(b,floor));
+    for (const base of levels[0]) {
+      const street = base.side === b.front;
       const shops = zone === 'market' && street;
       if (style === 'stone' && street && !shops) continue;
-      const bays = Math.max(1, Math.round(face.len / 7));
       for (let floor = 0; floor < b.floors; floor++) {
+        const face = levels[floor].find(f => f.side === base.side)!;
+        const bays = Math.max(1, Math.round(face.len / 7));
         if (street && floor === 0 && !shops) continue;
         if (street && floor > 0 && (style === 'flat' || style === 'stone')) continue;
         const y = b.floorHeight * floor;
