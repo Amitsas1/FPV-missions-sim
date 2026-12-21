@@ -214,9 +214,10 @@ def far_colour(X, Y, Z, step):
     wood = np.maximum(wood, 0.8 * gully * smoothstep(0.0, 0.4, wnoise(X, Y, 300, 79)))
     wood = np.maximum(wood, 0.75 * near * smoothstep(-0.25, 0.25, wnoise(X, Y, 220, 80)))
     col = mix(col, pine, wood)
-    col = mix(col, straw, 0.7 * smoothstep(0.5, 0.95, wnoise(X, Y, 140, 41)) * smoothstep(700, 300, Z) * (1 - wood) * (1 - 0.85 * near))
+    # straw and bare rock only in faint patches: full-strength they stood out as beige ovals on every hillside
+    col = mix(col, straw, 0.35 * smoothstep(0.6, 0.95, wnoise(X, Y, 140, 41)) * smoothstep(700, 300, Z) * (1 - wood) * (1 - 0.85 * near))
     rock = np.clip(smoothstep(0.3, 0.75, slope) + 0.7 * crest * smoothstep(-0.2, 0.3, wnoise(X, Y, 180, 43)), 0, 1) * (1 - 0.6 * near)
-    col = mix(col, lime, rock * (0.5 + 0.5 * speck))
+    col = mix(col, lime, rock * (0.25 + 0.35 * speck))
     # villages: a few dozen, on gentle ground, each a loose cluster of pale houses and red roofs
     vr = np.random.default_rng(SEED + 9)
     for _ in range(46):
