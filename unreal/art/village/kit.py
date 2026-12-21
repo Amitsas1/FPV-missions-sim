@@ -50,7 +50,8 @@ COLOURS = {
     "pole": (0.55, 0.55, 0.52), "wire": (0.02, 0.02, 0.02), "far": (1, 1, 1), "soffit": (0.8, 0.78, 0.72),
     "block": (0.6, 0.6, 0.58), "paint": (0.85, 0.85, 0.85), "tyre": (0.03, 0.03, 0.03), "taillight": (0.5, 0.05, 0.04),
     "cloth_a": (0.85, 0.85, 0.82), "cloth_b": (0.6, 0.1, 0.1), "cloth_c": (0.12, 0.2, 0.5), "cloth_d": (0.6, 0.35, 0.45),
-    "cloth_e": (0.75, 0.6, 0.2),
+    "cloth_e": (0.75, 0.6, 0.2), "plastic": (0.85, 0.87, 0.84), "plastic_old": (0.7, 0.68, 0.6), "hay": (0.7, 0.58, 0.32),
+    "patch_new": (0.06, 0.06, 0.065), "patch_old": (0.3, 0.3, 0.29),
 }
 MATS = {}
 
@@ -733,6 +734,10 @@ def building(kit, rng):
         return stone_house(name, w, d, floors, rng)
     if kit.startswith("shop"):
         return concrete_house(name, w, d, 2 if kit == "shop_1" else 3, rng, finish="render", shop=True)
+    if kit.startswith("block"):
+        # the centre's blocks: shops under four or five floors of flats, one still going up
+        floors, finish, unfinished = {"block_1": (5, "render", 0), "block_2": (4, "concrete", 1), "block_3": (4, "plaster", 0)}[kit]
+        return concrete_house(name, w, d, floors, rng, finish=finish, unfinished=unfinished, shop=True, rebar=kit == "block_3")
     floors, finish, unfinished, rebar = {
         "concrete_1": (2, "plaster", 0, False),
         "concrete_2": (3, "render", 0, True),
@@ -954,6 +959,79 @@ def pole(name):
     return mb.build(name)
 
 
+# ---------------------------------------------------------------- farmland and road clutter
+
+
+def greenhouse(name, m):
+    """A plastic tunnel greenhouse, 14 m long (x) by 7.5 m wide, its sides skirted 1.2 m into the ground,
+    on metal hoops every 2 m, a door at one end."""
+    mb = MB()
+    L2, W2 = 7.0, 3.75
+    prof = [(W2, -1.2), (W2, 1.2)] + [(W2 * math.cos(t), 1.2 + 2.1 * math.sin(t)) for t in np.linspace(0, math.pi, 11)[1:-1]] + [(-W2, 1.2), (-W2, -1.2)]
+    for (ya, za), (yb, zb) in zip(prof, prof[1:]):
+        quad = [(-L2, ya, za), (L2, ya, za), (L2, yb, zb), (-L2, yb, zb)]
+        mb.face(quad, m)
+        mb.face(quad[::-1], m)
+    for x, flip in ((-L2, False), (L2, True)):
+        end = [(x, y, z) for y, z in prof]
+        mb.face(end if flip else end[::-1], m)
+        mb.face(end[::-1] if flip else end, m)
+    # the door, at the -x end
+    mb.box(-L2 - 0.04, -L2 - 0.01, -0.9, 0.9, 0.0, 2.1, "metal")
+    # the hoops
+    for x in np.arange(-L2, L2 + 0.01, 2.0):
+        for (ya, za), (yb, zb) in zip(prof[1:-1], prof[2:-1]):
+            ka = 1.0 + 0.012 / max(math.hypot(ya, za - 1.2), 1e-3)
+            kb = 1.0 + 0.012 / max(math.hypot(yb, zb - 1.2), 1e-3)
+            pa, pb = (ya * ka, 1.2 + (za - 1.2) * ka), (yb * kb, 1.2 + (zb - 1.2) * kb)
+            strip = [(x - 0.03, pa[0], pa[1]), (x - 0.03, pb[0], pb[1]), (x + 0.03, pb[0], pb[1]), (x + 0.03, pa[0], pa[1])]
+            mb.face(strip, "metal")
+            mb.face(strip[::-1], "metal")
+    return mb.build(name)
+
+
+def hay_round(name):
+    mb = MB()
+    mb.cylinder(0.0, 0.66, -0.6, 0.6, 0.66, "hay", segs=18, axis="x")
+    return mb.build(name)
+
+
+def hay_stack(name, rng):
+    """Small square bales stacked three high, the top course set back."""
+    mb = MB()
+    bw, bd, bh = 1.0, 0.46, 0.36
+    for layer in range(3):
+        nx, ny = 4 - layer, 3
+        for i in range(nx):
+            for j in range(ny):
+                x = (i - (nx - 1) / 2) * (bw + 0.02) + rng.uniform(-0.04, 0.04)
+                y = (j - (ny - 1) / 2) * (bd + 0.02) + rng.uniform(-0.03, 0.03)
+                z = layer * bh
+                mb.box(x - bw / 2, x + bw / 2, y - bd / 2, y + bd / 2, z, z + bh - 0.01, "hay", skip=("-z",) if layer == 0 else ())
+    return mb.build(name)
+
+
+def road_patch(name, m, rng):
+    """A patch of tarmac 1 x 1 m with a ragged edge, 2 cm proud of the road and reaching 5 cm under it (scaled
+    to size in the level)."""
+    mb = MB()
+    n = 14
+    pts = []
+    for k in range(n):
+        t = 2 * math.pi * k / n
+        c, s = math.cos(t), math.sin(t)
+        r = 0.5 / max(abs(c), abs(s))  # a square...
+        r *= 1.0 - rng.uniform(0.0, 0.06)  # ...with its edge broken
+        pts.append((c * r, s * r))
+    top = [(x, y, 0.02) for x, y in pts]
+    bot = [(x * 1.02, y * 1.02, -0.05) for x, y in pts]
+    mb.face(top, m)
+    for i in range(n):
+        j = (i + 1) % n
+        mb.face([bot[i], bot[j], top[j], top[i]], m)
+    return mb.build(name)
+
+
 # ---------------------------------------------------------------- in-place meshes
 
 
@@ -1061,6 +1139,12 @@ export(yard_wall("YardWallBlock", "block"), "yard_wall_block.glb")
 export(yard_wall("YardWallStone", "stone"), "yard_wall_stone.glb")
 for kind in ("sedan", "hatch", "pickup", "van"):
     export(car(f"Car_{kind}", kind), f"car_{kind}.glb")
+export(greenhouse("GreenhouseA", "plastic"), "greenhouse_a.glb")
+export(greenhouse("GreenhouseB", "plastic_old"), "greenhouse_b.glb")
+export(hay_round("HayRound"), "hay_round.glb")
+export(hay_stack("HayStack", np.random.default_rng(21)), "hay_stack.glb")
+export(road_patch("PatchNew", "patch_new", np.random.default_rng(31)), "patch_new.glb")
+export(road_patch("PatchOld", "patch_old", np.random.default_rng(32)), "patch_old.glb")
 export(wires("Wires", layout["wires"]), "wires.glb")
 export(far_land("Far"), "far.glb")
 print("KIT done")

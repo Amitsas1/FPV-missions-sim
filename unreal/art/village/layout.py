@@ -58,10 +58,24 @@ KIT = {
     "concrete_8": dict(w=10.0, d=12.0),
     "concrete_9": dict(w=13.0, d=11.0),
     "concrete_10": dict(w=9.0, d=9.0),
+    # the centre's taller blocks: shops on the ground floor, flats above
+    "block_1": dict(w=12.0, d=11.0),
+    "block_2": dict(w=14.0, d=10.0),
+    "block_3": dict(w=10.0, d=12.0),
     "church": dict(w=12.0, d=24.0),
     "mosque": dict(w=19.0, d=13.0),
 }
+# storeys (an open, unfinished top floor counts), for where the cables reach a house
+FLOORS = {
+    "stone_1": 1, "stone_2": 2, "stone_3": 1, "stone_4": 2, "concrete_1": 2, "concrete_2": 3, "concrete_3": 3,
+    "concrete_4": 3, "concrete_5": 1, "concrete_6": 4, "shop_1": 2, "shop_2": 3, "concrete_7": 3, "concrete_8": 3,
+    "concrete_9": 5, "concrete_10": 2, "block_1": 5, "block_2": 5, "block_3": 4, "church": 2, "mosque": 2,
+}
 CARS = ["sedan", "hatch", "pickup", "van"]
+# farmland: plots on a grid turned FARM_ANG off east, FARM_U by FARM_V metres
+FARM_ANG = 0.35
+FARM_U, FARM_V = 38.0, 28.0
+PLOUGH, STUBBLE, GROVE, GREENHOUSE, FALLOW = range(5)
 PAINTS = 7  # level.py's car colours
 
 # the coast road: from the west edge up the slope in switchbacks to the square, on to the pine ridge
@@ -455,7 +469,7 @@ def build(out_dir, preview=False):
         * smoothstep(55, 85, rav) * (1 - smoothstep(0.35, 0.55, ridge)) * smoothstep(110, 150, r_c) * inner
     )
     # some hillsides were never terraced
-    terrace *= smoothstep(-0.35, -0.1, vnoise(X, Y, 160, SEED + 7))
+    terrace *= smoothstep(-0.05, 0.2, vnoise(X, Y, 160, SEED + 7))
     W = np.clip(0.7 * grade / STEP, 0.03, 0.35)
     q = smooth / STEP + W / 2  # walls stand where q crosses an integer
     k = np.floor(smooth / STEP)
@@ -513,19 +527,30 @@ def build(out_dir, preview=False):
     outskirts = smoothstep(150, 50, edge_d) * smoothstep(-0.35, 0.15, vnoise(X, Y, 60, SEED + 14))
     forest = np.maximum(forest, outskirts * (1 - smoothstep(0.4, 0.7, terrace)))
     forest *= 1 - w_road
+    farm = farm_plots(X, Y, r_c, grade, terrace, rav, inner, ridge, edge_d)
+    field, ptype = farm["field"], farm["type"]
+    field = field * smoothstep(HW + 1.5, HW + 4.0, D)  # a verge between the fields and the roads
+    farm["field"] = field
+    forest *= 1 - farm["zone"]
     wt = {name: np.zeros_like(h) for name in LAYERS}
     paved = (1 - smoothstep(HW - 0.3, HW + 0.2, D)) * (HW > ROAD_HALF - 0.1)
     paved = np.maximum(paved, 1 - smoothstep(21, 23, sq_r))
     lane = (1 - smoothstep(HW - 0.2, HW + 0.3, D)) * (HW < ROAD_HALF - 0.1)
     shoulder_w = (1 - smoothstep(HW + 0.5, HW + 2.2, D)) * (1 - paved) * (1 - lane)
     wt["road"] = paved
-    wt["gravel"] = np.clip(lane + shoulder_w + smoothstep(6, 2, rav) * (1 - paved), 0, 1)
+    track = farm["track"] * smoothstep(HW + 0.5, HW + 2.0, D)
+    gh_ground = 0.55 * field * (ptype == GREENHOUSE)
+    wt["gravel"] = np.clip(lane + shoulder_w + (smoothstep(6, 2, rav) + track + gh_ground) * (1 - paved), 0, 1)
     rest = 1 - np.clip(wt["road"] + wt["gravel"], 0, 1)
     rock = smoothstep(0.75, 1.15, slope) * (1 - terrace)
     rock = np.maximum(rock, smoothstep(55, 25, rav) * smoothstep(0.35, 0.7, slope))
+    rock *= 1 - field
     wt["rock"] = rest * rock
     rest2 = rest * (1 - rock)
-    soil = smoothstep(0.4, 0.7, terrace) * olive_patch
+    # terra rossa on the worked terraces, the plots' own ground where a field lies on them
+    soil = 0.7 * smoothstep(0.4, 0.7, terrace) * olive_patch * (1 - field)
+    # ploughed fields, and the worked ground under the olive groves
+    soil = np.maximum(soil, field * ((ptype == PLOUGH) + 0.55 * (ptype == GROVE)))
     wt["soil"] = rest2 * soil
     rest3 = rest2 * (1 - soil)
     wt["forest"] = rest3 * forest
@@ -535,21 +560,30 @@ def build(out_dir, preview=False):
     # trodden, dusty ground right around the houses, grass again a few metres off
     near_house = village_dust(G, houses, h.shape)
     scrub = np.maximum(scrub, 0.8 * near_house)
+    # cut fields of dry stubble; fallow plots green over
+    scrub = np.maximum(scrub, field * (ptype == STUBBLE))
+    scrub *= 1 - 0.7 * field * (ptype == FALLOW)
     wt["scrub"] = rest4 * scrub
     wt["grass"] = rest4 * (1 - scrub)
 
     # --- things standing on the land
     occupied = occupancy(G, houses, D, HW)
     scatter = {}
+    farm_rows = farm_scatter(rng, G, h, farm, occupied)
     walls = terrace_walls(G, q, terrace, h, slope, smooth, occupied)
+    # nothing else grows on the ploughed and covered plots (their terrace walls stay)
+    bare = (farm["field"][::2, ::2] > 0.5) & np.isin(farm["type"][::2, ::2], (PLOUGH, GREENHOUSE))
+    occupied |= bare[:occupied.shape[0], :occupied.shape[1]]
     scatter["wall"] = walls
     paths_xy = [(road, ROAD_HALF)] + [(p, LANE_HALF) for p, _ in lanes]
     yard = yards(rng, G, h, D, HW, terrace, occupied, houses)
     scatter["car"] = cars(rng, G, h, paths_xy, houses, occupied)
     scatter.update(trees(rng, G, h, terrace, q, grade, olive_patch, forest, occupied, rav, slope, houses))
-    for k, rows in yard.items():
+    for k, rows in list(yard.items()) + list(farm_rows.items()):
         scatter.setdefault(k, []).extend(rows)
+    scatter["patch"] = road_patches(rng, G, h, road)
     poles, wires = power_lines(rng, G, h, road, road_z)
+    wires += house_cables(rng, houses, poles)
 
     # --- the start: on the square, facing down the slope to the sea (west)
     start = dict(x=CENTER[0] - 6, y=CENTER[1] - 2, z=sq_z, yaw=-90.0)
@@ -598,8 +632,11 @@ def house_corners(x, y, f, w, d):
 
 
 def choose_kit(rng, r, near_road):
-    if r < 110 and near_road and rng.random() < 0.45:
-        return rng.choice(["shop_1", "shop_2"])
+    # the centre: shops along the streets, and blocks of four or five storeys with shops under the flats
+    if r < 130 and near_road and rng.random() < 0.6:
+        return rng.choice(["shop_1", "shop_2", "block_1", "block_2", "block_3"], p=[0.2, 0.2, 0.2, 0.2, 0.2])
+    if r < 120 and rng.random() < 0.4:
+        return rng.choice(["block_1", "block_2", "block_3", "concrete_6", "concrete_9"])
     # mostly concrete houses of every age, plastered or bare, some unfinished; old stone ones a minority
     p_stone = 0.3 if r < 150 else 0.12
     if rng.random() < p_stone:
@@ -635,9 +672,11 @@ def place_houses(rng, G, h, D, HW, road, lanes, sq_z):
                 return False
             if seg_dist(x, y, CENTER[0] - 34, CENTER[1], cx - KIT["church"]["d"] / 2, cy) < rad + 9:
                 return False
+        # packed close in the centre, spread out further off
+        tight = math.hypot(x - CENTER[0], y - CENTER[1]) < 140
         for o in houses:
             ow, od = KIT[o["kit"]]["w"], KIT[o["kit"]]["d"]
-            if math.hypot(o["x"] - x, o["y"] - y) < rad + 0.5 * math.hypot(ow, od) * 0.92 + 1.5:
+            if math.hypot(o["x"] - x, o["y"] - y) < rad + 0.5 * math.hypot(ow, od) * (0.8 if tight else 0.92) + (0.6 if tight else 1.5):
                 return False
         pts = house_corners(x, y, f, w * 1.05, d * 1.05)
         pts += [(x, y)] + [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(pts, pts[1:] + pts[:1])]
@@ -668,7 +707,7 @@ def place_houses(rng, G, h, D, HW, road, lanes, sq_z):
         n = np.array([-tangent[1], tangent[0]]) * side
         kit = choose_kit(rng, r, True)
         d = KIT[kit]["d"]
-        setback = base + 2.0 + d / 2 + rng.uniform(0, 3.5 if kit.startswith("shop") else 7)
+        setback = base + 2.0 + d / 2 + rng.uniform(0, 2.0 if kit.startswith(("shop", "block")) else (4 if r < 130 else 7))
         x, y = p + n * setback
         f = math.atan2(-n[1], -n[0])  # facing the road
         f += rng.normal(0, 0.06)
@@ -691,10 +730,10 @@ def place_houses(rng, G, h, D, HW, road, lanes, sq_z):
                     if rng.random() < (0.9 if r < 180 else 0.6):
                         try_side(p, tangent, side, r, half)
             s += spacing * rng.uniform(0.75, 1.3)
-    # a second row behind the first, up and down the slope, in the village
-    for _ in range(320):
+    # a second row behind the first, up and down the slope, in the village; the centre filled in close
+    for k in range(620):
         a = rng.uniform(0, 2 * math.pi)
-        r = 60 + 170 * math.sqrt(rng.random())
+        r = 60 + 170 * math.sqrt(rng.random()) if k < 320 else 45 + 95 * rng.random()
         x, y = CENTER[0] + r * math.cos(a), CENTER[1] + r * math.sin(a)
         gy = float(G.sample(h, x, y + 1) - G.sample(h, x, y - 1))
         gx = float(G.sample(h, x + 1, y) - G.sample(h, x - 1, y))
@@ -854,7 +893,7 @@ def yards(rng, G, h, D, HW, terrace, occ, houses):
 
     for hs in houses:
         kit = hs["kit"]
-        if kit in ("church", "mosque") or kit.startswith("shop"):
+        if kit in ("church", "mosque") or kit.startswith(("shop", "block")):
             continue
         w, d = KIT[kit]["w"], KIT[kit]["d"]
         f = hs["f"]
@@ -926,7 +965,7 @@ def cars(rng, G, h, paths, houses, occ):
 
     for hs in houses:
         kit = hs["kit"]
-        if kit == "church" or rng.random() > (0.9 if kit.startswith("shop") else 0.5):
+        if kit == "church" or rng.random() > (0.9 if kit.startswith(("shop", "block")) else 0.5):
             continue
         d = KIT[kit]["d"]
         fx, fy = math.cos(hs["f"]), math.sin(hs["f"])
@@ -957,6 +996,210 @@ def cars(rng, G, h, paths, houses, occ):
         if room(x, y):
             add(x, y, ang + math.pi / 2)
     print(f"cars: {len(out)}")
+    return out
+
+
+# ------------------------------------------------------------------ farmland, road patches, street cables
+
+
+def farm_plots(X, Y, r_c, grade, terrace, rav, inner, ridge, edge_d):
+    """The farmland round the village: plots on a turned grid on the gentler open ground between the houses
+    and the woods. Each plot is ploughed, cut to stubble, an olive grove, under plastic tunnels or fallow.
+    Returns grids: zone (where farming is), field (inside a plot, its margins left wild), type (per plot)
+    and track (dirt tracks along some plot edges)."""
+    c, s = math.cos(FARM_ANG), math.sin(FARM_ANG)
+    u = X * c + Y * s
+    v = -X * s + Y * c
+    iu, iv = np.floor(u / FARM_U), np.floor(v / FARM_V)
+    # most of the slope is steep: fields lie on the terraces where there are any (the walls stay between them)
+    zone = (smoothstep(140, 180, r_c) * (1 - smoothstep(400, 450, r_c)) * (1 - smoothstep(0.42, 0.55, grade))
+            * smoothstep(60, 85, rav) * (1 - smoothstep(0.3, 0.5, ridge))
+            * smoothstep(60, 110, edge_d) * inner)
+    pick = (_lattice(iu, iv, SEED + 21) + 1) / 2
+    kind = np.select([pick < 0.25, pick < 0.43, pick < 0.63, pick < 0.85], [PLOUGH, STUBBLE, GROVE, GREENHOUSE], FALLOW)
+    used = _lattice(iu, iv, SEED + 24) > -0.6  # some plots left to the scrub
+    eu = np.minimum(u / FARM_U - iu, 1 - (u / FARM_U - iu)) * FARM_U
+    ev = np.minimum(v / FARM_V - iv, 1 - (v / FARM_V - iv)) * FARM_V
+    field = smoothstep(0.55, 0.75, zone) * used * smoothstep(0.8, 2.0, np.minimum(eu, ev))
+    # tracks on some plot edges, in stretches two plots long
+    ie = np.round(v / FARM_V)
+    along = (_lattice(np.floor(u / (2 * FARM_U)), ie, SEED + 22) > -0.2) * (1 - smoothstep(0.9, 1.7, np.abs(v - ie * FARM_V)))
+    je = np.round(u / FARM_U)
+    across = (_lattice(je, np.floor(v / (2 * FARM_V)), SEED + 23) > 0.4) * (1 - smoothstep(0.9, 1.7, np.abs(u - je * FARM_U)))
+    track = np.maximum(along, across) * smoothstep(0.35, 0.6, zone)
+    return dict(zone=zone, field=field, type=kind, track=track)
+
+
+def farm_scatter(rng, G, h, farm, occ):
+    """What stands on the farmland: olive trees in rows, plastic greenhouse tunnels (the ground under each
+    levelled), and hay bales on the stubble. Marks the ploughed and greenhouse plots as taken.
+    Returns scatter rows [x, y, z, yaw, scale] by kind."""
+    out = {k: [] for k in ("olive_a", "olive_b", "olive_c", "greenhouse_a", "greenhouse_b", "hay_round", "hay_stack")}
+    n = occ.shape[0]
+    field, kind = farm["field"], farm["type"]
+    c, s = math.cos(FARM_ANG), math.sin(FARM_ANG)
+
+    def xy(u, v):
+        return u * c - v * s, u * s + v * c
+
+    def free(x, y, pad=0):
+        i, j = int(round(x)), int(round(y))
+        if not (pad <= i < n - pad and pad <= j < n - pad):
+            return False
+        return not occ[j - pad:j + pad + 1, i - pad:i + pad + 1].any()
+
+    def mark(x, y, pad=1):
+        i, j = int(round(x)), int(round(y))
+        occ[max(0, j - pad):j + pad + 1, max(0, i - pad):i + pad + 1] = True
+
+    # the plots in reach, by their grid index
+    us = [p[0] * c + p[1] * s for p in [(0, 0), (SIZE, 0), (0, SIZE), (SIZE, SIZE)]]
+    vs = [-p[0] * s + p[1] * c for p in [(0, 0), (SIZE, 0), (0, SIZE), (SIZE, SIZE)]]
+    plots = 0
+    flat_jobs = []
+    for iu in range(int(min(us) // FARM_U) - 1, int(max(us) // FARM_U) + 1):
+        for iv in range(int(min(vs) // FARM_V) - 1, int(max(vs) // FARM_V) + 1):
+            cx, cy = xy((iu + 0.5) * FARM_U, (iv + 0.5) * FARM_V)
+            if not (5 < cx < SIZE - 5 and 5 < cy < SIZE - 5) or float(G.sample(field, cx, cy)) < 0.5:
+                continue
+            k = int(kind[int(cy / CELL), int(cx / CELL)])
+            plots += 1
+            u0, v0 = iu * FARM_U, iv * FARM_V
+            if k == GROVE:
+                for a in np.arange(4.0, FARM_U - 3.0, 7.0):
+                    for b in np.arange(3.5, FARM_V - 3.0, 6.5):
+                        x, y = xy(u0 + a + rng.uniform(-0.6, 0.6), v0 + b + rng.uniform(-0.6, 0.6))
+                        if float(G.sample(field, x, y)) < 0.6 or not free(x, y) or rng.random() < 0.08:
+                            continue
+                        key = str(rng.choice(["olive_a", "olive_b", "olive_c"], p=[0.45, 0.4, 0.15]))
+                        out[key].append([round(x, 2), round(y, 2), round(float(G.sample(h, x, y)) - 0.1, 2),
+                                         round(float(rng.uniform(-180, 180)), 1), round(float(rng.uniform(0.6, 0.85)), 3)])
+                        mark(x, y)
+            elif k == GREENHOUSE:
+                # tunnels 14 m long, 7.5 m wide, in a block of two by three
+                for a in (2.5 + 7.0, 2.5 + 7.0 + 15.0):
+                    for b in (2.0 + 3.75, 2.0 + 3.75 + 8.3, 2.0 + 3.75 + 16.6):
+                        pts = [xy(u0 + a + du, v0 + b + dv) for du in (-7.2, 0, 7.2) for dv in (-3.9, 0, 3.9)]
+                        if any(float(G.sample(field, *p)) < 0.4 or not free(*p) for p in pts):
+                            continue
+                        zs = [float(G.sample(h, *p)) for p in pts]
+                        if max(zs) - min(zs) > 4.5:  # pads are bulldozed out of the slope, but not deep ones
+                            continue
+                        x, y = xy(u0 + a, v0 + b)
+                        z = float(np.mean(zs))
+                        key = "greenhouse_a" if rng.random() < 0.65 else "greenhouse_b"
+                        out[key].append([round(x, 2), round(y, 2), round(z, 2), round(facing_yaw(FARM_ANG + math.pi / 2), 1), 1.0])
+                        flat_jobs.append((u0 + a, v0 + b, z))
+                        for p in pts:
+                            mark(*p, pad=4)
+            elif k == STUBBLE:
+                # round bales left where the baler dropped them, some gathered in a row, now and then a stack
+                for _ in range(int(rng.integers(3, 14))):
+                    x, y = xy(u0 + rng.uniform(3, FARM_U - 3), v0 + rng.uniform(3, FARM_V - 3))
+                    if float(G.sample(field, x, y)) > 0.6 and free(x, y):
+                        out["hay_round"].append([round(x, 2), round(y, 2), round(float(G.sample(h, x, y)) - 0.05, 2),
+                                                 round(float(rng.uniform(-180, 180)), 1), round(float(rng.uniform(0.9, 1.1)), 3)])
+                        mark(x, y)
+                if rng.random() < 0.45:
+                    x, y = xy(u0 + rng.uniform(4, FARM_U - 4), v0 + rng.uniform(4, FARM_V - 4))
+                    if float(G.sample(field, x, y)) > 0.6 and free(x, y, 2):
+                        out["hay_stack"].append([round(x, 2), round(y, 2), round(float(G.sample(h, x, y)) - 0.05, 2),
+                                                 round(facing_yaw(FARM_ANG) + float(rng.uniform(-10, 10)), 1), 1.0])
+                        mark(x, y, 3)
+    # the ground levelled under each tunnel, eased out over 2.5 m
+    X, Y = np.meshgrid(np.arange(h.shape[1]) * CELL, np.arange(h.shape[0]) * CELL)
+    for uc, vc, z in flat_jobs:
+        x, y = xy(uc, vc)
+        i0, i1 = max(0, int((x - 14) / CELL)), min(h.shape[1], int((x + 14) / CELL))
+        j0, j1 = max(0, int((y - 14) / CELL)), min(h.shape[0], int((y + 14) / CELL))
+        xs, ys = X[j0:j1, i0:i1], Y[j0:j1, i0:i1]
+        du = np.abs((xs * c + ys * s) - uc) - 7.3
+        dv = np.abs((-xs * s + ys * c) - vc) - 4.0
+        w = 1 - smoothstep(0.0, 2.5, np.maximum(du, dv))
+        h[j0:j1, i0:i1] += w * (z - h[j0:j1, i0:i1])
+    counts = {k: len(v) for k, v in out.items()}
+    print(f"farmland: {plots} plots, {counts}")
+    return out
+
+
+def road_patches(rng, G, h, road):
+    """Patched asphalt on the main road and the square: squares of newer, darker tarmac and grey old repairs,
+    and long trench repairs along the edge. Rows [x, y, z, yaw, length, width, kind (0 new, 1 old)]."""
+    out = []
+    seg = np.linalg.norm(np.diff(road, axis=0), axis=1)
+    cum = np.concatenate([[0], np.cumsum(seg)])
+    s = 2.0
+    while s < cum[-1]:
+        i = max(0, min(int(np.searchsorted(cum, s)) - 1, len(road) - 2))
+        p = road[i]
+        t = (road[i + 1] - road[i]) / max(seg[i], 1e-6)
+        nrm = np.array([-t[1], t[0]])
+        r = math.hypot(p[0] - CENTER[0], p[1] - CENTER[1])
+        if 3 < p[0] < SIZE - 3 and 3 < p[1] < SIZE - 3 and rng.random() < (0.75 if r < 250 else 0.35):
+            along = math.atan2(t[1], t[0])
+            if rng.random() < 0.15:  # a trench filled along the road's edge
+                ln, wd = float(rng.uniform(6, 16)), float(rng.uniform(0.45, 0.8))
+                off = float(rng.choice([-1, 1])) * (ROAD_HALF - wd / 2 - 0.25)
+            else:
+                ln, wd = float(rng.uniform(0.8, 4.0)), float(rng.uniform(0.6, 2.6))
+                off = float(rng.uniform(-(ROAD_HALF - wd / 2 - 0.2), ROAD_HALF - wd / 2 - 0.2))
+            x, y = p + nrm * off
+            yaw = facing_yaw(along + math.pi / 2) + float(rng.uniform(-6, 6))
+            out.append([round(float(x), 2), round(float(y), 2), round(float(G.sample(h, x, y)), 3), round(yaw, 1),
+                        round(ln, 2), round(wd, 2), int(rng.random() < 0.45)])
+        s += float(rng.uniform(4, 11))
+    for _ in range(14):
+        a, rr = rng.uniform(0, 2 * math.pi), 20 * math.sqrt(rng.random())
+        x, y = CENTER[0] + rr * math.cos(a), CENTER[1] + rr * math.sin(a)
+        out.append([round(x, 2), round(y, 2), round(float(G.sample(h, x, y)), 3), round(float(rng.uniform(-180, 180)), 1),
+                    round(float(rng.uniform(1, 3.5)), 2), round(float(rng.uniform(0.8, 2.4)), 2), int(rng.random() < 0.5)])
+    print(f"road patches: {len(out)}")
+    return out
+
+
+def house_anchor(hs, tx, ty):
+    """Where a cable meets a house: on its wall facing (tx, ty), at first- or second-floor height."""
+    w, d = KIT[hs["kit"]]["w"], KIT[hs["kit"]]["d"]
+    f = hs["f"]
+    fx, fy = math.cos(f), math.sin(f)
+    sx, sy = -fy, fx
+    dx, dy = tx - hs["x"], ty - hs["y"]
+    a, b = dx * fx + dy * fy, dx * sx + dy * sy  # along the front, along the side
+    k = min((d / 2 + 0.15) / max(abs(a), 1e-6), (w / 2 + 0.15) / max(abs(b), 1e-6))
+    z = hs["z"] + min(FLOORS.get(hs["kit"], 2) * 3.05 - 0.5, 6.6)
+    return [round(hs["x"] + dx * k, 2), round(hs["y"] + dy * k, 2), round(z, 2)]
+
+
+def house_cables(rng, houses, poles):
+    """The tangle over the centre's streets: cables from the poles to the houses near them, and from house to
+    house (a generator's line, a neighbour's feed), some in twos and threes."""
+    out = []
+    hs = [o for o in houses if o["kit"] not in ("church", "mosque") and math.hypot(o["x"] - CENTER[0], o["y"] - CENTER[1]) < 200]
+    for p in poles:
+        near = [o for o in hs if 6 < math.hypot(o["x"] - p[0], o["y"] - p[1]) < 26]
+        rng.shuffle(near)
+        for o in near[:3]:
+            if rng.random() < 0.7:
+                top = pole_top(p, float(rng.choice([-0.9, 0.0, 0.9])))
+                top[2] -= float(rng.uniform(0.6, 1.4))
+                out.append([*top, *house_anchor(o, p[0], p[1])])
+    for i, a in enumerate(hs):
+        r = math.hypot(a["x"] - CENTER[0], a["y"] - CENTER[1])
+        others = sorted((math.hypot(b["x"] - a["x"], b["y"] - a["y"]), j) for j, b in enumerate(hs) if j > i)
+        links = 0
+        for dist, j in others:
+            if dist > 30 or links >= (2 if r < 130 else 1):
+                break
+            if rng.random() > (0.75 if r < 130 else 0.35):
+                continue
+            b = hs[j]
+            pa, pb = house_anchor(a, b["x"], b["y"]), house_anchor(b, a["x"], a["y"])
+            if math.hypot(pa[0] - pb[0], pa[1] - pb[1]) < 4:
+                continue
+            for k in range(int(rng.choice([1, 1, 2, 3]))):
+                out.append([pa[0], pa[1], round(pa[2] - 0.3 * k, 2), pb[0], pb[1], round(pb[2] - 0.3 * k + float(rng.uniform(-0.4, 0.4)), 2)])
+            links += 1
+    print(f"house cables: {len(out)}")
     return out
 
 
@@ -1104,6 +1347,7 @@ def tour_cameras(G, h, start):
         cam("05_aerial", cx + 260, cy - 60, 160, cx - 120, cy + 20, 0),
         cam("06_ravine", 380, 205, 25, 620, 230, 10),
         cam("07_ridge", 880, 760, 30, 560, 540, 0),
+        cam("08_farms", cx + 160, cy - 330, 45, cx - 20, cy - 120, 0),
     ]
 
 

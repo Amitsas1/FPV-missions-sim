@@ -516,6 +516,12 @@ FLAT = {
     "cloth_c": ((0.06, 0.1, 0.22), 0.9, 0.0, 0.3),
     "cloth_d": ((0.35, 0.22, 0.27), 0.9, 0.0, 0.3),
     "cloth_e": ((0.4, 0.34, 0.2), 0.9, 0.0, 0.3),
+    # farmland and road clutter
+    "plastic": ((0.62, 0.64, 0.6), 0.35, 0.0, 0.5),
+    "plastic_old": ((0.46, 0.45, 0.4), 0.6, 0.0, 0.4),
+    "hay": ((0.42, 0.33, 0.16), 0.95, 0.0, 0.3),
+    "patch_new": ((0.03, 0.03, 0.032), 0.8, 0.0, 0.4),
+    "patch_old": ((0.13, 0.125, 0.12), 0.9, 0.0, 0.4),
 }
 # car paints, as level.py gives them out (layout's car rows carry an index): mostly white, silver and grey,
 # as on any Lebanese street, then a few colours
@@ -733,7 +739,9 @@ def build():
     for name, nanite, coll in (("wall_a", True, "box"), ("wall_b", True, "box"), ("cypress", False, None), ("pole", False, "complex"),
                                ("wires", False, None), ("far", False, "complex"), ("yard_wall_block", True, "box"),
                                ("yard_wall_stone", True, "box"), ("car_sedan", False, "box"), ("car_hatch", False, "box"),
-                               ("car_pickup", False, "box"), ("car_van", False, "box")):
+                               ("car_pickup", False, "box"), ("car_van", False, "box"), ("greenhouse_a", False, "box"),
+                               ("greenhouse_b", False, "box"), ("hay_round", False, "box"), ("hay_stack", False, "box"),
+                               ("patch_new", False, None), ("patch_old", False, None)):
         mesh = import_mesh(os.path.join(SRC, f"{name}.glb"), f"{ROOT}/Meshes/{name}", f"SM_{name}")
         setup_mesh(mesh, nanite=nanite, collision=coll)
         assign_slots(mesh, mats)
@@ -805,7 +813,7 @@ def build():
     pick = random.Random(7)
     for i, h in enumerate(layout["houses"]):
         a = mesh_actor(km[h["kit"]], W(layout, h["x"], h["y"], h["z"]), h["yaw"], label=f"House_{i:03d}_{h['kit']}", folder="Village/Houses")
-        if h["kit"].startswith(("concrete", "shop")):
+        if h["kit"].startswith(("concrete", "shop", "block")):
             fin = finishes[pick.randrange(len(finishes))]
             for slot, mi in fin.items():
                 a.static_mesh_component.set_material_by_name(slot, mi)
@@ -824,6 +832,24 @@ def build():
     wall_scatter(layout, "TerraceWallsB", km["wall_b"], walls[1::2])
     wall_scatter(layout, "YardWallsBlock", km["yard_wall_block"], sc.get("yard_wall_block", []))
     wall_scatter(layout, "YardWallsStone", km["yard_wall_stone"], sc.get("yard_wall_stone", []))
+    # farmland: tunnels and bales; patched tarmac on the road
+    scatter(layout, "greenhouses_a", km["greenhouse_a"], sc.get("greenhouse_a", []))
+    scatter(layout, "greenhouses_b", km["greenhouse_b"], sc.get("greenhouse_b", []))
+    scatter(layout, "hay_bales", km["hay_round"], sc.get("hay_round", []))
+    scatter(layout, "hay_stacks", km["hay_stack"], sc.get("hay_stack", []))
+    patches = sc.get("patch", [])
+    for kind, key in ((0, "patch_new"), (1, "patch_old")):
+        a = spawn(unreal.FpvScatter, unreal.Vector(0, 0, 0), label=f"RoadPatches_{kind}", folder="Village/Scatter")
+        # [x, y, z, yaw, length, width, kind]
+        xf = [unreal.Transform(W(layout, r[0], r[1], r[2]), unreal.Rotator(roll=0.0, pitch=0.0, yaw=r[3]), unreal.Vector(r[4], r[5], 1.0))
+              for r in patches if r[6] == kind]
+        a.set_editor_property("mesh", km[key])
+        a.set_editor_property("instances", xf)
+        a.set_editor_property("solid", False)
+        a.set_editor_property("cast_shadow", False)
+        a.set_editor_property("cull_distance", 25000.0)
+        a.build()
+        log(f"scatter RoadPatches_{kind}: {len(xf)}")
     olive_h = 5.2
     for key in ("olive_a", "olive_b", "olive_c"):
         hm = mesh_height(ph[key])
