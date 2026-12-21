@@ -26,8 +26,10 @@ jobs:
         run: npm install --no-save --package-lock=false playwright@1.56.1
       - if: matrix.view == 'offline'
         run: |
-          npm install --no-save --package-lock=false playwright@1.56.1 esbuild@0.21.5
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npm install --prefix tools --no-save --package-lock=false esbuild@0.21.5
           node tools/offline.mjs
+          git hash-object dist/FPV-Market.html
       - run: node tools/review.mjs ${{ matrix.view }}
       - uses: actions/upload-artifact@v4
         if: always()

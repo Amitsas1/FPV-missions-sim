@@ -1,4 +1,4 @@
-// npm install --no-save --package-lock=false esbuild@0.21.5
+// npm install --prefix tools --no-save --package-lock=false esbuild@0.21.5
 // node tools/offline.mjs  (run from repository root)
 import { build } from 'esbuild';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';

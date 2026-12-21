@@ -23,7 +23,7 @@ vehicle trim and tree changes also affect the rest of the map. See
 [material credits](public/village/CREDITS.md) and [models](public/models/CREDITS.md).
 
 For a self-contained desktop build, run npm ci, then
-`npm install --no-save --package-lock=false esbuild@0.21.5` and
+`npm install --prefix tools --no-save --package-lock=false esbuild@0.21.5` and
 `node tools/offline.mjs`. Open dist/FPV-Market.html in a desktop browser.
 
 
