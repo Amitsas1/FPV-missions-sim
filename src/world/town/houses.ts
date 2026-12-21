@@ -32,6 +32,8 @@ export const HOUSE_COLOURS = {
   dressed: 0xeadbbd,
   /** Bare concrete of an unfinished house. */
   bare: 0xb3aea4,
+  worn: 0x988c7a,
+  riser: 0x70685e,
   glass: 0x46525c,
   /** Window frames: white aluminium on the newer houses, dark wood on the old ones. */
   frame: [0xe8e6e0, 0x5d4636] as const,
@@ -482,13 +484,40 @@ export function houseParts(spec: BuildingSpec, out: Built): void {
     addBox(out, box(x0, -1.02, z1, x1, 0.018, z1 + 1.38), C.bare);
     for (let i = 0; i < 4; i++) {
       const d = z1 + 1.38 + i * 0.275;
-      addBox(out, box(x0 + 0.08, -1.02, d, x1 - 0.07, -0.15 - i * 0.17, d + 0.275), C.dressed);
+      const top = -0.15 - i * 0.17;
+      const left = x0 + 0.08, right = x1 - 0.07;
+      addBox(out, box(left, -1.02, d, right, top, d + 0.275), C.worn);
+      wallRect(out, front, 0.08, front.len - 0.07, top - 0.17, top - 0.025, d + 0.277 - z1, C.riser);
+      // Saw cuts in the concrete treads.
+      for (let x = left + 1.5; x < right; x += 1.5) {
+        const y = top + 0.003;
+        addPoly(out, [[x,y,d],[x+0.013,y,d],[x+0.013,y,d+0.275],[x,y,d+0.275]], [0,1,0], C.riser, true);
+      }
     }
+    // Retaining lip where the lane falls away, and the conduit down
+    // the middle pier. Neither crosses the walkway.
+    wallRect(out, front, 0, front.len, -0.15, -0.009, 1.382, C.riser);
+    const centre = front.len / 2;
+    wallRect(out, front, centre - 0.048, centre + 0.015, 0.02, fh, 0.356, C.iron);
     for (const x of [x0,0,x1]) {
       addBox(out, box(x-0.145,0.018,z1+0.12,x+0.145,fh,z1+0.35), C.bare, false);
     }
   }
 
+  // On the unfinished storey a pair of temporary cross rails spans
+  // each opening. These stay on the facade of the solid shop block.
+  if (spec.id === 'h222') {
+    for (const face of faces) {
+      const bays = Math.round(face.len / 7);
+      const bay = face.len / bays;
+      for (let i = 0; i < bays; i++) for (const u of [0.26, 0.735]) {
+        const x = bay * (i + u);
+        for (const y of [fh + 1.39, fh + 1.83]) {
+          wallRect(out, face, x - bay*0.129, x + bay*0.129, y, y+0.065, 0.259, C.rebar);
+        }
+      }
+    }
+  }
   // the body: one solid block; a stone base band along the bottom of plastered houses
   addBox(out, box(x0, 0, z0, x1, h, z1), wall);
   if (!stone && style !== 'bare') addBox(out, box(x0 - 0.04, -0.2, z0 - 0.04, x1 + 0.04, 0.55, z1 + 0.04), C.dressed, false);

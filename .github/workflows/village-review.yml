@@ -37,5 +37,11 @@ jobs:
           name: village-${{ matrix.view }}
           path: captures/*.jpg
           retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: matrix.view == 'offline'
+        with:
+          name: FPV-Market
+          path: dist/FPV-Market.html
+          retention-days: 14
       - run: npm test
         if: matrix.view == 'overview'

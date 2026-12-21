@@ -276,8 +276,9 @@ export class TownLook {
     sky.rayleigh.value = 0.58;
     sky.mieCoefficient.value = 0.004;
     sky.mieDirectionalG.value = 0.8;
-    sky.cloudCoverage.value = 0.29;
-    sky.cloudDensity.value = 0.13;
+    sky.cloudScale.value = 0.00145;
+    sky.cloudCoverage.value = 0.32;
+    sky.cloudDensity.value = 0.054;
     sky.cloudSpeed.value = 0;
     sky.sunPosition.value.copy(SUN_DIRECTION);
     skyScene.add(sky);

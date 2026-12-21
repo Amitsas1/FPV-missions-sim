@@ -1,5 +1,6 @@
 // npm install --prefix tools --no-save --package-lock=false esbuild@0.21.5
 // node tools/offline.mjs  (run from repository root)
+import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { extname } from 'node:path';
@@ -8,7 +9,7 @@ const options = {
   bundle: true, write: false, minify: true, target: 'es2022', format: 'iife',
   legalComments: 'inline', define: { 'import.meta.env.BASE_URL': '"./"', 'import.meta.url': 'location.href' }
 };
-const read = file => readFileSync(file, 'utf8');
+const read = file => readFileSync(file, 'utf8').replaceAll('\r\n', '\n');
 const worker = (await build({ ...options, entryPoints: ['src/render/terrainWorker.ts'] })).outputFiles[0].text;
 const mime = { '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.glb': 'model/gltf-binary', '.json': 'application/json' };
 const data = {};
@@ -59,4 +60,7 @@ const html = read('index.html')
   .replace('</body>', () => '<template id="credits">' + credits.join('\n').replaceAll('&','&amp;').replaceAll('<','&lt;') + '</template></body>');
 mkdirSync('dist', { recursive: true });
 writeFileSync('dist/FPV-Market.html', html);
+for (const [label, part] of Object.entries({ html, js, worker, credits: credits.join('\n'), data: JSON.stringify(data) })) {
+  console.log('Build fingerprint', label, part.length, createHash('sha256').update(part).digest('hex'));
+}
 console.log('Standalone village with', Object.keys(data).length, 'embedded resources');

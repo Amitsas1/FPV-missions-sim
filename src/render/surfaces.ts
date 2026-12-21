@@ -96,6 +96,8 @@ export const SURFACE_ENTRIES: [number, SurfaceName][] = [
   ...H.sandstone.map((c) => [c, 'sandstone'] as [number, SurfaceName]),
   [H.dressed, 'concrete'],
   [H.bare, 'concrete'],
+  [H.worn, 'concrete'],
+  [H.riser, 'concrete'],
   [CHURCH_DOME, 'concrete'],
   // doors and shutters
   ...H.door.map((c) => [c, 'wood'] as [number, SurfaceName]),

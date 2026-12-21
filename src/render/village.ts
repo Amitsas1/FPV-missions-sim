@@ -145,7 +145,7 @@ export function crown(kind: TreeKind, near: boolean): THREE.BufferGeometry {
       const taper = kind === 'cypress' && h ? 0.39 : 1;
       const x = (side + shift) * s.rx * taper, y = h * (s.cy + s.ry + 0.12) - 0.12;
       if (top && kind === 'cypress') {
-        xyz.push(x * 0.43, s.cy + s.ry * (0.43 + 0.15*h), (2*h-1) * s.rx * 0.43);
+        xyz.push(x * 0.23, s.cy + s.ry * (0.43 + 0.15*h), (2*h-1) * s.rx * 0.2);
       } else if (top) xyz.push(x, s.cy + s.ry * (0.35 + 0.3 * h), (2 * h - 1) * s.rx);
       else xyz.push(x * Math.cos(a), y, x * Math.sin(a));
       normals.push(0, 1, 0);

@@ -102,6 +102,10 @@ export class ShopSigns {
       ctx.font = 'bold 55px Arial, sans-serif';
       ctx.fillStyle = '#fff3cd';
       ctx.fillText(word, 384, i * 96 + 44);
+      for (let x = 0; x < 768; x++) {
+        ctx.fillStyle = 'rgba(37,33,29,' + (rng()*0.21).toFixed(2) + ')';
+        ctx.fillRect(x, i * 96, 1, 8 + 77 * rng() ** 4);
+      }
       for (let j = 0; j < 750; j++) {
         ctx.fillStyle = rng() < 0.5 ? '#cfbe9455' : '#231f1944';
         ctx.fillRect(rng() * 768, i * 96 + rng() * 96, rng() * 5, rng() * 2.8);
@@ -140,8 +144,8 @@ export function streetProps(buildings: BuildingSpec[], land: Terrain): Furniture
         const [x, y, z] = placePoint(p, s, 0.018, b.z1 + d);
         props.push({ kind, x, y, z, yaw: p.yaw + yaw, size });
       };
-      display('tyre', 0.61, 0.63, [0.67,0.67,0.19], 0.09);
-      display('tyre', 1.19, 0.74, [0.62,0.62,0.17], -0.34);
+      display('tyre', 0.55, 0.45, [0.67,0.67,0.19], 0.09);
+      display('tyre', 1.26, 0.46, [0.62,0.62,0.17], -0.34);
       display('barrel', 5.49, 0.76, [0.56,0.86,0.56]);
       display('jerrycan', 4.93, 0.71, [0.34,0.43,0.18], 0.39);
       display('bins', -5.05, 0.72, [1.36,0.75,0.53]);
