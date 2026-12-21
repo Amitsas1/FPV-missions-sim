@@ -479,24 +479,24 @@ export function houseParts(spec: BuildingSpec, out: Built): void {
   const frame = rand() < 0.75 ? C.frame[0] : C.frame[1];
 
   // The two shop thresholds stand above the sloping shoulder. The slab
-  // and four steps are collision geometry as well as visible concrete.
+  // and three steps are collision geometry as well as visible concrete.
   if (spec.id === 'h222') {
-    addBox(out, box(x0, -1.02, z1, x1, 0.018, z1 + 1.38), C.bare);
-    for (let i = 0; i < 4; i++) {
-      const d = z1 + 1.38 + i * 0.275;
-      const top = -0.15 - i * 0.17;
+    addBox(out, box(x0, -1.02, z1, x1, 0.018, z1 + 0.81), C.bare);
+    for (let i = 0; i < 3; i++) {
+      const d = z1 + 0.81 + i * 0.255;
+      const top = -0.17 - i * 0.19;
       const left = x0 + 0.08, right = x1 - 0.07;
-      addBox(out, box(left, -1.02, d, right, top, d + 0.275), C.worn);
-      wallRect(out, front, 0.08, front.len - 0.07, top - 0.17, top - 0.025, d + 0.277 - z1, C.riser);
+      addBox(out, box(left, -1.02, d, right, top, d + 0.255), C.worn);
+      wallRect(out, front, 0.08, front.len - 0.07, top - 0.19, top - 0.025, d + 0.257 - z1, C.riser);
       // Saw cuts in the concrete treads.
       for (let x = left + 1.5; x < right; x += 1.5) {
         const y = top + 0.003;
-        addPoly(out, [[x,y,d],[x+0.013,y,d],[x+0.013,y,d+0.275],[x,y,d+0.275]], [0,1,0], C.riser, true);
+        addPoly(out, [[x,y,d],[x+0.013,y,d],[x+0.013,y,d+0.255],[x,y,d+0.255]], [0,1,0], C.riser, true);
       }
     }
     // Retaining lip where the lane falls away, and the conduit down
     // the middle pier. Neither crosses the walkway.
-    wallRect(out, front, 0, front.len, -0.15, -0.009, 1.382, C.riser);
+    wallRect(out, front, 0, front.len, -0.17, -0.009, 0.812, C.riser);
     const centre = front.len / 2;
     wallRect(out, front, centre - 0.048, centre + 0.015, 0.02, fh, 0.356, C.iron);
     for (const x of [x0,0,x1]) {

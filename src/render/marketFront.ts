@@ -146,10 +146,10 @@ export function streetProps(buildings: BuildingSpec[], land: Terrain): Furniture
       };
       display('tyre', 0.55, 0.45, [0.67,0.67,0.19], 0.09);
       display('tyre', 1.26, 0.46, [0.62,0.62,0.17], -0.34);
-      display('barrel', 5.49, 0.76, [0.56,0.86,0.56]);
-      display('jerrycan', 4.93, 0.71, [0.34,0.43,0.18], 0.39);
-      display('bins', -5.05, 0.72, [1.36,0.75,0.53]);
-      display('compost', -1.07, 0.81, [1.4,0.52,0.61], -0.04);
+      display('barrel', 5.49, 0.53, [0.49,0.78,0.49]);
+      display('jerrycan', 4.93, 0.54, [0.34,0.43,0.18], 0.39);
+      display('bins', -5.05, 0.5, [1.36,0.75,0.46]);
+      display('compost', -1.07, 0.5, [1.36,0.46,0.49], -0.04);
       continue;
     }
     const end = side > 0 ? b.x1 - 0.68 : b.x0 + 0.68;
