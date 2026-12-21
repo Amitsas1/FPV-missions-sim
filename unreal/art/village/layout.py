@@ -54,8 +54,15 @@ KIT = {
     "concrete_6": dict(w=13.0, d=12.0),
     "shop_1": dict(w=12.0, d=10.0),
     "shop_2": dict(w=16.0, d=10.0),
+    "concrete_7": dict(w=11.0, d=10.0),
+    "concrete_8": dict(w=10.0, d=12.0),
+    "concrete_9": dict(w=13.0, d=11.0),
+    "concrete_10": dict(w=9.0, d=9.0),
     "church": dict(w=12.0, d=24.0),
+    "mosque": dict(w=19.0, d=13.0),
 }
+CARS = ["sedan", "hatch", "pickup", "van"]
+PAINTS = 7  # level.py's car colours
 
 # the coast road: from the west edge up the slope in switchbacks to the square, on to the pine ridge
 MAIN_ROAD = [
@@ -536,7 +543,12 @@ def build(out_dir, preview=False):
     scatter = {}
     walls = terrace_walls(G, q, terrace, h, slope, smooth, occupied)
     scatter["wall"] = walls
+    paths_xy = [(road, ROAD_HALF)] + [(p, LANE_HALF) for p, _ in lanes]
+    yard = yards(rng, G, h, D, HW, terrace, occupied, houses)
+    scatter["car"] = cars(rng, G, h, paths_xy, houses, occupied)
     scatter.update(trees(rng, G, h, terrace, q, grade, olive_patch, forest, occupied, rav, slope, houses))
+    for k, rows in yard.items():
+        scatter.setdefault(k, []).extend(rows)
     poles, wires = power_lines(rng, G, h, road, road_z)
 
     # --- the start: on the square, facing down the slope to the sea (west)
@@ -588,10 +600,13 @@ def house_corners(x, y, f, w, d):
 def choose_kit(rng, r, near_road):
     if r < 110 and near_road and rng.random() < 0.45:
         return rng.choice(["shop_1", "shop_2"])
-    p_stone = 0.55 if r < 150 else 0.22
+    # mostly concrete houses of every age, plastered or bare, some unfinished; old stone ones a minority
+    p_stone = 0.3 if r < 150 else 0.12
     if rng.random() < p_stone:
         return rng.choice(["stone_1", "stone_2", "stone_3", "stone_4"])
-    return rng.choice(["concrete_1", "concrete_2", "concrete_3", "concrete_4", "concrete_5", "concrete_6"], p=[0.2, 0.2, 0.2, 0.15, 0.15, 0.1])
+    return rng.choice(["concrete_1", "concrete_2", "concrete_3", "concrete_4", "concrete_5", "concrete_6",
+                       "concrete_7", "concrete_8", "concrete_9", "concrete_10"],
+                      p=[0.12, 0.12, 0.1, 0.1, 0.1, 0.08, 0.1, 0.1, 0.08, 0.1])
 
 
 def seg_dist(px, py, ax, ay, bx, by):
@@ -634,6 +649,20 @@ def place_houses(rng, G, h, D, HW, road, lanes, sq_z):
         if hz.min() < z - 5.0 or hz.max() > z + 7.0:
             return False
         return True
+
+    # the mosque: on the square's edge, its front to the square, beside the church
+    mk = KIT["mosque"]
+    mrad = 0.5 * math.hypot(mk["w"], mk["d"])
+    for ang in (math.pi / 2, 2.0, 1.1, 2.6, -math.pi / 2, -2.0, -1.1, -2.6):
+        rr = 34 + mrad + 2
+        x, y = CENTER[0] + rr * math.cos(ang), CENTER[1] + rr * math.sin(ang)
+        f = ang + math.pi
+        z = float(G.sample(h, x, y))
+        if fits(x, y, f, "mosque", z):
+            houses.append(dict(kit="mosque", x=float(x), y=float(y), z=z, yaw=facing_yaw(f), f=f))
+            break
+    else:
+        print("no room for the mosque")
 
     def try_side(p, tangent, side, r, base):
         n = np.array([-tangent[1], tangent[0]]) * side
@@ -790,6 +819,144 @@ def terrace_walls(G, q, terrace, h, slope, smooth, occ):
             out.append([round(float(m[0]), 2), round(float(m[1]), 2), round(z_front - 0.05, 2), round(facing_yaw(front), 1),
                         round(length / piece, 3), round(zs, 3)])
     print(f"terrace walls: {len(out)} pieces, {dropped} dropped (built over, or no step left)")
+    return out
+
+
+def yards(rng, G, h, D, HW, terrace, occ, houses):
+    """Yards round most houses: walls of concrete block or rough stone (3 m pieces, [x, y, z, yaw, length
+    scale, height scale]) with a gate gap at the front, and in the yard a fruit tree or two and bushes.
+    Returns scatter rows: yard_wall_block, yard_wall_stone, and garden olive_b / olive_c / shrub."""
+    out = {k: [] for k in ("yard_wall_block", "yard_wall_stone", "olive_b", "olive_c", "shrub")}
+    n = occ.shape[0]
+    foot = [(hs, house_corners(hs["x"], hs["y"], hs["f"], KIT[hs["kit"]]["w"] + 1.0, KIT[hs["kit"]]["d"] + 1.0)) for hs in houses]
+
+    def inside(px, py, poly):
+        c = False
+        for (ax, ay), (bx, by) in zip(poly, poly[1:] + poly[:1]):
+            if (ay > py) != (by > py) and px < ax + (py - ay) * (bx - ax) / (by - ay):
+                c = not c
+        return c
+
+    def clear(x, y, own):
+        if not (2 < x < SIZE - 2 and 2 < y < SIZE - 2):
+            return False
+        if float(G.sample(D, x, y)) < float(G.sample(HW, x, y)) + 1.0 or float(G.sample(terrace, x, y)) > 0.35:
+            return False
+        for o, poly in foot:
+            if abs(o["x"] - x) < 20 and abs(o["y"] - y) < 20 and inside(x, y, poly):
+                return False
+        return True
+
+    def mark(x, y):
+        i, j = int(round(x)), int(round(y))
+        if 0 <= i < n and 0 <= j < n:
+            occ[max(0, j - 1):j + 2, max(0, i - 1):i + 2] = True
+
+    for hs in houses:
+        kit = hs["kit"]
+        if kit in ("church", "mosque") or kit.startswith("shop"):
+            continue
+        w, d = KIT[kit]["w"], KIT[kit]["d"]
+        f = hs["f"]
+        fx, fy = math.cos(f), math.sin(f)  # front
+        sx, sy = -fy, fx  # side
+        a = w / 2 + float(rng.uniform(2.5, 5.0))
+        front, back = d / 2 + float(rng.uniform(3.0, 6.0)), -(d / 2 + float(rng.uniform(2.0, 4.0)))
+
+        def at(u, v):  # u along the side, v along the front
+            return hs["x"] + sx * u + fx * v, hs["y"] + sy * u + fy * v
+        if rng.random() < 0.65:
+            key = "yard_wall_block" if rng.random() < 0.7 else "yard_wall_stone"
+            hscale = float(rng.uniform(0.75, 1.15))
+            gate = float(rng.uniform(-a * 0.4, a * 0.4))
+            edges = [((-a, front), (gate - 1.6, front)), ((gate + 1.6, front), (a, front)), ((a, front), (a, back)),
+                     ((a, back), (-a, back)), ((-a, back), (-a, front))]
+            for (u0, v0), (u1, v1) in edges:
+                ln = math.hypot(u1 - u0, v1 - v0)
+                if ln < 1.0:
+                    continue
+                k = max(1, int(math.ceil(ln / 3.0)))
+                for i in range(k):
+                    t0, t1 = i / k, (i + 1) / k
+                    pa, pb = at(u0 + (u1 - u0) * t0, v0 + (v1 - v0) * t0), at(u0 + (u1 - u0) * t1, v0 + (v1 - v0) * t1)
+                    cx, cy = (pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2
+                    if not (clear(cx, cy, hs) and clear(*pa, hs) and clear(*pb, hs)):
+                        continue
+                    z = min(float(G.sample(h, *pa)), float(G.sample(h, *pb)), float(G.sample(h, cx, cy)))
+                    phi = math.atan2(pb[1] - pa[1], pb[0] - pa[0])
+                    out[key].append([round(cx, 2), round(cy, 2), round(z - 0.05, 2), round(facing_yaw(phi - math.pi / 2), 1),
+                                     round(ln / k / 3.0, 3), round(hscale, 3)])
+                    for t in np.linspace(0, 1, 4):
+                        mark(pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t)
+        # the garden: a fruit tree or two and some bushes, between the house and the wall
+        for _ in range(int(rng.integers(1, 4))):
+            u = float(rng.uniform(-a + 1.2, a - 1.2))
+            v = float(rng.uniform(d / 2 + 1.2, front - 0.8) if rng.random() < 0.6 else rng.uniform(back + 0.6, -d / 2 - 1.0))
+            x, y = at(u, v)
+            if clear(x, y, hs):
+                out[str(rng.choice(["olive_b", "olive_c"]))].append([round(x, 2), round(y, 2), round(float(G.sample(h, x, y)) - 0.1, 2),
+                                                                     round(float(rng.uniform(-180, 180)), 1), round(float(rng.uniform(0.5, 0.75)), 3)])
+                mark(x, y)
+        for _ in range(int(rng.integers(2, 7))):
+            u = float(rng.choice([-1, 1])) * float(rng.uniform(w / 2 + 0.8, a - 0.5))
+            v = float(rng.uniform(back + 0.5, front - 0.5))
+            x, y = at(u, v)
+            if clear(x, y, hs):
+                out["shrub"].append([round(x, 2), round(y, 2), round(float(G.sample(h, x, y)) - 0.05, 2),
+                                     round(float(rng.uniform(-180, 180)), 1), round(float(rng.uniform(1.5, 3.2)), 3)])
+    print(f"yards: {len(out['yard_wall_block']) + len(out['yard_wall_stone'])} wall pieces, "
+          f"{len(out['olive_b']) + len(out['olive_c'])} fruit trees, {len(out['shrub'])} bushes")
+    return out
+
+
+def cars(rng, G, h, paths, houses, occ):
+    """Cars parked at the roadside by the houses, and round the square: [x, y, z, yaw, kind, paint]."""
+    out = []
+    n = occ.shape[0]
+
+    def room(x, y):
+        return all(math.hypot(x - c[0], y - c[1]) > 6.5 for c in out)
+
+    def add(x, y, heading):
+        kind = int(rng.choice(len(CARS), p=[0.35, 0.3, 0.2, 0.15]))
+        paint = int(rng.integers(0, PAINTS))
+        out.append([round(x, 2), round(y, 2), round(float(G.sample(h, x, y)), 2), round(facing_yaw(heading), 1), kind, paint])
+        i, j = int(round(x)), int(round(y))
+        occ[max(0, j - 3):j + 4, max(0, i - 3):i + 4] = True
+
+    for hs in houses:
+        kit = hs["kit"]
+        if kit == "church" or rng.random() > (0.9 if kit.startswith("shop") else 0.5):
+            continue
+        d = KIT[kit]["d"]
+        fx, fy = math.cos(hs["f"]), math.sin(hs["f"])
+        qx, qy = hs["x"] + fx * (d / 2 + 3), hs["y"] + fy * (d / 2 + 3)
+        best = None
+        for pts, half in paths:
+            dist = np.hypot(pts[:, 0] - qx, pts[:, 1] - qy)
+            i = int(np.argmin(dist))
+            if dist[i] < 16 and (best is None or dist[i] < best[0]):
+                best = (float(dist[i]), pts, i, half)
+        if best is None:
+            continue
+        _, pts, i, half = best
+        i = min(max(i, 1), len(pts) - 2)
+        t = pts[i + 1] - pts[i - 1]
+        t = t / max(np.linalg.norm(t), 1e-6)
+        nrm = np.array([-t[1], t[0]])
+        if np.dot(np.array([qx, qy]) - pts[i], nrm) < 0:
+            nrm = -nrm
+        p = pts[i] + nrm * (half + 1.0) + t * float(rng.uniform(-3, 3))
+        if room(*p):
+            add(float(p[0]), float(p[1]), math.atan2(t[1], t[0]) + (math.pi if rng.random() < 0.5 else 0.0))
+    # round the square, along its edge, leaving the way to the church and the start open
+    for ang in np.linspace(0, 2 * math.pi, 15, endpoint=False):
+        if abs(math.atan2(math.sin(ang), math.cos(ang))) < 0.6 or abs(abs(ang - math.pi)) < 0.5 or rng.random() < 0.4:
+            continue
+        x, y = CENTER[0] + 19.5 * math.cos(ang), CENTER[1] + 19.5 * math.sin(ang)
+        if room(x, y):
+            add(x, y, ang + math.pi / 2)
+    print(f"cars: {len(out)}")
     return out
 
 
