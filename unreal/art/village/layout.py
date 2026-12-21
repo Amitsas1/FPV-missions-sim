@@ -57,6 +57,50 @@ KIT = {
     "church": dict(w=12.0, d=24.0),
 }
 
+# houses the drone can fly into: for each kit, its furnished variants (one room style per open floor; kit.py
+# and interior.py build them). The open houses are picked near the square, each kit's variants in turn.
+OPEN_VARIANTS = {
+    "stone_1": [("liwan",), ("rustic",), ("diwan",), ("ruin",)],
+    "stone_3": [("rustic",), ("liwan",), ("ruin",), ("diwan",)],
+    "stone_2": [("salon", "hall"), ("ruin", "ruin")],
+    "stone_4": [("salon", "hall"), ("ruin", "ruin")],
+    "concrete_1": [("blue", "rustic"), ("ruin", "ruin")],
+    "concrete_2": [("rustic", "blue"), ("ruin",)],
+    "concrete_3": [("blue", "salon")],
+    "concrete_4": [("ruin", "blue")],
+    "concrete_5": [("blue",), ("rustic",)],
+    "concrete_6": [("rustic", "blue")],
+}
+OPEN_COUNT = 16  # how many houses are open
+OPEN_RADIUS = 240.0  # within this distance of the square (m)
+
+
+def variant_name(kit, styles):
+    return f"{kit}__{'_'.join(styles)}"
+
+
+def choose_open_houses(houses):
+    """Marks OPEN_COUNT houses near the square as open (h["variant"], h["styles"]), every other one by distance
+    so they spread through the village, each taking its kit's variant whose room styles are open least so far. Its own random stream: the rest of
+    the layout stays as it was."""
+    rng = np.random.default_rng(SEED + 101)
+    near = [h for h in houses if h["kit"] in OPEN_VARIANTS and math.hypot(h["x"] - CENTER[0], h["y"] - CENTER[1]) < OPEN_RADIUS]
+    near.sort(key=lambda h: math.hypot(h["x"] - CENTER[0], h["y"] - CENTER[1]))
+    picked = near[::2][:OPEN_COUNT]
+    if len(picked) < OPEN_COUNT:
+        picked += [h for h in near[1::2]][:OPEN_COUNT - len(picked)]
+    used = {}  # how often each room style is open already: each house takes its kit's least-used variant
+    for h in picked:
+        options = OPEN_VARIANTS[h["kit"]]
+        score = [sum(used.get(st, 0) for st in set(o)) / len(set(o)) + rng.uniform(0, 0.1) for o in options]
+        styles = options[int(np.argmin(score))]
+        for st in styles:
+            used[st] = used.get(st, 0) + 1
+        h["styles"] = list(styles)
+        h["variant"] = variant_name(h["kit"], styles)
+    return picked
+
+
 # the coast road: from the west edge up the slope in switchbacks to the square, on to the pine ridge
 MAIN_ROAD = [
     (-30, 470), (40, 462), (85, 500), (112, 600), (128, 690), (146, 738), (176, 742), (190, 712),
@@ -493,6 +537,8 @@ def build(out_dir, preview=False):
 
     # --- houses
     houses = place_houses(rng, G, h, D, HW, road, lanes, sq_z)
+    opened = choose_open_houses(houses)
+    print(f"LAYOUT open houses: {len(opened)}: " + ", ".join(sorted({o['variant'] for o in opened})))
     for hs in houses:
         flatten_pad(G, h, hs)
 

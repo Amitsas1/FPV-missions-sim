@@ -189,7 +189,7 @@ def export(ob, filename):
 class Facade:
     """A flat wall with openings. Coordinates in the wall's plane: u to the right, v up, d into the wall."""
 
-    def __init__(self, mb, origin, right, width, height, wall_mat, depth=0.28):
+    def __init__(self, mb, origin, right, width, height, wall_mat, depth=0.28, inner=None, clip=(0.0, 0.0), breaks=((), ())):
         self.mb = mb
         self.O = np.array(origin, dtype=float)
         self.R = np.array(right, dtype=float)
@@ -199,6 +199,22 @@ class Facade:
         self.m = wall_mat
         self.depth = depth
         self.openings = []
+        # a wall with a room behind it: its inside face (material `inner`, or a list of (v0, v1, material)
+        # bands, one per floor) at depth, between u = clip[0] and w - clip[1], where the side walls' inside faces meet it
+        # (or a function of the point on that face); breaks: extra u and v lines where the finish may change
+        self.inner = inner
+        self.clip = clip
+        self.breaks = breaks
+
+    def inner_mat(self, v, u=None):
+        if isinstance(self.inner, str):
+            return self.inner
+        if callable(self.inner):
+            return self.inner(self.P(self.w / 2 if u is None else u, v, self.depth))
+        for v0, v1, m in self.inner:
+            if v0 - 1e-6 <= v < v1 + 1e-6:
+                return m
+        return self.inner[-1][2]
 
     def P(self, u, v, d=0.0):
         return self.O + self.R * u + self.U * v - self.N * d
@@ -226,28 +242,55 @@ class Facade:
     def build(self):
         us = sorted({0.0, self.w, *[o["u0"] for o in self.openings], *[o["u1"] for o in self.openings]})
         vs = sorted({0.0, self.h, *[o["v0"] for o in self.openings], *[o["v1"] for o in self.openings]})
+        if self.inner:
+            us = sorted(set(us) | {self.clip[0], self.w - self.clip[1]})
+            us = sorted(set(us) | {b for b in self.breaks[0] if 0 < b < self.w})
+            vs = sorted(set(vs) | {b for b in self.breaks[1] if 0 < b < self.h})
+            if isinstance(self.inner, list):
+                vs = sorted(set(vs) | {b for band in self.inner for b in band[:2] if 0 < b < self.h})
         for a, b in zip(us, us[1:]):
             for c, d in zip(vs, vs[1:]):
                 cu, cv = (a + b) / 2, (c + d) / 2
                 if any(o["u0"] < cu < o["u1"] and o["v0"] < cv < o["v1"] for o in self.openings):
                     continue
                 self.quad([(a, c), (b, c), (b, d), (a, d)], self.m)
+                if self.inner and self.clip[0] - 1e-6 <= a and b <= self.w - self.clip[1] + 1e-6:
+                    # the inside face looks the other way
+                    self.quad([(a, c), (a, d), (b, d), (b, c)], self.inner_mat(cv, cu), d=self.depth)
         for o in self.openings:
             self.opening(o)
 
     def arc(self, o, n=10):
         r = (o["u1"] - o["u0"]) / 2
         uc = (o["u0"] + o["u1"]) / 2
+        if o["arch"] == "pointed":
+            # two arcs of radius 0.8 x the span, each centred on the far side's springing line
+            span = o["u1"] - o["u0"]
+            R = 0.8 * span
+            a_end = math.acos((uc - (o["u0"] + R)) / R)
+            rise = R * math.sin(a_end)
+            vsp = o["v1"] - rise
+            m = n // 2
+            left = [(o["u0"] + R + R * math.cos(math.pi - (math.pi - a_end) * i / m), vsp + R * math.sin(math.pi - (math.pi - a_end) * i / m)) for i in range(m + 1)]
+            right = [(2 * uc - p[0], p[1]) for p in left[::-1]][1:]
+            return uc, vsp, rise, left + right
         vsp = o["v1"] - r
         return uc, vsp, r, [(uc + r * math.cos(math.pi - math.pi * i / n), vsp + r * math.sin(math.pi - math.pi * i / n)) for i in range(n + 1)]
+
+    def spring(self, o):
+        """The height where an opening's arch starts (its top if it has none)."""
+        return self.arc(o)[1] if o["arch"] else o["v1"]
 
     def opening(self, o):
         u0, u1, v0, v1 = o["u0"], o["u1"], o["v0"], o["v1"]
         kind = o["kind"]
-        D = self.depth if kind != "shop" else 0.32
+        D = self.depth if kind != "shop" or self.inner else 0.32
         dg = D * (0.75 if kind == "window" else 0.9)
-        if o.get("fill") == "none":
-            dg = D  # an open hole through the wall (the belfry)
+        fill = o.get("fill", "glass")
+        if fill in ("none", "open", "door_open"):
+            dg = D  # an open hole through the wall (the belfry, the open houses' windows and doors)
+        elif fill == "stained" or (self.inner and fill == "glass"):
+            dg = D * 0.5
         # the outline of the opening, bottom-left first, counter-clockwise
         if o["arch"]:
             uc, vsp, r, arc = self.arc(o)
@@ -255,24 +298,58 @@ class Facade:
             half = len(arc) // 2
             self._polygon(arc[:half + 1] + [(u0, v1)])
             self._polygon(arc[half:] + [(u1, v1)])
+            if self.inner:
+                m_in = self.inner_mat(v1 - 0.01, (u0 + u1) / 2)
+                self._polygon(arc[:half + 1] + [(u0, v1)], d=self.depth, m=m_in, flip=True)
+                self._polygon(arc[half:] + [(u1, v1)], d=self.depth, m=m_in, flip=True)
             outline = [(u0, v0), (u1, v0)] + arc[::-1]
         else:
             outline = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
-        # reveals from the wall face to the glass or panel
+        # reveals from the wall face to the glass or panel; with a room behind, on through the wall,
+        # the inner half in the room's own finish
         n = len(outline)
+        mid = D * 0.5 if self.inner else dg + 0.02
         for i in range(n):
             a, b = outline[i], outline[(i + 1) % n]
-            pa0, pb0 = self.P(a[0], a[1], 0), self.P(b[0], b[1], 0)
-            pa1, pb1 = self.P(a[0], a[1], dg + 0.02), self.P(b[0], b[1], dg + 0.02)
-            self.mb.face([pa0, pb0, pb1, pa1], self.m)
+            e = min(mid, dg + 0.02)
+            self.mb.face([self.P(a[0], a[1], 0), self.P(b[0], b[1], 0), self.P(b[0], b[1], e), self.P(a[0], a[1], e)], self.m)
+            if self.inner:
+                m = self.inner_mat(min(a[1], b[1]) + 0.01, (u0 + u1) / 2)
+                self.mb.face([self.P(a[0], a[1], mid), self.P(b[0], b[1], mid), self.P(b[0], b[1], D), self.P(a[0], a[1], D)], m)
         # what fills it
-        fill = o.get("fill", "glass")
         inner = [self.P(u, v, dg) for u, v in outline]
-        if fill == "glass":
+        if fill == "stained":
+            # leaded glass, seen from both sides; its picture spans the opening once
+            uvs = [((u - u0) / (u1 - u0), (v1 - v) / (v1 - v0)) for u, v in outline]
+            self.mb.face(inner, "stained", uv=[(a - self.mb.uvo[0], b - self.mb.uvo[1]) for a, b in uvs])
+            self.mb.face(inner[::-1], "stained", uv=[(a - self.mb.uvo[0], b - self.mb.uvo[1]) for a, b in uvs[::-1]])
+            self._frame(o, outline, dg + 0.025)
+        elif fill == "open":
+            # casement leaves opened into the room: carved wooden shutters folded back against the reveals
+            top = self.spring(o)
+            half = (u1 - u0) / 2
+            lm = o.get("leaf", "carved")
+            self.fbox(u0, u0 + 0.045, v0 + 0.02, top - 0.02, D, D + half, lm)
+            self.fbox(u1 - 0.045, u1, v0 + 0.02, top - 0.02, D, D + half, lm)
+        elif fill == "door_open":
+            # the door leaves swung into the room
+            top = self.spring(o)
+            lm = o.get("leaf", "wood")
+            if u1 - u0 > 1.3:
+                half = (u1 - u0) / 2
+                self.fbox(u0, u0 + 0.06, v0 + 0.01, top - 0.02, D, D + half, lm)
+                self.fbox(u1 - 0.06, u1, v0 + 0.01, top - 0.02, D, D + half, lm)
+            else:
+                self.fbox(u0, u0 + 0.06, v0 + 0.01, top - 0.02, D, D + (u1 - u0), lm)
+        elif fill == "glass":
             self.mb.face(inner, "glass")
             self._frame(o, outline, dg)
+            if self.inner:
+                self.mb.face(inner[::-1], "glass")
         elif fill in ("door_green", "wood", "shutter_green", "shutter_blue", "metal", "alu"):
             self.mb.face([self.P(u, v, dg - 0.02) for u, v in outline], fill)
+            if self.inner:
+                self.mb.face([self.P(u, v, dg + 0.02) for u, v in outline][::-1], fill)
             if kind == "shop" and fill == "metal":
                 # the roller shutter's slats: thin ribs
                 for v in np.arange(v0 + 0.1, v1, 0.12):
@@ -302,8 +379,11 @@ class Facade:
         if kind == "shop" and o.get("sign"):
             self.fbox(u0, u1, v1 + 0.3, v1 + 0.95, -0.12, 0.0, o["sign"])
 
-    def _polygon(self, pts):
-        self.mb.face([self.P(u, v) for u, v in self._ccw(pts)], self.m)
+    def _polygon(self, pts, d=0.0, m=None, flip=False):
+        pts = self._ccw(pts)
+        if flip:
+            pts = pts[::-1]
+        self.mb.face([self.P(u, v, d) for u, v in pts], m or self.m)
 
     @staticmethod
     def _ccw(pts):
@@ -882,10 +962,30 @@ def far_land(name):
 
 # ---------------------------------------------------------------- run
 
+import json  # noqa: E402
+
+sys.path.insert(0, HERE)
+import interior  # noqa: E402
+import interior_tex  # noqa: E402
+
+interior.bind(globals())
+
 layout, _ = L.build(OUT)
 for i, kit in enumerate(L.KIT):
     seed = zlib.crc32(kit.encode())
     export(building(kit, np.random.default_rng(seed)), f"house_{kit}.glb")
+# the open houses: one mesh per variant, its loose furniture, lights and viewpoints in interiors.json
+variants = {}
+for hs in layout["houses"]:
+    if hs.get("variant") and hs["variant"] not in variants:
+        spec = L.KIT[hs["kit"]]
+        ob, extra = interior.build_open(hs["kit"], hs["styles"], spec["w"], spec["d"], np.random.default_rng(zlib.crc32(hs["variant"].encode())))
+        export(ob, f"house_{hs['variant']}.glb")
+        variants[hs["variant"]] = dict(props=extra.props, lights=extra.lights, cams=extra.cams)
+with open(os.path.join(OUT, "interiors.json"), "w") as f:
+    json.dump(variants, f, indent=1)
+interior_tex.write_all(OUT)
+print(f"KIT open variants: {len(variants)}")
 export(dry_stone_wall("WallA", np.random.default_rng(11)), "wall_a.glb")
 export(dry_stone_wall("WallB", np.random.default_rng(12)), "wall_b.glb")
 export(cypress("Cypress", np.random.default_rng(5)), "cypress.glb")
