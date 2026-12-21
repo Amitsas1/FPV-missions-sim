@@ -22,7 +22,7 @@ import unreal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from assets import MODELS, TEXTURES  # noqa: E402
+from assets import IN_FLAT, IN_PAINT, IN_SURF, INDOOR, MODELS, TEXTURES  # noqa: E402
 
 SRC = os.environ.get("FPV_VILLAGE_DIR", "")
 PH = os.environ.get("FPV_POLYHAVEN_DIR", "")
@@ -256,13 +256,50 @@ def flat_material():
     return m
 
 
-def scan_material(name, leaves, defaults):
+def paint_material(tex):
+    """M_Paint: one of interior_tex.py's pictures (no normal map), repeating every 1/Tiling of the mesh's UVs;
+    Emissive lights it from within (stained glass, bulbs)."""
+    m = new_material("M_Paint")
+    tc = node(m, unreal.MaterialExpressionTextureCoordinate, -1100, 0)
+    til = node(m, unreal.MaterialExpressionScalarParameter, -1100, 150, parameter_name="Tiling", default_value=1.0)
+    col = tex_param(m, "Color", tex, "color", -650, -100)
+    link(mul(m, tc, "", til, "", -900, 50), "", col, "UVs")
+    tint = node(m, unreal.MaterialExpressionVectorParameter, -650, -350, parameter_name="Tint", default_value=unreal.LinearColor(1, 1, 1, 1))
+    base = mul(m, col, "RGB", tint, "", -350, -200)
+    to(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    rough = node(m, unreal.MaterialExpressionScalarParameter, -650, 200, parameter_name="Roughness", default_value=0.6)
+    to(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    em = node(m, unreal.MaterialExpressionScalarParameter, -650, 350, parameter_name="Emissive", default_value=0.0)
+    to(mul(m, base, "", em, "", -350, 300), "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.recompile_material(m)
+    return m
+
+
+def glass_material():
+    """M_Glass: thin clear glass in the furniture (lanterns, frames, a cabinet's doors)."""
+    m = new_material("M_Glass")
+    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    m.set_editor_property("two_sided", True)
+    setp(m, translucency_lighting_mode=unreal.TranslucencyLightingMode.TLM_SURFACE)
+    to(node(m, unreal.MaterialExpressionConstant3Vector, -500, -100, constant=unreal.LinearColor(0.6, 0.62, 0.6, 1)), "", unreal.MaterialProperty.MP_BASE_COLOR)
+    to(const(m, 0.05, -500, 50), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    to(const(m, 0.12, -500, 150), "", unreal.MaterialProperty.MP_OPACITY)
+    to(const(m, 0.5, -500, 250), "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.recompile_material(m)
+    return m
+
+
+def scan_material(name, leaves, defaults, masked=False):
     """M_Scan / M_ScanLeaves: a Poly Haven model's own textures (glTF: OpenGL normals, AO-roughness-metal).
     Leaves are modelled, not cut out of cards: solid, both sides, lit through."""
     m = new_material(name)
     if leaves:
         m.set_editor_property("two_sided", True)
         m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+    if masked:
+        # cut out by the colour's alpha (house plants' leaf cards, a sofa's fringe)
+        m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+        m.set_editor_property("two_sided", True)
     # a parameter without a texture does not compile: any of ours (set up for its kind) stands in
     col = tex_param(m, "Color", defaults["color"], "color", -700, -200)
     nor = tex_param(m, "Normal", defaults["normal"], "normal", -700, 100)
@@ -278,11 +315,13 @@ def scan_material(name, leaves, defaults):
     to(arm, "B", unreal.MaterialProperty.MP_METALLIC)
     if leaves:
         to(mul(m, base, "", const(m, 0.7, -500, 550), "", -250, 500), "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    if masked:
+        to(col, "A", unreal.MaterialProperty.MP_OPACITY_MASK)
     mel.recompile_material(m)
     return m
 
 
-def scan_slots(key, mesh, m_scan, m_leaves):
+def scan_slots(key, mesh, m_scan, m_leaves, m_masked=None, m_glass=None):
     """Gives each slot of a Poly Haven model our scan material with the textures its glTF material had
     (the importer's own materials are kept in the model's folder as the record of which textures go where)."""
     imported = {i.get_name(): i for i in assets_of(f"{ROOT}/PolyHaven/{key}", unreal.MaterialInstanceConstant)}
@@ -301,8 +340,15 @@ def scan_slots(key, mesh, m_scan, m_leaves):
                 t.set_editor_property("srgb", False)
                 t.set_editor_property("compression_settings", comp)
                 lib.save_asset(t.get_path_name())
-        leaves = "leaves" in name.lower() or key == "shrub"
-        mi = instance(m_leaves if leaves else m_scan, f"MI_{key}_{i}",
+        low = name.lower()
+        if m_glass and ("glass" in low or "flame" in low):
+            mesh.set_material(i, m_glass)
+            continue
+        leaves = "leaves" in low or key == "shrub"
+        parent = m_leaves if leaves else m_scan
+        if m_masked and key in INDOOR and ("leaves" in low or "fringe" in low):
+            parent = m_masked
+        mi = instance(parent, f"MI_{key}_{i}",
                       textures={"Color": tex.get("BaseColorTexture"), "Normal": tex.get("NormalTexture"),
                                 "ARM": tex.get("MetallicRoughnessTexture")})
         mesh.set_material(i, mi)
@@ -657,7 +703,8 @@ def sky_and_light():
     pp = spawn(unreal.PostProcessVolume, unreal.Vector(0, 0, 0), label="PostProcess", folder="Village/Sky")
     pp.set_editor_property("unbound", True)
     s = pp.get_editor_property("settings")
-    for k, v in (("auto_exposure_min_brightness", 12.5), ("auto_exposure_max_brightness", 15.5), ("auto_exposure_bias", 0.0),
+    # EV100 range: sunlit village 12.5-15.5; down to 8 so the camera opens up inside the open houses, as a real one does
+    for k, v in (("auto_exposure_min_brightness", 8.0), ("auto_exposure_max_brightness", 15.5), ("auto_exposure_bias", 0.0),
                  ("bloom_intensity", 0.35), ("vignette_intensity", 0.3), ("motion_blur_amount", 0.0),
                  ("scene_fringe_intensity", 0.25), ("film_grain_intensity", 0.08)):
         try:
@@ -683,6 +730,60 @@ def relight():
     log("done")
 
 
+def house_point(layout, h, x, y, z):
+    """A point in an open house's own mesh coordinates (kit.py: metres, X right, Y back, Z up) in the world."""
+    ux, uy = x * 100.0, -y * 100.0  # Blender to Unreal: Y turns over
+    a = math.radians(h["yaw"])
+    base = W(layout, h["x"], h["y"], h["z"])
+    return unreal.Vector(base.x + ux * math.cos(a) - uy * math.sin(a), base.y + ux * math.sin(a) + uy * math.cos(a), base.z + z * 100.0)
+
+
+def furnish_open_houses(layout, ph):
+    """The open houses' furniture, lamps and the tour's views inside (one house of each kind), from interiors.json."""
+    path = os.path.join(SRC, "interiors.json")
+    if not os.path.exists(path):
+        log("no interiors.json: no furniture")
+        return
+    with open(path) as f:
+        variants = json.load(f)
+    shown, n_props, n_lights = set(), 0, 0
+    for i, h in enumerate(layout["houses"]):
+        v = variants.get(h.get("variant") or "")
+        if not v:
+            continue
+        folder = f"Village/Interiors/House_{i:03d}"
+        for key, x, y, z, yaw in v["props"]:
+            mesh = ph.get(key)
+            if not mesh:
+                log(f"interior: no model {key}")
+                continue
+            # a model's front faces Blender -Y, i.e. Unreal +Y; its yaw turns the other way after the Y flip
+            mesh_actor(mesh, house_point(layout, h, x, y, z), h["yaw"] - yaw, label=f"In_{i:03d}_{key}", folder=folder)
+            n_props += 1
+        for x, y, z, radius, candela, colour in v["lights"]:
+            lamp = spawn(unreal.PointLight, house_point(layout, h, x, y, z), label=f"Lamp_{i:03d}", folder=folder)
+            lc = lamp.get_component_by_class(unreal.PointLightComponent)
+            lc.set_mobility(unreal.ComponentMobility.MOVABLE)
+            setp(lc, intensity_units=unreal.LightUnits.CANDELAS)
+            setp(lc, intensity=float(candela), attenuation_radius=float(radius) * 100.0, source_radius=4.0, use_temperature=False)
+            lc.set_light_color(unreal.LinearColor(*colour, 1.0))
+            n_lights += 1
+        if h["variant"] not in shown:
+            shown.add(h["variant"])
+            for name, x, y, z, tx, ty, tz in v["cams"]:
+                p, t = house_point(layout, h, x, y, z), house_point(layout, h, tx, ty, tz)
+                d = t - p
+                yaw = math.degrees(math.atan2(d.y, d.x))
+                pitch = math.degrees(math.atan2(d.z, math.hypot(d.x, d.y)))
+                tag = f"10_{h['variant']}_{name}"
+                cam = spawn(unreal.CameraActor, p, yaw=yaw, pitch=pitch, label=f"Tour_{tag}", folder="Village/Tour")
+                cam.set_editor_property("tags", [unreal.Name("FpvTour"), unreal.Name(tag)])
+                cc = cam.get_component_by_class(unreal.CameraComponent)
+                cc.set_editor_property("field_of_view", 80.0)
+                cc.set_editor_property("constrain_aspect_ratio", False)
+    log(f"interiors: {n_props} pieces of furniture, {n_lights} lamps in {sum(1 for h in layout['houses'] if h.get('variant'))} open houses")
+
+
 def build():
     with open(os.path.join(SRC, "layout.json")) as f:
         layout = json.load(f)
@@ -704,6 +805,24 @@ def build():
                               textures={"Color": textures[key]["color"], "Normal": textures[key]["normal"], "ARM": textures[key]["arm"]})
     for slot, (c, r, me, sp) in FLAT.items():
         mats[slot] = instance(m_flat, f"MI_{slot}", scalars={"Roughness": r, "Metallic": me, "Specular": sp}, vectors={"Color": c})
+    # the interiors: scanned plaster, stone, cloth and wood, interior_tex.py's pictures, a few flat colours
+    for slot, (key, tint) in IN_SURF.items():
+        mats[slot] = instance(m_surface, f"MI_{slot}", scalars={"Tiling": 1.0 / TEXTURES[key][1]}, vectors={"Tint": tint},
+                              textures={"Color": textures[key]["color"], "Normal": textures[key]["normal"], "ARM": textures[key]["arm"]})
+    for slot, (c, r, me, sp) in IN_FLAT.items():
+        mats[slot] = instance(m_flat, f"MI_{slot}", scalars={"Roughness": r, "Metallic": me, "Specular": sp}, vectors={"Color": c})
+    pics = {}
+    for slot, (pic, metres, rough, emissive) in IN_PAINT.items():
+        if pic not in pics:
+            folder = f"{ROOT}/Interior"
+            import_file(os.path.join(SRC, f"tex_{pic}.png"), folder, f"T_{pic}")
+            pics[pic] = lib.load_asset(f"{folder}/T_{pic}")
+            pics[pic].set_editor_property("srgb", True)
+            lib.save_asset(pics[pic].get_path_name())
+    m_paint = paint_material(pics["white"])
+    for slot, (pic, metres, rough, emissive) in IN_PAINT.items():
+        mats[slot] = instance(m_paint, f"MI_{slot}", scalars={"Tiling": 1.0 / metres if metres else 1.0, "Roughness": rough, "Emissive": emissive},
+                              textures={"Color": pics[pic]})
     paints = [instance(m_flat, f"MI_paint_{k}", scalars={"Roughness": r, "Metallic": me, "Specular": sp}, vectors={"Color": c})
               for k, (c, r, me, sp) in enumerate(PAINTS)]
     # each plastered house its own colour (the slots plaster and render, per actor)
@@ -731,9 +850,17 @@ def build():
 
     # --- the village's own meshes (made again every run)
     km = {}
-    for kit in sorted({h["kit"] for h in layout["houses"]}):
+    for kit in sorted({h.get("variant") or h["kit"] for h in layout["houses"]}):
         mesh = import_mesh(os.path.join(SRC, f"house_{kit}.glb"), f"{ROOT}/Meshes/{kit}", f"SM_House_{kit}")
         setup_mesh(mesh, nanite=False, collision="complex")
+        if "__" in kit:
+            # rooms behind 30-50 cm walls: a finer distance field, so Lumen's light does not leak through them
+            try:
+                bs = meshes_sub.get_lod_build_settings(mesh, 0)
+                bs.set_editor_property("distance_field_resolution_scale", 2.5)
+                meshes_sub.set_lod_build_settings(mesh, 0, bs)
+            except Exception as e:
+                log(f"{kit}: distance field resolution: {e}")
         assign_slots(mesh, mats)
         km[kit] = mesh
     for name, nanite, coll in (("wall_a", True, "box"), ("wall_b", True, "box"), ("cypress", False, None), ("pole", False, "complex"),
@@ -759,8 +886,16 @@ def build():
     # --- Poly Haven models (imported once)
     ph = {}
     m_scan, m_leaves = scan_material("M_Scan", False, textures["stone"]), scan_material("M_ScanLeaves", True, textures["stone"])
+    m_masked, m_glass = scan_material("M_ScanMasked", False, textures["stone"], masked=True), glass_material()
     for key in MODELS:
         mesh = import_ph_model(key)
+        if key in INDOOR:
+            # furniture: solid boxes for the drone (plants soft); no Nanite where there is see-through glass
+            glassy = any(w in str(sl.get_editor_property("material_slot_name")).lower() for sl in mesh.get_editor_property("static_materials") for w in ("glass", "flame"))
+            setup_mesh(mesh, nanite=not glassy, collision=None if key.startswith("plant") else "box")
+            scan_slots(key, mesh, m_scan, m_leaves, m_masked, m_glass)
+            ph[key] = mesh
+            continue
         solid = key in ("boulder", "boulders", "chair")
         setup_mesh(mesh, nanite=key != "chair", collision="complex" if solid else None,
                    foliage={"pine": "voxel", "olive_a": "voxel", "olive_b": "voxel", "olive_c": "voxel", "shrub": "area"}.get(key))
@@ -812,12 +947,13 @@ def build():
     # --- houses
     pick = random.Random(7)
     for i, h in enumerate(layout["houses"]):
-        a = mesh_actor(km[h["kit"]], W(layout, h["x"], h["y"], h["z"]), h["yaw"], label=f"House_{i:03d}_{h['kit']}", folder="Village/Houses")
+        a = mesh_actor(km[h.get("variant") or h["kit"]], W(layout, h["x"], h["y"], h["z"]), h["yaw"], label=f"House_{i:03d}_{h.get('variant') or h['kit']}", folder="Village/Houses")
         if h["kit"].startswith(("concrete", "shop", "block")):
             fin = finishes[pick.randrange(len(finishes))]
             for slot, mi in fin.items():
                 a.static_mesh_component.set_material_by_name(slot, mi)
     log(f"houses: {len(layout['houses'])}")
+    furnish_open_houses(layout, ph)
     # --- parked cars, each its own paint
     kinds = ["sedan", "hatch", "pickup", "van"]
     for i, c in enumerate(layout["scatter"].get("car", [])):
