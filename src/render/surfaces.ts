@@ -16,7 +16,7 @@ import { ROOF_PALE, ROOF_TERRACOTTA, SPECIAL_COLOURS, WALL_COLOURS } from '../wo
  * house keeps its own plaster colour but gets real plaster grain, cracks
  * and stains. Plain surfaces (fabric, beds, cars) stay a flat colour.
  */
-export type SurfaceName = 'plain' | 'plaster' | 'stone' | 'roof' | 'paving' | 'asphalt' | 'concrete' | 'wood' | 'sandstone' | 'tiles' | 'glass' | 'carpaint';
+export type SurfaceName = 'plain' | 'plaster' | 'stone' | 'roof' | 'paving' | 'asphalt' | 'concrete' | 'wood' | 'sandstone' | 'tiles' | 'glass' | 'carpaint' | 'canvas';
 
 export interface Surface {
   name: SurfaceName;
@@ -28,6 +28,7 @@ export interface Surface {
 }
 
 export const SURFACES: readonly Surface[] = [
+  { name: 'canvas', texture: 'concrete', tile: [1.9, 1.4], roughness: 1 },
   { name: 'plain', texture: null, tile: [1, 1], roughness: 0.85 },
   { name: 'plaster', texture: 'plaster', tile: [2.5, 2.5], roughness: 0.95 },
   { name: 'stone', texture: 'stone', tile: [2.4, 1.2], roughness: 0.9 },
@@ -154,8 +155,8 @@ export const SURFACE_ENTRIES: [number, SurfaceName][] = [
   [K.bulb, 'plain'],
   [M.wood, 'wood'],
   [M.crate, 'wood'],
-  ...M.cloth.map((c) => [c, 'plain'] as [number, SurfaceName]),
-  ...M.stripes.flat().map((c) => [c, 'plain'] as [number, SurfaceName]),
+  ...M.cloth.map((c) => [c, 'canvas'] as [number, SurfaceName]),
+  ...M.stripes.flat().map((c) => [c, 'canvas'] as [number, SurfaceName]),
   ...M.fruit.map((c) => [c, 'plain'] as [number, SurfaceName]),
   ...MOPED_COLOURS.paint.map((c) => [c, 'carpaint'] as [number, SurfaceName]),
   ...[...MOPED_COLOURS.jacket, ...MOPED_COLOURS.helmet].map((c) => [c, 'plain'] as [number, SurfaceName]),

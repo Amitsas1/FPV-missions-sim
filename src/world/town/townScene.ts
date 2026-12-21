@@ -6,6 +6,7 @@ import { TerrainView } from '../../render/terrainView';
 import { TREE_DETAIL, TreeView } from '../../render/trees';
 import { DeliveryView } from '../../render/deliveryView';
 import { TrafficView } from '../../render/trafficView';
+import { Produce, streetProps } from '../../render/marketFront';
 import { frontages, verges } from '../../render/village';
 import type { TownLook } from '../../render/townLook';
 import type { Level } from '../level';
@@ -61,7 +62,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   const details = new MeshData(rgb, () => ({ surface: plain, tile: [1, 1] }), shade);
   // plain boxes standing in for the furniture until its 3D models have loaded
   const standIns = new MeshData(rgb, () => ({ surface: plain, tile: [1, 1] }), shade);
-  const furniture: FurniturePiece[] = [];
+  const furniture: FurniturePiece[] = opts.landDetail >= 1 ? streetProps(layout.buildings, land) : [];
   // each building in its own coordinates, turned and raised onto its plot as it is added;
   // then the clutter (cars, poles, bins, junk), each piece standing on its own spot
   // wires and washing lines: drawn as thin lines (soft like leaves: see townWorld)
@@ -94,7 +95,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   const town = new THREE.Mesh(toGeometry(data), look.materials);
   town.castShadow = true;
   town.receiveShadow = true;
-  scene.add(town, frontages(layout.buildings));
+  scene.add(town, frontages(layout.buildings, opts.landDetail >= 1));
   const small = new THREE.Mesh(toGeometry(details), look.materials);
   small.receiveShadow = true;
   small.castShadow = true;
@@ -105,6 +106,8 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   boxes.receiveShadow = true;
   scene.add(boxes);
   const furnitureView = new FurnitureView(furniture, opts.landDetail < 1 ? FURNITURE_RANGE.low : FURNITURE_RANGE.high);
+  const produce = opts.landDetail >= 1 ? new Produce() : null;
+  if (produce) scene.add(produce.mesh);
   const wireGeometry = new THREE.BufferGeometry();
   wireGeometry.setAttribute('position', new THREE.Float32BufferAttribute(wireLines, 3));
   const wires = new THREE.LineSegments(wireGeometry, new THREE.LineBasicNodeMaterial({ color: CLUTTER_COLOURS.wire, transparent: true, opacity: 0.52 }));
@@ -151,6 +154,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
       terrain.update(camera);
       treeView.update(camera);
       furnitureView.update(camera);
+      produce?.update(camera);
       trafficView.update();
       deliveryView.update();
     },

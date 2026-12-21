@@ -125,7 +125,7 @@ export class FurnitureView {
     if (c.distanceToSquared(this.last) < RESORT * RESORT) return;
     this.last.copy(c);
     for (const [kind, k] of this.kinds) {
-      const r = isOutdoor(kind) ? this.range.outdoor : this.range.indoor;
+      const r = kind === 'rock' ? 46 : isOutdoor(kind) ? this.range.outdoor : this.range.indoor;
       const r2 = r * r;
       let n = 0;
       for (const p of k.pieces) {

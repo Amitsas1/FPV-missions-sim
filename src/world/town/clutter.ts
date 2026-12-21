@@ -492,7 +492,7 @@ export function placeClutter(layout: TownLayout, land: Terrain, trees: Tree[]): 
         if (buildings.gap(x, z) < STALL.r + 0.3) continue;
         // on a slope: level with its middle, the posts and the table's cloth reaching down to the ground
         const { built } = piece(x, z, fx, fz);
-        stall(built, rand);
+        stall(built, rand, random(1 + Math.round(Math.abs(z) * 100)));
         spots.push({ what: 'stall', x, z, r: STALL.r });
         next = s + between(3.5, 4.4);
       }
@@ -572,13 +572,13 @@ export const LIGHT_SPACING = 0.8;
 export const STALL_COLOURS = {
   wood: 0x6e5a45,
   cloth: [0xd8d0bd, 0x8f9a7c, 0xb59a74] as const,
-  stripes: [[0xb53a2e, 0xebe5d6], [0x2f6650, 0xebe5d6], [0x2c4b7e, 0xe6e0d0], [0xc28a2c, 0xebe5d6]] as const,
+  stripes: [[0x894439, 0xb69d82], [0x405950, 0xaca992], [0x455967, 0x949589], [0x98714a, 0xc6b796]] as const,
   crate: 0xa5824f,
   fruit: [0xdf7a28, 0xb5261d, 0x7ea23a, 0xe3c33b, 0x4f2a46, 0x9c3b2a] as const,
 };
 
 /** A market stall in its own frame: front (+z) to the street, standing on y = 0. */
-function stall(out: Built, rand: () => number): void {
+function stall(out: Built, rand: () => number, detail: () => number): void {
   const K = STALL_COLOURS;
   const pick = <T>(list: readonly T[]): T => list[Math.floor(rand() * list.length)];
   const hw = STALL.w / 2;
@@ -593,6 +593,12 @@ function stall(out: Built, rand: () => number): void {
     out.parts.push({ b: box(cx - 0.26, 0.82, -0.05, cx + 0.26, 0.99, 0.6), colour: K.crate, solid: false, drawn: true, detail: true });
     out.parts.push({ b: box(cx - 0.23, 0.99, -0.02, cx + 0.23, 1.04, 0.57), colour: pick(K.fruit), solid: false, drawn: true, detail: true });
   }
+  // Only the front plane of each slat is visible against the crate.
+  for (const x of [-0.88, -0.29, 0.3, 0.89]) {
+    for (const y of [0.84, 0.915, 0.99]) {
+      addPoly(out, [[x-0.26,y,0.61],[x+0.26,y,0.61],[x+0.26,y+0.042,0.61],[x-0.26,y+0.042,0.61]], [0,0,1], K.wood, true);
+    }
+  }
   // a stack of crates behind
   const stack = 1 + Math.floor(rand() * 3);
   for (let k = 0; k < stack; k++) addBox(out, box(hw - 0.75, k * 0.3 - (k ? 0 : 0.25), -hd + 0.05, hw - 0.2, k * 0.3 + 0.29, -hd + 0.45), K.crate);
@@ -600,16 +606,21 @@ function stall(out: Built, rand: () => number): void {
   const [a, b] = pick(K.stripes);
   const back = { y: 2.47, z: -hd - 0.05 };
   const front = { y: 2.12, z: hd + 0.4 };
-  const n = 6;
+  // Separate RNG keeps the collision layout and traffic seed identical.
+  const n = detail() < 0.5 ? 6 : 8;
+  const solidCanvas = detail() < 0.52;
+  const dip = 0.035 + detail() * 0.074;
+  const fold = (i: number) => dip * Math.sin(i / n * Math.PI) + (i % 2) * 0.021;
   const aw = hw + 0.1;
   for (let k = 0; k < n; k++) {
     const x0 = -aw + (2 * aw * k) / n;
     const x1 = -aw + (2 * aw * (k + 1)) / n;
-    const colour = k % 2 ? b : a;
-    const top = [[x0, back.y, back.z], [x1, back.y, back.z], [x1, front.y, front.z], [x0, front.y, front.z]];
+    const colour = solidCanvas || k % 2 ? b : a;
+    const h0 = front.y - fold(k), h1 = front.y - fold(k + 1);
+    const top = [[x0, back.y - fold(k), back.z], [x1, back.y - fold(k+1), back.z], [x1, h1, front.z], [x0, h0, front.z]];
     addPoly(out, top, [0, 1, 0], colour);
     addPoly(out, top.map(([x, y, z]) => [x, y - 0.01, z]), [0, -1, 0], colour);
-    const flap = [[x0, front.y, front.z], [x1, front.y, front.z], [x1, front.y - 0.24, front.z], [x0, front.y - 0.24, front.z]];
+    const flap = [[x0, h0, front.z], [x1, h1, front.z], [x1, h1 - 0.18, front.z], [x0, h0 - 0.18, front.z]];
     addPoly(out, flap, [0, 0, 1], colour);
     addPoly(out, flap.map(([x, y, z]) => [x, y, z - 0.01]), [0, 0, -1], colour);
   }

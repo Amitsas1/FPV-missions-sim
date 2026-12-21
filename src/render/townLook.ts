@@ -21,6 +21,7 @@ import {
   vertexColor,
 } from 'three/tsl';
 
+import { roadWear } from './marketRoad';
 import { groundMask, PLOT_SIZE } from './plots';
 import { createVillage } from '../world/town/layout';
 import type { QualityMode } from '../core/quality';
@@ -34,7 +35,7 @@ import { LAND_TEXTURES, SURFACES } from './surfaces';
 type ShaderNode = any;
 
 /** Where the sun is: high in the south-western sky, early afternoon. */
-const SUN_DIRECTION = new THREE.Vector3(-80, 96, 48).normalize();
+const SUN_DIRECTION = new THREE.Vector3(-84, 66, 32).normalize();
 
 /** The sky model is much brighter than the lit town; this brings it into line. */
 const SKY_BRIGHTNESS = 0.51;
@@ -49,7 +50,7 @@ const SHADOW_HALF = 60;
 const SHADOW_MAX_LIFT = 40;
 
 /** Mountain haze: how quickly distant land fades into the sky's colour. */
-const HAZE = { colour: 0x9fafc3, density: 0.000245 };
+const HAZE = { colour: 0xd3d0c7, density: 0.00057 };
 
 /** The near scene is drawn out to here; the distant land in its own pass behind it. */
 export const NEAR_FAR = 1500;
@@ -66,7 +67,7 @@ const QUALITY = {
  * towards the sun, bluer overhead, and smooth paint reflects it), plus a
  * soft light from all round for the warm bounce off the pale stone below.
  */
-const SKY_LIGHT = { environment: 0.027, hemisphere: 0.54 };
+const SKY_LIGHT = { environment: 0.036, hemisphere: 0.49 };
 
 /** Ultra's corner shading: how far round each point it looks for walls (metres), and how dark it gets. */
 const AO = { radius: 1.5, thickness: 1.5, scale: 1.6, resolution: 0.5 };
@@ -128,15 +129,24 @@ export class TownLook {
     // until a texture has loaded, land materials use a plain mid-grey (no detail)
     this.blank = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
     this.blank.needsUpdate = true;
+    // Road UVs run across and along the lane. The mask stays in world space.
+    const wear = texture(roadWear(createVillage().land.roads), positionWorld.xz.add(vec2(100, 180)).div(200));
+    const dirt = this.landTexture('ground', positionWorld.xz.div(3.25)).r;
+    const dust = this.landTexture('concrete', positionWorld.xz.div(17)).r;
+    this.road.colorNode = materialColor.mul(wear.rgb)
+      .mul(dirt.mul(0.96).add(0.52)).mul(dust.mul(1.16).add(0.45));
     this.land = this.makeLandMaterial();
     this.farLand = this.makeFarMaterial();
     this.trees = this.makeTreeMaterial();
     SURFACES.forEach((s, i) => {
       const k = WEATHERED[s.name];
       if (k) this.materials[i].colorNode = materialColor.mul(this.weathering(k));
+      if (s.name === 'canvas') {
+        this.materials[i].colorNode = materialColor.mul(this.weathering(1.25)).mul(0.82);
+      }
       if (s.name === 'roof') {
         const age = this.landTexture('ground', positionWorld.xz.div(13)).r;
-        this.materials[i].colorNode = materialColor.mul(this.weathering(1)).mul(age.mul(0.62).add(0.42));
+        this.materials[i].colorNode = materialColor.mul(color(0xd7e7ed)).mul(this.weathering(1)).mul(age.mul(0.87).add(0.29));
       }
       // coloured glass shines with the daylight behind it
       if (s.name === 'glass') this.materials[i].emissiveNode = vertexColor().rgb.mul(GLASS_GLOW);
@@ -145,7 +155,7 @@ export class TownLook {
     // light: the sky (see makeSky), blue from above and a warm bounce from the pale stone below, and the sun
     const hemi = new THREE.HemisphereLight(0xcfe4ff, 0xc4c1ba, SKY_LIGHT.hemisphere);
     scene.add(hemi);
-    this.sun = new THREE.DirectionalLight(0xfff0d8, 2.8);
+    this.sun = new THREE.DirectionalLight(0xffebcb, 2.58);
     this.sun.castShadow = true;
     const cam = this.sun.shadow.camera;
     cam.left = -SHADOW_HALF;
@@ -161,7 +171,7 @@ export class TownLook {
     renderer.shadowMap.enabled = true;
 
     // the far pass has the same light, without shadows
-    const farSun = new THREE.DirectionalLight(0xfff0d8, 2.8);
+    const farSun = new THREE.DirectionalLight(0xffebcb, 2.58);
     farSun.position.copy(SUN_DIRECTION);
     this.farScene.add(hemi.clone(), farSun);
 
@@ -203,7 +213,8 @@ export class TownLook {
     const irrigated = mix(crops, color(0x795236), mask.b.mul(soil.oneMinus()));
     const flat = mix(irrigated, color(0x4e662a), mask.g.mul(soil.oneMinus())).mul(mix(grass, earth, soil));
     const side: ShaderNode = select(abs(n.x).greaterThan(abs(n.z)), vec2(p.z, p.y), vec2(p.x, p.y)).div(vec2(2.4, 1.2));
-    const stone = color(DRYSTONE_TINT).mul(detail(this.landTexture('drystone', side).r, 1));
+    const stone = color(DRYSTONE_TINT).mul(detail(this.landTexture('drystone', side).r, 0.82))
+      .mul(detail(this.landTexture('rock', side.div(4)).r, 1.17));
     m.colorNode = mix(flat, stone, attribute('wall', 'float')).mul(mask.r);
     return m;
   }
@@ -261,11 +272,13 @@ export class TownLook {
     const skyScene = new THREE.Scene();
     const sky = new SkyMesh();
     sky.scale.setScalar(100);
-    sky.turbidity.value = 8.5;
+    sky.turbidity.value = 10.5;
     sky.rayleigh.value = 0.8;
     sky.mieCoefficient.value = 0.004;
     sky.mieDirectionalG.value = 0.8;
-    sky.cloudCoverage.value = 0;
+    sky.cloudCoverage.value = 0.46;
+    sky.cloudDensity.value = 0.29;
+    sky.cloudSpeed.value = 0;
     sky.sunPosition.value.copy(SUN_DIRECTION);
     skyScene.add(sky);
     const target = new THREE.CubeRenderTarget(512, { type: THREE.HalfFloatType });
@@ -326,9 +339,28 @@ export class TownLook {
       if (this.mode !== mode) return;
       for (const node of this.landNodes.get(name) ?? []) node.value = tex ?? this.blank;
     };
+    const road = async () => {
+      if (!q.normals) {
+        this.road.roughnessMap = null;
+        this.road.normalScale.setScalar(1);
+        return apply(this.road, 'asphalt');
+      }
+      const [map, normal, rough] = await Promise.all(['asphalt', 'asphalt-normal', 'asphalt-rough']
+        .map(file => this.load('../village/' + file + '.jpg')));
+      if (this.mode !== mode) return;
+      if (!map || !normal || !rough) return apply(this.road, 'asphalt');
+      // Source albedo is a brightness multiplier on the lane's own tint.
+      for (const t of [map, normal, rough]) t.repeat.setScalar(0.69);
+      this.road.color.setScalar(2.55);
+      this.road.map = map;
+      this.road.normalMap = normal;
+      this.road.normalScale.setScalar(0.57);
+      this.road.roughnessMap = rough;
+      this.road.needsUpdate = true;
+    };
     await Promise.all([
       ...SURFACES.map((s, i) => (s.texture ? apply(this.materials[i], s.texture) : Promise.resolve())),
-      apply(this.road, 'asphalt'),
+      road(),
       ...[...new Set([...LAND_TEXTURES, ...this.landNodes.keys()])].map(applyLand),
     ]);
   }

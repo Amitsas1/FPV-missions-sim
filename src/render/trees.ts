@@ -3,8 +3,7 @@ import { crown, villageMap } from './village';
 import { TREE_KINDS, TREE_SHAPES, type Tree, type TreeKind } from '../world/town/trees';
 
 /**
- * Draws the village's trees. Use crossed cutouts for broad crowns and
- * keep three-dimensional cypresses. Each kind is instanced: every
+ * Draws the village's trees. Use crossed cutouts and tapered cypress crowns. Each kind is instanced: every
  * olive tree in one draw call, turned, sized and shaded differently.
  *
  * Trees near the camera use the detailed shape (and cast shadows); the rest
@@ -216,7 +215,7 @@ export class TreeView {
 
   constructor(
     trees: Tree[],
-    material: THREE.Material,
+    _material: THREE.Material,
     private readonly range: { detail: number; shadow: number },
   ) {
     const q = new THREE.Quaternion();
@@ -224,13 +223,12 @@ export class TreeView {
     for (const kind of TREE_KINDS) {
       const list = trees.filter((t) => t.kind === kind);
       const matrices = list.map((t) => new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), q.setFromAxisAngle(up, t.yaw), new THREE.Vector3(t.scale, t.scale, t.scale)));
-      const colours = list.map((t) => new THREE.Color(t.shade, t.shade, t.shade));
+      const colours = list.map((t) => kind === 'cypress' ? new THREE.Color(0.36, 0.5, 0.39).multiplyScalar(t.shade) : new THREE.Color(t.shade, t.shade, t.shade));
       this.byKind.push({ trees: list, matrices, colours });
       const n = Math.max(1, list.length);
-      const cypress = kind === 'cypress';
-      const detailed = cypress ? treeShape(kind) : crown(kind, true);
-      const simple = cypress ? detailed : crown(kind, false);
-      const bands = [detailed, detailed, simple].map((g) => new THREE.InstancedMesh(g, cypress ? material : this.leaves, n));
+      const detailed = crown(kind, true);
+      const simple = crown(kind, false);
+      const bands = [detailed, detailed, simple].map((g) => new THREE.InstancedMesh(g, this.leaves, n));
       for (const m of bands) {
         m.count = 0;
         m.frustumCulled = false; // the set of trees changes as you fly

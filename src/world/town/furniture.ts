@@ -28,6 +28,7 @@ export const FURNITURE = {
   plant: { file: 'potted_plant_02', size: [0.7, 0.84, 0.66] },
   bookshelf: { file: 'Shelf_01', size: [1.0, 2.08, 0.28] },
   // outdoors: rubbish, junk by the houses, a covered car, benches
+  rock: { file: 'rock07', size: [0.5, 0.2, 0.36], outdoor: true },
   trashbag: { file: 'trashbag', size: [0.52, 0.57, 0.46], outdoor: true },
   bins: { file: 'metal_trash_can', size: [1.78, 0.91, 0.55], outdoor: true },
   propane: { file: 'propane_tank', size: [0.33, 0.55, 0.34], outdoor: true },

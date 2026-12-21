@@ -10,6 +10,7 @@ const views: Record<string, number[]> = {
   market: [3, 6, -39, 11, 6, -55],
   homes: [13, 17, -119, -4, 18, -154],
   fields: [-104, 23, -236, -144, 33, -295],
+  shops: [5.1, 2.7, -46, 11.7, 5.4, -50.1],
 };
 
 export async function review(view: string, level: Level & { terrain: { ready(p: THREE.Vector3): Promise<void> } },
@@ -32,7 +33,7 @@ export async function review(view: string, level: Level & { terrain: { ready(p: 
   const readout = document.createElement('output');
   readout.style.cssText = 'position:fixed;bottom:10px;left:10px;color:white;background:#111b;font:13px monospace;padding:8px';
   readout.hidden = !new URLSearchParams(location.search).has('stats');
-  readout.textContent = 'Measuring…   ·   1 Overview   2 Market   3 Homes   4 Fields   ·   Enter to fly';
+  readout.textContent = 'Measuring…   ·   1 Overview   2 Market   3 Homes   4 Fields  5 Shops   ·   Enter to fly';
   document.body.append(readout);
   window.addEventListener('keydown', e => {
     if (e.key === 'Enter') location.assign(location.href.split('?')[0]);
@@ -54,7 +55,7 @@ export async function review(view: string, level: Level & { terrain: { ready(p: 
       const ms = samples.reduce((a, b) => a + b, 0) / samples.length;
       readout.textContent = [view, ctx.backend, ctx.renderer.domElement.width + '×' + ctx.renderer.domElement.height,
         (1000 / ms).toFixed(1) + ' fps', ms.toFixed(1) + ' ms', samples.length + ' frames',
-        ctx.renderer.info.render.drawCalls + ' calls', 'H hide · 1 Overview  2 Market  3 Homes  4 Fields · Enter fly'].join('  ');
+        ctx.renderer.info.render.drawCalls + ' calls', 'H hide · 1 Overview  2 Market  3 Homes  4 Fields  5 Shops · Enter fly'].join('  ');
     }
     last = now;
   });

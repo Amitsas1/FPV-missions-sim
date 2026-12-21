@@ -6,6 +6,7 @@ All furniture and outdoor prop models are from [Poly Haven](https://polyhaven.co
 
 | File | Used for | Poly Haven model | By |
 | --- | --- | --- | --- |
+| rock07.glb | shoulder stones | [Rock 07](https://polyhaven.com/a/rock_07), [optimized copy](https://github.com/marginsystems/the-lost-storm/blob/main/public/models/cave/rock_chunk_a.glb) | Jenelle van Heerden |
 | Sofa_01.glb | sofa | [Sofa 01](https://polyhaven.com/a/Sofa_01) | Kirill Sannikov |
 | ArmChair_01.glb | armchair | [Arm Chair 01](https://polyhaven.com/a/ArmChair_01) | Kirill Sannikov |
 | coffee_table_round_01.glb | coffee table | [Coffee Table Round 01](https://polyhaven.com/a/coffee_table_round_01) | Ulan Cabanilla |
@@ -34,6 +35,6 @@ All furniture and outdoor prop models are from [Poly Haven](https://polyhaven.co
 | metal_jerrycan.glb | jerrycans | [Metal Jerrycan](https://polyhaven.com/a/metal_jerrycan) | Sean Buckley |
 | compost_bags.glb | sacks by the houses | [Compost Bags](https://polyhaven.com/a/compost_bags) | James Ray Cock |
 
-Each model was downloaded at 1k and made smaller for phones with
+Except for the pre-optimized Rock 07, each model was downloaded at 1k and made smaller for phones with
 [glTF Transform](https://gltf-transform.dev) (`optimize`: simplified,
 textures shrunk to 512 px WebP (256 px for the outdoor props, but the covered car), meshopt compression).

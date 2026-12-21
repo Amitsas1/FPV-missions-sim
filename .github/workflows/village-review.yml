@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        view: [overview, market, homes, fields, flight]
+        view: [overview, market, homes, fields, flight, shops]
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:

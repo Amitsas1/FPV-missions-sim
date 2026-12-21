@@ -13,7 +13,7 @@ try {
   page.on('console', msg => { if (['error', 'warning'].includes(msg.type())) console.log(msg.text().slice(0, 500)); });
   page.on('response', r => { if (r.status() >= 400) errors.push(r.url()); });
   const target = process.argv[2];
-  for (const view of ['overview', 'market', 'homes', 'fields']) {
+  for (const view of ['overview', 'market', 'homes', 'fields', 'shops']) {
     if (target && target !== view) continue;
     await page.goto('http://127.0.0.1:4173/?webgl=1&stats&view=' + view);
     await page.locator('body > output').filter({ hasText: /\b[1-6]\d frames/ }).waitFor({ timeout: 220000 });
