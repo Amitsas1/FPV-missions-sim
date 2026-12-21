@@ -48,6 +48,9 @@ COLOURS = {
     "metal": (0.6, 0.6, 0.62), "wood": (0.35, 0.22, 0.12), "door_green": (0.12, 0.25, 0.18), "awning": (0.6, 0.12, 0.1),
     "sign": (0.85, 0.8, 0.7), "white": (0.9, 0.9, 0.88), "cypress": (0.1, 0.2, 0.1), "bark": (0.25, 0.2, 0.15),
     "pole": (0.55, 0.55, 0.52), "wire": (0.02, 0.02, 0.02), "far": (1, 1, 1), "soffit": (0.8, 0.78, 0.72),
+    "block": (0.6, 0.6, 0.58), "paint": (0.85, 0.85, 0.85), "tyre": (0.03, 0.03, 0.03), "taillight": (0.5, 0.05, 0.04),
+    "cloth_a": (0.85, 0.85, 0.82), "cloth_b": (0.6, 0.1, 0.1), "cloth_c": (0.12, 0.2, 0.5), "cloth_d": (0.6, 0.35, 0.45),
+    "cloth_e": (0.75, 0.6, 0.2),
 }
 MATS = {}
 
@@ -475,8 +478,52 @@ def gable_roof(mb, w, d, zt, overhang=0.5, pitch=28.0, wall_mat="stone"):
     return zr
 
 
-def flat_roof(mb, w, d, zt, rng, roof_mat="roughcon", parapet=0.9, tanks=2, solar=True, rebar=False, wall_mat="plaster"):
+def prism(mb, bot, top, side_mats, top_mat, bot_mat=None):
+    """A solid between two quads (corners counter-clockwise seen from above): sides i = bot[i]..bot[i+1]."""
+    for i in range(4):
+        j = (i + 1) % 4
+        mb.face([bot[i], bot[j], top[j], top[i]], side_mats[i] if isinstance(side_mats, (list, tuple)) else side_mats)
+    mb.face(list(top), top_mat)
+    if bot_mat:
+        mb.face(list(bot)[::-1], bot_mat)
+
+
+def laundry(mb, x0, x1, y, z, rng):
+    """A clothes line between two posts, hung with the washing."""
+    for x in (x0, x1):
+        mb.box(x - 0.025, x + 0.025, y - 0.025, y + 0.025, z, z + 1.8, "metal")
+    top = z + 1.75
+    mb.box(x0, x1, y - 0.006, y + 0.006, top - 0.012, top, "wire")
+    # pieces of every size, mostly pale, hanging a little crooked and swaying off the line; big even
+    # squares of strong colour read as flags
+    x = x0 + 0.1
+    while x < x1 - 0.3:
+        xe = min(x + float(rng.uniform(0.22, 0.75)), x1 - 0.08)
+        ch = float(rng.uniform(0.3, 0.95))
+        c = str(rng.choice(["cloth_a", "cloth_a", "cloth_a", "cloth_b", "cloth_c", "cloth_d", "cloth_e"]))
+        sway = float(rng.uniform(-0.12, 0.12))
+        tilt = float(rng.uniform(-0.06, 0.06))
+        pts = [(x, y + sway, top - ch - tilt), (xe, y + sway, top - ch + tilt), (xe, y, top - 0.02), (x, y, top - 0.02)]
+        mb.face(pts, c)
+        mb.face(pts[::-1], c)
+        x = xe + float(rng.uniform(0.02, 0.35))
+
+
+def dish(mb, x, y, z):
+    """A satellite dish on a short post, looking south (-y)."""
+    mb.box(x - 0.04, x + 0.04, y - 0.04, y + 0.04, z, z + 0.9, "metal")
+    mb.cylinder(x, z + 1.05, y - 0.05, y + 0.12, 0.42, "white", segs=14, r1=0.1, axis="y")
+
+
+def flat_roof(mb, w, d, zt, rng, roof_mat="roughcon", parapet=0.9, tanks=2, solar=True, rebar=False, wall_mat="plaster",
+              wash=False, dishes=0):
     mb.box(-w / 2, w / 2, -d / 2, d / 2, zt - 0.25, zt, roof_mat)
+    if wash and w > 5:
+        # the washing along the back parapet, the tanks kept off it
+        x0 = -w / 2 + 0.8
+        laundry(mb, x0, x0 + min(w - 1.6, float(rng.uniform(3.0, 6.5))), d / 2 - 0.6, zt, rng)
+    for k in range(dishes):
+        dish(mb, rng.uniform(-w / 2 + 0.8, w / 2 - 0.8), -d / 2 + 0.7, zt)
     t = 0.2
     if parapet:
         for x0, x1, y0, y1 in ((-w / 2, w / 2, -d / 2, -d / 2 + t), (-w / 2, w / 2, d / 2 - t, d / 2),
@@ -484,7 +531,7 @@ def flat_roof(mb, w, d, zt, rng, roof_mat="roughcon", parapet=0.9, tanks=2, sola
             mb.box(x0, x1, y0, y1, zt, zt + parapet, wall_mat, skip=("-z",))
     for i in range(tanks):
         x = rng.uniform(-w / 2 + 1.2, w / 2 - 1.2)
-        y = rng.uniform(0, d / 2 - 1.2)
+        y = rng.uniform(0, d / 2 - (2.0 if wash else 1.2))
         mb.cylinder(x, y, zt, zt + 1.25, 0.55, "tank", segs=14)
         mb.cylinder(x, y, zt + 1.25, zt + 1.32, 0.2, "tank", segs=10)
     if solar:
@@ -640,9 +687,11 @@ def concrete_house(name, w, d, floors, rng, finish="plaster", unfinished=0, shop
         # an open floor of bare columns under a slab, rebar waiting on top for the next one
         mb.box(-w / 2, w / 2, -d / 2, d / 2, zt - 0.22, zt, "roughcon", skip=("-z",))
         columns(mb, w, d, zt, fh - 0.25, rebar_len=0)
-        flat_roof(mb, w, d, zt + fh, rng, parapet=0, tanks=int(rng.integers(1, 3)), solar=False, rebar=True)
+        flat_roof(mb, w, d, zt + fh, rng, parapet=0, tanks=int(rng.integers(1, 3)), solar=False, rebar=True,
+                  wash=rng.random() < 0.5, dishes=int(rng.random() < 0.5))
     else:
-        flat_roof(mb, w, d, zt, rng, tanks=int(rng.integers(2, 5)), solar=rng.random() < 0.7, rebar=rebar, wall_mat=finish)
+        flat_roof(mb, w, d, zt, rng, tanks=int(rng.integers(2, 5)), solar=rng.random() < 0.7, rebar=rebar, wall_mat=finish,
+                  wash=rng.random() < 0.6, dishes=int(rng.integers(0, 3)))
     return mb.build(name)
 
 
@@ -705,12 +754,60 @@ def church(name, rng):
     return mb.build(name)
 
 
+def mosque(name, rng):
+    """A small village mosque: a prayer hall with a white dome on a drum, and a slender white minaret
+    with a balcony and a pointed cap at its front right corner. Front faces -y."""
+    mb = MB()
+    w, d, H = 13.0, 12.0, 6.5
+    plinth(mb, w, d, "ashlar")
+    fs = facades(mb, w, d, 0.08, H, "ashlar")
+    front, right, back, left = fs
+    front.add(w / 2 - 1.1, w / 2 + 1.1, 0.0, 3.6, kind="door", arch=True, fill="wood")
+    for u in (1.6, w - 3.0):
+        front.add(u, u + 1.4, 1.2, 4.6, arch=True)
+    for f, length in ((right, d), (left, d), (back, w)):
+        for k in range(3):
+            u = (k + 0.5) * length / 3 - 0.7
+            f.add(u, u + 1.4, 1.2, 4.6, arch=True)
+    for f in fs:
+        f.build()
+    zt = H + 0.08
+    flat_roof(mb, w, d, zt, rng, roof_mat="roughcon", parapet=0.7, tanks=0, solar=False, wall_mat="ashlar")
+    # the dome: a drum, then rings up a hemisphere
+    R = 3.9
+    mb.cylinder(0, 0.5, zt, zt + 1.2, R + 0.15, "ashlar", segs=28, caps=False)
+    z0 = zt + 1.2
+    n = 9
+    for i in range(n):
+        a0, a1 = math.pi / 2 * i / n, math.pi / 2 * (i + 1) / n
+        mb.cylinder(0, 0.5, z0 + R * math.sin(a0), z0 + R * math.sin(a1), R * math.cos(a0), "white", segs=28,
+                    r1=max(R * math.cos(a1), 0.05), caps=i == n - 1)
+    top = z0 + R
+    mb.box(-0.04, 0.04, 0.46, 0.54, top, top + 1.4, "metal")
+    mb.cylinder(0, 0.5, top + 0.5, top + 0.8, 0.14, "metal", segs=10)
+    # the minaret
+    mx, my = w / 2 + 1.4, -d / 2 + 1.4
+    mb.box(mx - 1.3, mx + 1.3, my - 1.3, my + 1.3, -6.0, 5.0, "ashlar", skip=("-z",))
+    mb.cylinder(mx, my, 5.0, 17.0, 1.0, "white", segs=16, r1=0.92)
+    mb.cylinder(mx, my, 17.0, 17.3, 1.6, "white", segs=20)  # the balcony
+    mb.cylinder(mx, my, 17.3, 18.2, 1.58, "white", segs=20, caps=False)
+    mb.cylinder(mx, my, 17.3, 18.2, 1.5, "white", segs=20, caps=False)
+    mb.cylinder(mx, my, 17.3, 21.0, 0.8, "white", segs=16)
+    mb.cylinder(mx, my, 21.0, 21.3, 1.0, "white", segs=16)
+    mb.cylinder(mx, my, 21.3, 24.3, 0.95, "white", segs=16, r1=0.03, caps=False)
+    mb.box(mx - 0.03, mx + 0.03, my - 0.03, my + 0.03, 24.2, 25.4, "metal")
+    mb.cylinder(mx, my, 24.7, 24.95, 0.12, "metal", segs=8)
+    return mb.build(name)
+
+
 def building(kit, rng):
     spec = L.KIT[kit]
     w, d = spec["w"], spec["d"]
     name = f"House_{kit}"
     if kit == "church":
         return church(name, rng)
+    if kit == "mosque":
+        return mosque(name, rng)
     if kit.startswith("stone"):
         floors = {"stone_1": 1, "stone_2": 2, "stone_3": 1, "stone_4": 2}[kit]
         return stone_house(name, w, d, floors, rng)
@@ -723,6 +820,11 @@ def building(kit, rng):
         "concrete_4": (3, "concrete", 0, False),
         "concrete_5": (1, "plaster", 0, True),
         "concrete_6": (4, "render", 0, False),
+        # bare grey block, the top floor left open with its rebar waiting
+        "concrete_7": (2, "block", 1, False),
+        "concrete_8": (3, "plaster", 0, True),
+        "concrete_9": (4, "plaster", 1, False),
+        "concrete_10": (2, "block", 0, True),
     }[kit]
     return concrete_house(name, w, d, floors, rng, finish=finish, unfinished=unfinished, rebar=rebar)
 
@@ -763,6 +865,71 @@ def dry_stone_wall(name, rng):
         zz = top - 0.08 + rng.uniform(-0.03, 0.04)
         mb.box(x + 0.02, x1 - 0.02, -0.52 + rng.uniform(-0.03, 0.03), 0.3 + rng.uniform(-0.1, 0.1), zz - 0.12, zz + 0.1, "drystone", skip=("-z",))
         x = x1
+    return mb.build(name)
+
+
+def yard_wall(name, m):
+    """3 m of yard wall: concrete block or rough stone with a concrete cap, 1.5 m tall, its foot sunk 0.8 m
+    so it meets sloping ground."""
+    mb = MB()
+    mb.box(-1.5, 1.5, -0.1, 0.1, -0.8, 1.45, m)
+    mb.box(-1.52, 1.52, -0.13, 0.13, 1.45, 1.55, "roughcon", skip=("-z",))
+    return mb.build(name)
+
+
+def car(name, kind):
+    """A parked car or small truck as seen in a Lebanese village: front to -y, wheels on z = 0. The body's
+    slot is 'paint' (level.py gives each car its own colour)."""
+    mb = MB()
+    W, Lc = {"sedan": (1.76, 4.5), "hatch": (1.7, 3.9), "pickup": (1.72, 4.6), "van": (1.9, 4.9)}[kind]
+    x0, x1, y0, y1 = -W / 2, W / 2, -Lc / 2, Lc / 2
+    sill = 0.3
+    wr, wy = 0.32, Lc / 2 - (0.85 if kind != "van" else 0.95)
+
+    def cabin(cy0, cy1, z0, z1, rake_f, rake_b, inset=0.17, back_glass=True):
+        bot = [(x0 + 0.05, cy0, z0), (x1 - 0.05, cy0, z0), (x1 - 0.05, cy1, z0), (x0 + 0.05, cy1, z0)]
+        top = [(x0 + inset, cy0 + rake_f, z1), (x1 - inset, cy0 + rake_f, z1), (x1 - inset, cy1 - rake_b, z1), (x0 + inset, cy1 - rake_b, z1)]
+        prism(mb, bot, top, ["glass", "glass", "glass" if back_glass else "paint", "glass"], "paint")
+        # pillars and the roof edge, so the glass reads as windows
+        for yy in (cy0 + rake_f / 2, (cy0 + cy1) / 2, cy1 - rake_b / 2):
+            for xs in (x0 + 0.04, x1 - 0.12):
+                mb.box(xs, xs + 0.08, yy - 0.05, yy + 0.05, z0, z1 - 0.02, "paint")
+
+    if kind == "van":
+        mb.box(x0, x1, y0 + 0.9, y1, sill, 1.25, "paint")
+        mb.box(x0, x1, y0 + 0.15, y0 + 0.9, sill, 0.95, "paint")
+        prism(mb, [(x0, y0 + 0.9, 1.25), (x1, y0 + 0.9, 1.25), (x1, y1, 1.25), (x0, y1, 1.25)],
+              [(x0 + 0.04, y0 + 1.3, 2.0), (x1 - 0.04, y0 + 1.3, 2.0), (x1 - 0.04, y1, 2.0), (x0 + 0.04, y1, 2.0)],
+              ["glass", "glass", "paint", "glass"], "paint")
+        mb.face([(x0 + 0.04, y0 + 0.9, 0.95), (x1 - 0.04, y0 + 0.9, 0.95), (x1 - 0.04, y0 + 0.9, 1.25), (x0 + 0.04, y0 + 0.9, 1.25)], "paint")
+        mb.box(x0 - 0.01, x1 + 0.01, y0 + 2.2, y1 - 0.05, 1.28, 1.97, "paint")  # the windowless load bay
+    elif kind == "pickup":
+        cab1 = y0 + 2.2
+        mb.box(x0, x1, y0 + 0.1, cab1, sill, 0.95, "paint")
+        mb.face([(x0, y0 + 0.1, 0.95), (x1, y0 + 0.1, 0.95), (x1, y0 + 0.7, 0.98), (x0, y0 + 0.7, 0.98)], "paint")
+        cabin(y0 + 0.9, cab1, 0.95, 1.7, 0.45, 0.05, back_glass=False)
+        # the open bed: floor and low sides
+        mb.box(x0, x1, cab1 + 0.05, y1, sill + 0.15, 0.75, "paint")
+        for a0, a1, b0, b1 in ((x0, x0 + 0.06, cab1 + 0.05, y1), (x1 - 0.06, x1, cab1 + 0.05, y1), (x0, x1, y1 - 0.06, y1)):
+            mb.box(a0, a1, b0, b1, 0.75, 1.15, "paint")
+    else:
+        mb.box(x0, x1, y0 + 0.1, y1 - 0.1, sill, 0.88, "paint")
+        mb.face([(x0, y0 + 0.1, 0.88), (x1, y0 + 0.1, 0.88), (x1, y0 + 0.9, 0.93), (x0, y0 + 0.9, 0.93)], "paint")  # the hood's nose
+        if kind == "sedan":
+            cabin(y0 + 1.25, y1 - 0.95, 0.88, 1.43, 0.55, 0.45)
+        else:
+            cabin(y0 + 1.05, y1 - 0.2, 0.88, 1.5, 0.55, 0.15)
+    # bumpers, lights, wheels
+    mb.box(x0 + 0.02, x1 - 0.02, y0, y0 + 0.12, 0.25, 0.5, "frame")
+    mb.box(x0 + 0.02, x1 - 0.02, y1 - 0.12, y1, 0.25, 0.5, "frame")
+    for xs in (x0 + 0.12, x1 - 0.42):
+        mb.box(xs, xs + 0.3, y0 + 0.08, y0 + 0.11, 0.62, 0.78, "white")
+        mb.box(xs, xs + 0.3, y1 - 0.11, y1 - 0.08, 0.6, 0.76, "taillight")
+    for yy in (-wy, wy):
+        for xa, xb in ((x0 - 0.01, x0 + 0.22), (x1 - 0.22, x1 + 0.01)):
+            mb.cylinder(yy, wr, xa, xb, wr, "tyre", segs=14, axis="x")
+            hub = xa - 0.005 if xa < 0 else xb + 0.005
+            mb.cylinder(yy, wr, min(hub, hub + 0.01), max(hub, hub + 0.01), 0.17, "metal", segs=10, axis="x")
     return mb.build(name)
 
 
@@ -990,6 +1157,10 @@ export(dry_stone_wall("WallA", np.random.default_rng(11)), "wall_a.glb")
 export(dry_stone_wall("WallB", np.random.default_rng(12)), "wall_b.glb")
 export(cypress("Cypress", np.random.default_rng(5)), "cypress.glb")
 export(pole("Pole"), "pole.glb")
+export(yard_wall("YardWallBlock", "block"), "yard_wall_block.glb")
+export(yard_wall("YardWallStone", "stone"), "yard_wall_stone.glb")
+for kind in ("sedan", "hatch", "pickup", "van"):
+    export(car(f"Car_{kind}", kind), f"car_{kind}.glb")
 export(wires("Wires", layout["wires"]), "wires.glb")
 export(far_land("Far"), "far.glb")
 print("KIT done")

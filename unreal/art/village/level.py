@@ -14,6 +14,7 @@ the map are made again on every run. Logs "FPVVILLAGE done" when it has saved, t
 import json
 import math
 import os
+import random
 import sys
 import traceback
 
@@ -483,8 +484,12 @@ def landscape_material(textures, layers, far_colours, far_grid):
     s2 = mul(m, sat, "", sat, "", -1300, 3380)
     three = add(m, mul(m, sat, "", const(m, -2.0, -1400, 3540), "", -1300, 3500), "", const(m, 3.0, -1300, 3560), "", -1200, 3500)
     edge = mul(m, s2, "", three, "", -1100, 3440)
+    # dusty, sun-bleached ground: the scans are a good deal more saturated than a Lebanese summer hillside
+    grey = node(m, unreal.MaterialExpressionDesaturation, -800, 0)
+    link(acc["col"], "", grey, "")
+    link(const(m, 0.4, -950, 80), "", grey, "Fraction")
     col = node(m, unreal.MaterialExpressionLinearInterpolate, -600, 0)
-    link(acc["col"], "", col, "A")
+    link(grey, "", col, "A")
     link(farc, "", col, "B")
     link(edge, "", col, "Alpha")
     edge_debug = os.environ.get("FPV_EDGE_DEBUG", "")
@@ -548,7 +553,23 @@ FLAT = {
     "wire": ((0.02, 0.02, 0.02), 0.5, 0.2, 0.5),
     "soffit": ((0.45, 0.4, 0.33), 0.9, 0.0, 0.4),
     "water": ((0.008, 0.03, 0.045), 0.05, 0.0, 0.6),
+    "tyre": ((0.015, 0.015, 0.015), 0.85, 0.0, 0.3),
+    "taillight": ((0.35, 0.02, 0.02), 0.2, 0.0, 0.7),
+    "paint": ((0.7, 0.7, 0.68), 0.3, 0.0, 0.6),
+    # the washing
+    "cloth_a": ((0.7, 0.7, 0.68), 0.9, 0.0, 0.3),
+    "cloth_b": ((0.3, 0.06, 0.06), 0.9, 0.0, 0.3),
+    "cloth_c": ((0.06, 0.1, 0.22), 0.9, 0.0, 0.3),
+    "cloth_d": ((0.35, 0.22, 0.27), 0.9, 0.0, 0.3),
+    "cloth_e": ((0.4, 0.34, 0.2), 0.9, 0.0, 0.3),
 }
+# car paints, as level.py gives them out (layout's car rows carry an index): mostly white, silver and grey,
+# as on any Lebanese street, then a few colours
+PAINTS = [((0.72, 0.72, 0.7), 0.25, 0.0, 0.6), ((0.42, 0.43, 0.44), 0.25, 0.6, 0.6), ((0.15, 0.15, 0.16), 0.3, 0.3, 0.6),
+          ((0.72, 0.72, 0.7), 0.25, 0.0, 0.6), ((0.3, 0.03, 0.03), 0.3, 0.2, 0.6), ((0.04, 0.08, 0.2), 0.3, 0.3, 0.6),
+          ((0.5, 0.45, 0.35), 0.3, 0.2, 0.6)]
+# the colours plastered houses are painted: white, cream, pale yellow, light grey, salmon, sand
+PLASTER_TINTS = [(0.98, 0.97, 0.94), (1.0, 0.93, 0.8), (1.0, 0.85, 0.58), (0.8, 0.8, 0.78), (1.0, 0.8, 0.68), (0.95, 0.88, 0.74)]
 # slot name -> (texture key, tint)
 SURF = {
     "stone": ("stone", (1.0, 0.97, 0.92)),
@@ -559,6 +580,7 @@ SURF = {
     "roughcon": ("roughcon", (0.95, 0.95, 0.95)),
     "tiles": ("tiles", (1.0, 1.0, 1.0)),
     "drystone": ("drystone", (1.05, 1.0, 0.92)),
+    "block": ("concrete", (0.74, 0.77, 0.8)),  # bare grey concrete block (the texture itself is warm)
 }
 
 
@@ -654,7 +676,8 @@ def setp(obj, **props):
 
 
 def sky_and_light():
-    sun = spawn(unreal.DirectionalLight, unreal.Vector(0, 0, 120000), yaw=110.0, pitch=-17.0, label="Sun", folder="Village/Sky")
+    # a hazy summer late morning: the sun well up (a low one turned every slope orange and the hills to bands)
+    sun = spawn(unreal.DirectionalLight, unreal.Vector(0, 0, 120000), yaw=110.0, pitch=-52.0, label="Sun", folder="Village/Sky")
     lc = sun.get_component_by_class(unreal.DirectionalLightComponent)
     lc.set_mobility(unreal.ComponentMobility.MOVABLE)
     setp(lc, intensity=100000.0, atmosphere_sun_light=True, light_source_angle=0.53)
@@ -667,7 +690,7 @@ def sky_and_light():
     # a few km off and hid their greens; FPV_FOG_DENSITY overrides it to compare looks
     fog = spawn(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 20000), label="HeightFog", folder="Village/Sky")
     fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
-    density = float(os.environ.get("FPV_FOG_DENSITY") or 0.0008)
+    density = float(os.environ.get("FPV_FOG_DENSITY") or 0.0016)
     setp(fc, fog_density=density, fog_height_falloff=0.3, enable_volumetric_fog=True,
          volumetric_fog_scattering_distribution=0.4, volumetric_fog_extinction_scale=0.6)
     spawn(unreal.VolumetricCloud, unreal.Vector(0, 0, 0), label="Clouds", folder="Village/Sky")
@@ -794,6 +817,15 @@ def build():
     for slot, (pic, metres, rough, emissive) in IN_PAINT.items():
         mats[slot] = instance(m_paint, f"MI_{slot}", scalars={"Tiling": 1.0 / metres if metres else 1.0, "Roughness": rough, "Emissive": emissive},
                               textures={"Color": pics[pic]})
+    paints = [instance(m_flat, f"MI_paint_{k}", scalars={"Roughness": r, "Metallic": me, "Specular": sp}, vectors={"Color": c})
+              for k, (c, r, me, sp) in enumerate(PAINTS)]
+    # each plastered house its own colour (the slots plaster and render, per actor)
+    finishes = []
+    for k, tint in enumerate(PLASTER_TINTS):
+        finishes.append({slot: instance(m_surface, f"MI_{slot}_{k}", scalars={"Tiling": 1.0 / TEXTURES[slot][1]},
+                                        vectors={"Tint": tuple(t * b for t, b in zip(tint, (0.97, 0.97, 0.97)))},
+                                        textures={"Color": textures[slot]["color"], "Normal": textures[slot]["normal"], "ARM": textures[slot]["arm"]})
+                         for slot in ("plaster", "render")})
     folder = f"{ROOT}/Far"
     import_file(os.path.join(SRC, "far_color.png"), folder, "T_FarColor")
     far_colours = lib.load_asset(f"{folder}/T_FarColor")
@@ -826,7 +858,9 @@ def build():
         assign_slots(mesh, mats)
         km[kit] = mesh
     for name, nanite, coll in (("wall_a", True, "box"), ("wall_b", True, "box"), ("cypress", False, None), ("pole", False, "complex"),
-                               ("wires", False, None), ("far", False, "complex")):
+                               ("wires", False, None), ("far", False, "complex"), ("yard_wall_block", True, "box"),
+                               ("yard_wall_stone", True, "box"), ("car_sedan", False, "box"), ("car_hatch", False, "box"),
+                               ("car_pickup", False, "box"), ("car_van", False, "box")):
         mesh = import_mesh(os.path.join(SRC, f"{name}.glb"), f"{ROOT}/Meshes/{name}", f"SM_{name}")
         setup_mesh(mesh, nanite=nanite, collision=coll)
         assign_slots(mesh, mats)
@@ -903,16 +937,29 @@ def build():
     log(f"layers {[str(n) for n in land.get_target_layer_names()]}")
 
     # --- houses
+    pick = random.Random(7)
     for i, h in enumerate(layout["houses"]):
-        mesh_actor(km[h.get("variant") or h["kit"]], W(layout, h["x"], h["y"], h["z"]), h["yaw"], label=f"House_{i:03d}_{h.get('variant') or h['kit']}", folder="Village/Houses")
+        a = mesh_actor(km[h.get("variant") or h["kit"]], W(layout, h["x"], h["y"], h["z"]), h["yaw"], label=f"House_{i:03d}_{h.get('variant') or h['kit']}", folder="Village/Houses")
+        if h["kit"].startswith(("concrete", "shop")):
+            fin = finishes[pick.randrange(len(finishes))]
+            for slot, mi in fin.items():
+                a.static_mesh_component.set_material_by_name(slot, mi)
     log(f"houses: {len(layout['houses'])}")
     furnish_open_houses(layout, ph)
+    # --- parked cars, each its own paint
+    kinds = ["sedan", "hatch", "pickup", "van"]
+    for i, c in enumerate(layout["scatter"].get("car", [])):
+        a = mesh_actor(km[f"car_{kinds[c[4]]}"], W(layout, c[0], c[1], c[2]), c[3], label=f"Car_{i:03d}", folder="Village/Cars")
+        a.static_mesh_component.set_material_by_name("paint", paints[c[5] % len(paints)])
+    log(f"cars: {len(layout['scatter'].get('car', []))}")
 
     # --- walls, trees, rocks, clutter
     sc = layout["scatter"]
     walls = sc["wall"]
     wall_scatter(layout, "TerraceWallsA", km["wall_a"], walls[0::2])
     wall_scatter(layout, "TerraceWallsB", km["wall_b"], walls[1::2])
+    wall_scatter(layout, "YardWallsBlock", km["yard_wall_block"], sc.get("yard_wall_block", []))
+    wall_scatter(layout, "YardWallsStone", km["yard_wall_stone"], sc.get("yard_wall_stone", []))
     olive_h = 5.2
     for key in ("olive_a", "olive_b", "olive_c"):
         hm = mesh_height(ph[key])
