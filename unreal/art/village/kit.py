@@ -414,15 +414,19 @@ def laundry(mb, x0, x1, y, z, rng):
         mb.box(x - 0.025, x + 0.025, y - 0.025, y + 0.025, z, z + 1.8, "metal")
     top = z + 1.75
     mb.box(x0, x1, y - 0.006, y + 0.006, top - 0.012, top, "wire")
-    x = x0 + 0.15
-    while x < x1 - 0.45:
-        xe = min(x + float(rng.uniform(0.35, 0.95)), x1 - 0.1)
-        ch = float(rng.uniform(0.4, 1.05))
-        c = str(rng.choice(["cloth_a", "cloth_a", "cloth_b", "cloth_c", "cloth_d", "cloth_e"]))
-        pts = [(x, y, top - ch), (xe, y, top - ch), (xe, y, top - 0.01), (x, y, top - 0.01)]
+    # pieces of every size, mostly pale, hanging a little crooked and swaying off the line; big even
+    # squares of strong colour read as flags
+    x = x0 + 0.1
+    while x < x1 - 0.3:
+        xe = min(x + float(rng.uniform(0.22, 0.75)), x1 - 0.08)
+        ch = float(rng.uniform(0.3, 0.95))
+        c = str(rng.choice(["cloth_a", "cloth_a", "cloth_a", "cloth_b", "cloth_c", "cloth_d", "cloth_e"]))
+        sway = float(rng.uniform(-0.12, 0.12))
+        tilt = float(rng.uniform(-0.06, 0.06))
+        pts = [(x, y + sway, top - ch - tilt), (xe, y + sway, top - ch + tilt), (xe, y, top - 0.02), (x, y, top - 0.02)]
         mb.face(pts, c)
         mb.face(pts[::-1], c)
-        x = xe + float(rng.uniform(0.04, 0.3))
+        x = xe + float(rng.uniform(0.02, 0.35))
 
 
 def dish(mb, x, y, z):
@@ -846,7 +850,6 @@ def car(name, kind):
             mb.cylinder(yy, wr, xa, xb, wr, "tyre", segs=14, axis="x")
             hub = xa - 0.005 if xa < 0 else xb + 0.005
             mb.cylinder(yy, wr, min(hub, hub + 0.01), max(hub, hub + 0.01), 0.17, "metal", segs=10, axis="x")
-    # dark wheel arches, so the wheels sit in the body
     return mb.build(name)
 
 

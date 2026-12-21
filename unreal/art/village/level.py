@@ -438,8 +438,12 @@ def landscape_material(textures, layers, far_colours, far_grid):
     s2 = mul(m, sat, "", sat, "", -1300, 3380)
     three = add(m, mul(m, sat, "", const(m, -2.0, -1400, 3540), "", -1300, 3500), "", const(m, 3.0, -1300, 3560), "", -1200, 3500)
     edge = mul(m, s2, "", three, "", -1100, 3440)
+    # dusty, sun-bleached ground: the scans are a good deal more saturated than a Lebanese summer hillside
+    grey = node(m, unreal.MaterialExpressionDesaturation, -800, 0)
+    link(acc["col"], "", grey, "")
+    link(const(m, 0.4, -950, 80), "", grey, "Fraction")
     col = node(m, unreal.MaterialExpressionLinearInterpolate, -600, 0)
-    link(acc["col"], "", col, "A")
+    link(grey, "", col, "A")
     link(farc, "", col, "B")
     link(edge, "", col, "Alpha")
     edge_debug = os.environ.get("FPV_EDGE_DEBUG", "")
@@ -508,10 +512,10 @@ FLAT = {
     "paint": ((0.7, 0.7, 0.68), 0.3, 0.0, 0.6),
     # the washing
     "cloth_a": ((0.7, 0.7, 0.68), 0.9, 0.0, 0.3),
-    "cloth_b": ((0.45, 0.05, 0.05), 0.9, 0.0, 0.3),
-    "cloth_c": ((0.06, 0.12, 0.35), 0.9, 0.0, 0.3),
-    "cloth_d": ((0.45, 0.2, 0.3), 0.9, 0.0, 0.3),
-    "cloth_e": ((0.55, 0.42, 0.1), 0.9, 0.0, 0.3),
+    "cloth_b": ((0.3, 0.06, 0.06), 0.9, 0.0, 0.3),
+    "cloth_c": ((0.06, 0.1, 0.22), 0.9, 0.0, 0.3),
+    "cloth_d": ((0.35, 0.22, 0.27), 0.9, 0.0, 0.3),
+    "cloth_e": ((0.4, 0.34, 0.2), 0.9, 0.0, 0.3),
 }
 # car paints, as level.py gives them out (layout's car rows carry an index): mostly white, silver and grey,
 # as on any Lebanese street, then a few colours
@@ -530,7 +534,7 @@ SURF = {
     "roughcon": ("roughcon", (0.95, 0.95, 0.95)),
     "tiles": ("tiles", (1.0, 1.0, 1.0)),
     "drystone": ("drystone", (1.05, 1.0, 0.92)),
-    "block": ("concrete", (0.86, 0.86, 0.85)),  # bare grey concrete block
+    "block": ("concrete", (0.74, 0.77, 0.8)),  # bare grey concrete block (the texture itself is warm)
 }
 
 
