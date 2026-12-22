@@ -967,10 +967,10 @@ def build():
     for slot, (pic, metres, rough, emissive) in IN_PAINT.items():
         mats[slot] = instance(m_paint, f"MI_{slot}", scalars={"Tiling": 1.0 / metres if metres else 1.0, "Roughness": rough, "Emissive": emissive},
                               textures={"Color": pics[pic]})
-    # every paint three times: kept, worn, and old (rust through, dusty)
+    # every paint three times: clean, dusty, dustier; no rust patches (spread over the body, they read as camouflage)
     m_car = car_paint_material(textures["rust"])
     paints = [[instance(m_car, f"MI_paint_{k}_{wear}", scalars={"Roughness": r, "Metallic": me, "Specular": sp, "Rust": ru, "Dust": du},
-                        vectors={"Color": c}) for wear, (ru, du) in enumerate(((0.05, 0.35), (0.18, 0.7), (0.34, 1.0)))]
+                        vectors={"Color": c}) for wear, (ru, du) in enumerate(((0.0, 0.25), (0.0, 0.5), (0.0, 0.75)))]
               for k, (c, r, me, sp) in enumerate(PAINTS)]
     # each plastered house its own colour (the slots plaster and render, per actor)
     finishes = []
