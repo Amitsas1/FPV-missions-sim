@@ -44,6 +44,9 @@ FINISH = {
     "liwan": dict(wall="stone", floor="stonefloor", ceiling="beams", leaf="carved"),
     "rustic": dict(wall="whitewash", floor="screed", ceiling="beams", leaf="leaf_green"),
     "ruin": dict(wall="ruin_wall", floor="worn_tiles", ceiling="ceiling_ruin", leaf="leaf_wood"),
+    # the ordinary houses: plain rooms, mostly empty, a piece or two of furniture placed per house by level.py
+    "plain": dict(wall="lime_white", floor="cement_warm", ceiling=None, leaf="leaf_wood"),
+    "bare": dict(wall="whitewash", floor="screed", ceiling=None, leaf="leaf_green"),
 }
 
 
@@ -406,6 +409,17 @@ class Out:
         self.props = []
         self.lights = []
         self.cams = []
+        self.spots = []  # where level.py may put a piece of furniture: [kind, x, y, z, yaw, room]
+        self.rooms = []  # each room's box and its doors and windows (for indoor stages)
+
+    def room(self, r):
+        self.rooms.append(dict(name=r.name, style=r.style, box=[round(float(v), 3) for v in (r.x0, r.x1, r.y0, r.y1, r.z0, r.z1)],
+                               doors={k: [[round(a, 3), round(b, 3)] for a, b in v] for k, v in r.doors.items() if v},
+                               windows={k: [[round(a, 3), round(b, 3)] for a, b in v] for k, v in r.windows.items() if v}))
+
+    def spot(self, kind, x, y, z, yaw, room):
+        """kind: wall (x, y on the wall's inner face, yaw facing into the room), corner or centre."""
+        self.spots.append([kind, round(float(x), 3), round(float(y), 3), round(float(z), 3), round(float(yaw), 1), room])
 
     def prop(self, key, x, y, z, yaw=0.0):
         """yaw: degrees, counter-clockwise seen from above; 0 = the model's front faces -Y (the house front)."""
@@ -431,10 +445,28 @@ def furnish(mb, r, rng, out, hid):
     else:
         floor_face(mb, r, f["floor"])
     ceiling(mb, r, f["ceiling"], rng)
+    out.room(r)
     W, Dp = r.x1 - r.x0, r.y1 - r.y0
     hang = r.z1 - (0.22 if f["ceiling"] not in (None, "beams") else 0.0) - (0.18 if f["ceiling"] == "beams" else 0.0)
     style = r.style
-    if style == "diwan":
+    if style in ("plain", "bare"):
+        # places for a sofa, a cabinet or a table against the walls (not across a door), plants or boxes in the
+        # corners, a chair or a table in the middle; level.py fills a few of them, differently in every house
+        for side, yaw, lo, hi in (("back", 0, r.x0 + 0.6, r.x1 - 0.6), ("front", 180, r.x0 + 0.6, r.x1 - 0.6),
+                                  ("left", 90, r.y0 + 0.6, r.y1 - 0.6), ("right", -90, r.y0 + 0.6, r.y1 - 0.6)):
+            for a, b in r.free_spans(side, lo, hi, gap=0.4):
+                if b - a < 2.2:
+                    continue
+                c = (a + b) / 2
+                x, y = {"back": (c, r.y1), "front": (c, r.y0), "left": (r.x0, c), "right": (r.x1, c)}[side]
+                out.spot("wall", x, y, z, yaw, r.name)
+        for x, y in ((r.x0 + 0.45, r.y1 - 0.45), (r.x1 - 0.45, r.y1 - 0.45), (r.x0 + 0.45, r.y0 + 0.45), (r.x1 - 0.45, r.y0 + 0.45)):
+            out.spot("corner", x, y, z, rng.uniform(0, 360), r.name)
+        if W > 4 and Dp > 4:
+            out.spot("centre", r.cx + rng.uniform(-0.5, 0.5), r.cy + rng.uniform(-0.5, 0.5), z, rng.uniform(0, 360), r.name)
+        if z < 1.0:
+            out.cam(style, r.x0 + 0.9, r.y0 + 0.9, z + 1.5, r.x1 - 0.8, r.y1 - 0.6, z + 0.9)
+    elif style == "diwan":
         for side in ("left", "right"):
             for lo, hi in r.free_spans(side, r.y0 + 0.05, r.y1 - 0.05):
                 bench_run(mb, r, side, lo, hi)
@@ -785,5 +817,9 @@ def build_open(kit, styles, w, d, rng):
         "concrete_4": (3, "concrete", 0, False),
         "concrete_5": (1, "plaster", 0, True),
         "concrete_6": (4, "render", 0, False),
+        "concrete_7": (2, "block", 1, False),
+        "concrete_8": (3, "plaster", 0, True),
+        "concrete_9": (4, "plaster", 1, False),
+        "concrete_10": (2, "block", 0, True),
     }[kit]
     return open_concrete_house(name, w, d, floors, rng, list(styles), finish_mat=fin, unfinished=unfinished, rebar=rebar)

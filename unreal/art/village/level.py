@@ -714,8 +714,9 @@ def sky_and_light():
     pp = spawn(unreal.PostProcessVolume, unreal.Vector(0, 0, 0), label="PostProcess", folder="Village/Sky")
     pp.set_editor_property("unbound", True)
     s = pp.get_editor_property("settings")
-    # EV100 range: sunlit village 12.5-15.5; down to 8 so the camera opens up inside the open houses, as a real one does
-    for k, v in (("auto_exposure_min_brightness", 8.0), ("auto_exposure_max_brightness", 15.5), ("auto_exposure_bias", 0.0),
+    # EV100 range: sunlit village 12.5-15.5; down to 6 so the camera opens up inside the open houses, as a real one does
+    # (most rooms have no lamp: only the daylight through the windows)
+    for k, v in (("auto_exposure_min_brightness", 6.0), ("auto_exposure_max_brightness", 15.5), ("auto_exposure_bias", 0.0),
                  ("bloom_intensity", 0.35), ("vignette_intensity", 0.3), ("motion_blur_amount", 0.0),
                  ("scene_fringe_intensity", 0.25), ("film_grain_intensity", 0.08)):
         try:
@@ -749,6 +750,51 @@ def house_point(layout, h, x, y, z):
     return unreal.Vector(base.x + ux * math.cos(a) - uy * math.sin(a), base.y + ux * math.sin(a) + uy * math.cos(a), base.z + z * 100.0)
 
 
+# what may stand at a spot in a plain room: (model, how far its centre stands off the wall)
+SPARSE = {
+    "wall": [("sofa_a", 0.5), ("sofa_b", 0.5), ("sofa_c", 0.5), ("sofa_wood", 0.45), ("cabinet", 0.3), ("cabinet_painted", 0.3), ("desk", 0.45)],
+    "corner": [("plant_a", 0), ("plant_b", 0), ("box", 0), ("suitcase", 0), ("armchair", 0)],
+    "centre": [("coffee_a", 0), ("table_round", 0), ("chair", 0), ("armchair", 0), ("lounge", 0)],
+}
+
+
+def sparse_furniture(layout, h, i, spots, ph, folder):
+    """Up to three pieces per plain room, picked from its spots by the house's own random stream."""
+    rng = random.Random(i * 7919 + 13)
+    rooms = {}
+    for sp in spots:
+        rooms.setdefault(sp[5], []).append(sp)
+    n = 0
+
+    def put(key, x, y, z, yaw):
+        mesh = ph.get(key)
+        if mesh:
+            mesh_actor(mesh, house_point(layout, h, x, y, z), h["yaw"] - yaw, label=f"In_{i:03d}_{key}", folder=folder)
+        return 1 if mesh else 0
+
+    for room, cand in rooms.items():
+        rng.shuffle(cand)
+        want = rng.choice([0, 1, 1, 2, 2, 3])
+        used = []
+        for kind, x, y, z, yaw, _ in cand:
+            if len(used) >= want:
+                break
+            if any(math.hypot(x - ux, y - uy) < 2.0 for ux, uy in used):
+                continue
+            key, off = rng.choice(SPARSE[kind])
+            # standing off the wall, facing into the room: the model's front is (sin yaw, -cos yaw) in the house frame
+            nx, ny = math.sin(math.radians(yaw)), -math.cos(math.radians(yaw))
+            px, py = x + nx * off, y + ny * off
+            if key == "desk":
+                # a table against the wall, a chair pulled up to it
+                n += put("table_round", px, py, z, yaw)
+                n += put("chair_painted", px + nx * 0.75, py + ny * 0.75, z, yaw + 180 + rng.uniform(-20, 20))
+            else:
+                n += put(key, px, py, z, yaw if kind == "wall" else yaw + rng.uniform(-25, 25))
+            used.append((x, y))
+    return n
+
+
 def furnish_open_houses(layout, ph):
     """The open houses' furniture, lamps and the tour's views inside (one house of each kind), from interiors.json."""
     path = os.path.join(SRC, "interiors.json")
@@ -771,6 +817,8 @@ def furnish_open_houses(layout, ph):
             # a model's front faces Blender -Y, i.e. Unreal +Y; its yaw turns the other way after the Y flip
             mesh_actor(mesh, house_point(layout, h, x, y, z), h["yaw"] - yaw, label=f"In_{i:03d}_{key}", folder=folder)
             n_props += 1
+        # the plain rooms: a few pieces, different in every house; a quarter of the rooms stay empty
+        n_props += sparse_furniture(layout, h, i, v.get("spots", []), ph, folder)
         for x, y, z, radius, candela, colour in v["lights"]:
             lamp = spawn(unreal.PointLight, house_point(layout, h, x, y, z), label=f"Lamp_{i:03d}", folder=folder)
             lc = lamp.get_component_by_class(unreal.PointLightComponent)

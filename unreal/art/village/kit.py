@@ -1226,7 +1226,7 @@ for hs in layout["houses"]:
         spec = L.KIT[hs["kit"]]
         ob, extra = interior.build_open(hs["kit"], hs["styles"], spec["w"], spec["d"], np.random.default_rng(zlib.crc32(hs["variant"].encode())))
         export(ob, f"house_{hs['variant']}.glb")
-        variants[hs["variant"]] = dict(props=extra.props, lights=extra.lights, cams=extra.cams)
+        variants[hs["variant"]] = dict(props=extra.props, lights=extra.lights, cams=extra.cams, spots=extra.spots, rooms=extra.rooms)
 with open(os.path.join(OUT, "interiors.json"), "w") as f:
     json.dump(variants, f, indent=1)
 interior_tex.write_all(OUT)

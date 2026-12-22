@@ -92,7 +92,16 @@ OPEN_VARIANTS = {
     "concrete_5": [("blue",), ("rustic",)],
     "concrete_6": [("rustic", "blue")],
 }
-OPEN_COUNT = 16  # how many houses are open
+OPEN_COUNT = 16  # how many houses are furnished showcases
+# the ordinary houses open to fly into: plain rooms on these floors (from the ground up), mostly empty
+PLAIN_OPEN = {
+    "stone_1": ("plain",), "stone_2": ("plain", "bare"), "stone_3": ("plain",), "stone_4": ("plain", "bare"),
+    "concrete_1": ("plain", "bare"), "concrete_2": ("plain", "bare"), "concrete_3": ("plain", "bare"),
+    "concrete_4": ("bare", "plain"), "concrete_5": ("plain",), "concrete_6": ("plain", "bare"),
+    "concrete_7": ("bare", "bare"), "concrete_8": ("plain", "bare"), "concrete_9": ("plain", "bare"),
+    "concrete_10": ("plain", "bare"),
+}
+PLAIN_SHARE = 0.75  # of the houses that could be open, how many are
 OPEN_RADIUS = 240.0  # within this distance of the square (m)
 
 
@@ -121,6 +130,12 @@ def choose_open_houses(houses):
             used[st] = used.get(st, 0) + 1
         h["styles"] = list(styles)
         h["variant"] = variant_name(h["kit"], styles)
+    # most other houses open too, with plain rooms (their own stream again)
+    rng2 = np.random.default_rng(SEED + 102)
+    for h in houses:
+        if not h.get("variant") and h["kit"] in PLAIN_OPEN and rng2.random() < PLAIN_SHARE:
+            h["styles"] = list(PLAIN_OPEN[h["kit"]])
+            h["variant"] = variant_name(h["kit"], h["styles"])
     return picked
 
 
@@ -562,6 +577,8 @@ def build(out_dir, preview=False):
     houses = place_houses(rng, G, h, D, HW, road, lanes, sq_z)
     opened = choose_open_houses(houses)
     print(f"LAYOUT open houses: {len(opened)}: " + ", ".join(sorted({o['variant'] for o in opened})))
+    plain = [h for h in houses if h.get("variant") and h not in opened]
+    print(f"LAYOUT plain open houses: {len(plain)} of {len(houses)} ({len({h['variant'] for h in plain})} kinds)")
     for hs in houses:
         flatten_pad(G, h, hs)
 
