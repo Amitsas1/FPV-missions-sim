@@ -48,6 +48,7 @@ TEXTURES.update({
     "velvet": ("velour_velvet", 1.0),  # the diwan's red benches
     "darkwood": ("dark_wood", 1.0),  # shutters, shelves
     "roughwood": ("rough_wood", 1.5),  # ceiling beams and boards
+    "rust": ("rust_coarse_01", 1.0),  # where old cars' paint has rusted through
 })
 
 # furniture and things in the rooms (placed from interiors.json); Poly Haven ids

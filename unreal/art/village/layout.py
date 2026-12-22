@@ -72,8 +72,8 @@ FLOORS = {
     "concrete_9": 5, "concrete_10": 2, "block_1": 5, "block_2": 5, "block_3": 4, "church": 2, "mosque": 2,
 }
 # a farming village's cars: pickups of every kind, old saloons and hatchbacks, an old minibus
-CARS = ["sedan", "hatch", "pickup", "van", "pickup_dc", "pickup_load"]
-CAR_SHARE = [0.24, 0.16, 0.22, 0.1, 0.13, 0.15]
+CARS = ["sedan", "hatch", "pickup", "van", "pickup_dc", "pickup_load", "pickup_canopy", "suv", "truck", "truck_tarp", "truck_cab"]
+CAR_SHARE = [0.14, 0.1, 0.15, 0.06, 0.1, 0.1, 0.1, 0.1, 0.06, 0.05, 0.04]
 # farmland: plots on a grid turned FARM_ANG off east, FARM_U by FARM_V metres
 FARM_ANG = 0.35
 FARM_U, FARM_V = 38.0, 28.0
@@ -95,12 +95,12 @@ OPEN_VARIANTS = {
     "concrete_6": [("rustic", "blue")],
 }
 OPEN_COUNT = 16  # how many houses are furnished showcases
-# the ordinary houses open to fly into: plain rooms on these floors (from the ground up), mostly empty
+# the ordinary houses open to fly into: plain rooms on every floor (from the ground up), mostly empty, stairs between them
 PLAIN_OPEN = {
     "stone_1": ("plain",), "stone_2": ("plain", "bare"), "stone_3": ("plain",), "stone_4": ("plain", "bare"),
-    "concrete_1": ("plain", "bare"), "concrete_2": ("plain", "bare"), "concrete_3": ("plain", "bare"),
-    "concrete_4": ("bare", "plain"), "concrete_5": ("plain",), "concrete_6": ("plain", "bare"),
-    "concrete_7": ("bare", "bare"), "concrete_8": ("plain", "bare"), "concrete_9": ("plain", "bare"),
+    "concrete_1": ("plain", "bare"), "concrete_2": ("plain", "bare", "bare"), "concrete_3": ("plain", "bare"),
+    "concrete_4": ("bare", "plain", "bare"), "concrete_5": ("plain",), "concrete_6": ("plain", "bare", "plain", "bare"),
+    "concrete_7": ("bare", "bare"), "concrete_8": ("plain", "bare", "bare"), "concrete_9": ("plain", "bare", "bare", "plain"),
     "concrete_10": ("plain", "bare"),
 }
 PLAIN_SHARE = 0.75  # of the houses that could be open, how many are
@@ -930,6 +930,9 @@ def terrace_walls(G, q, terrace, h, slope, smooth, occ):
 
 
 STAIR_RISE, STAIR_TREAD = 0.17, 0.28
+# a storey under a house the slope left standing high at the front (a qabu, storeroom or garage), with its own
+# door to the downhill side: storey height by kit family
+BASEMENT_H = {"stone": 3.2, "concrete": 2.9}
 
 
 def house_access(G, h, houses, occ):
@@ -969,13 +972,39 @@ def house_access(G, h, houses, occ):
             foot = [(side * (0.9 + k * STAIR_TREAD), -d / 2 - 0.7) for k in range(n)]
         hs["stair"] = dict(kind=kind, n=n, side=side, mat=mat, hw=hwid, y=round(-d / 2, 3))
         counts[kind] = counts.get(kind, 0) + 1
+        if kind == "side":
+            # one or two storeys under the house, their door on the other half of the front from the steps
+            hb = BASEMENT_H["stone" if kit.startswith("stone") else "concrete"]
+            xd = -side * round(max(1.9, w / 4 + 0.3), 1)
+            gd = float(G.sample(h, *world(hs, xd, -d / 2 - 1.0)))
+            k = min(2, int((floor - gd + 0.15) // hb))
+            if k >= 1:
+                gap = floor - k * hb - gd
+                n2 = int(math.ceil(gap / STAIR_RISE)) if gap > 0.25 else 0
+                hs["basement"] = dict(k=k, xd=xd, n2=min(n2, 12), h=hb)
+                counts["basement"] = counts.get("basement", 0) + 1
+                for y in [-d / 2 - 0.6 - 0.3 * q for q in range(5 + n2)]:
+                    for dx in (-1.2, 0.0, 1.2):
+                        i, j = (int(round(c)) for c in world(hs, xd + dx, y))
+                        if 0 <= i < n_occ and 0 <= j < n_occ:
+                            occ[max(0, j - 1):j + 2, max(0, i - 1):i + 2] = True
         # nothing grows or parks on the steps
         for x, y in foot + [(0.0, -d / 2 - 0.7)]:
             for dx in (-0.9, 0.0, 0.9) if kind == "front" else (0.0,):
                 i, j = (int(round(c)) for c in world(hs, x + dx, y))
                 if 0 <= i < n_occ and 0 <= j < n_occ:
                     occ[max(0, j - 1):j + 2, max(0, i - 1):i + 2] = True
-    print(f"access: steps at {sum(counts.values())} doors {counts}")
+    print(f"access: steps at {counts.get('side', 0) + counts.get('front', 0)} doors {counts}")
+
+
+def basement_name(hs):
+    b = hs["basement"]
+    return f"basement_{hs['kit']}_{b['k']}_{'r' if b['xd'] > 0 else 'l'}_{b['n2']}"
+
+
+def house_mesh(hs):
+    """The house's mesh: its kit or open variant, without the plinth when a basement stands in for it."""
+    return (hs.get("variant") or hs["kit"]) + ("_np" if hs.get("basement") else "")
 
 
 def stair_name(st):
@@ -1014,7 +1043,7 @@ def yards(rng, G, h, D, HW, terrace, occ, houses):
 
     for hs in houses:
         kit = hs["kit"]
-        if kit in ("church", "mosque") or kit.startswith(("shop", "block")):
+        if kit in ("church", "mosque") or kit.startswith(("shop", "block")) or hs.get("basement"):
             continue
         w, d = KIT[kit]["w"], KIT[kit]["d"]
         f = hs["f"]
@@ -1482,6 +1511,21 @@ def tour_cameras(G, h, start, houses=(), cars=()):
         c = min(picks, key=lambda o: math.hypot(o[0] - cx, o[1] - cy))
         hd = -math.radians(c[3])
         extra.append(cam("09_pickup", c[0] + 5.5 * math.cos(hd + 0.7), c[1] + 5.5 * math.sin(hd + 0.7), 1.7, c[0], c[1], 0.6))
+    # a truck and a 4x4 the same way
+    for tag, ks, r in (("09_truck", (8, 9, 10), 7.5), ("09_suv", (6, 7), 5.5)):
+        picks = [c for c in cars if c[4] in ks]
+        if picks:
+            c = min(picks, key=lambda o: math.hypot(o[0] - cx, o[1] - cy))
+            hd = -math.radians(c[3])
+            extra.append(cam(tag, c[0] + r * math.cos(hd + 0.7), c[1] + r * math.sin(hd + 0.7), 2.0, c[0], c[1], 0.9))
+    # a storey under a house on the slope, from below its door
+    under = [hs for hs in houses if hs.get("basement")]
+    if under:
+        hs = min(under, key=lambda o: math.hypot(o["x"] - cx, o["y"] - cy))
+        d, f, xd = KIT[hs["kit"]]["d"], hs["f"], hs["basement"]["xd"]
+        fx, fy = math.cos(f), math.sin(f)
+        door = (hs["x"] + fx * d / 2 - math.sin(f) * xd, hs["y"] + fy * d / 2 + math.cos(f) * xd)
+        extra.append(cam("09_basement", door[0] + fx * 11 - fy * 3, door[1] + fy * 11 + fx * 3, 2.0, door[0], door[1], 0.5))
     return [
         cam("01_square", cx - 14, cy - 6, 1.6, cx + 36, cy - 4, 8),
         cam("02_over_village", cx - 230, cy - 120, 70, cx + 20, cy + 20, 0),

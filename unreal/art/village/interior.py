@@ -57,6 +57,9 @@ class Room:
         self.name = name
         self.doors = {"front": [], "back": [], "left": [], "right": []}  # spans along each wall the drone/people pass through
         self.windows = {"front": [], "back": [], "left": [], "right": []}
+        self.holes = []  # stairwells through the floor (x0, x1, y0, y1)
+        self.ceil_holes = []  # and through the ceiling
+        self.keepout = []  # where no furniture goes (the stairs)
 
     @property
     def cx(self):
@@ -111,8 +114,95 @@ def uv01(pts, axes, lo, hi):
     return [((p[axes[0]] - lo[0]) / (hi[0] - lo[0]), (p[axes[1]] - lo[1]) / (hi[1] - lo[1])) for p in pts]
 
 
+def minus(x0, x1, y0, y1, holes):
+    """The rectangle less the holes, as rectangles (each hole cut from what is left)."""
+    rects = [(x0, x1, y0, y1)]
+    for hx0, hx1, hy0, hy1 in holes:
+        out = []
+        for a0, a1, b0, b1 in rects:
+            if hx0 >= a1 or hx1 <= a0 or hy0 >= b1 or hy1 <= b0:
+                out.append((a0, a1, b0, b1))
+                continue
+            cx0, cx1, cy0, cy1 = max(a0, hx0), min(a1, hx1), max(b0, hy0), min(b1, hy1)
+            out += [(a0, a1, b0, cy0), (a0, a1, cy1, b1), (a0, cx0, cy0, cy1), (cx1, a1, cy0, cy1)]
+        rects = [q for q in out if q[1] - q[0] > 1e-3 and q[3] - q[2] > 1e-3]
+    return rects
+
+
 def floor_face(mb, r, m):
-    mb.face([(r.x0, r.y0, r.z0), (r.x1, r.y0, r.z0), (r.x1, r.y1, r.z0), (r.x0, r.y1, r.z0)], m)
+    for x0, x1, y0, y1 in minus(r.x0, r.x1, r.y0, r.y1, r.holes):
+        mb.face([(x0, y0, r.z0), (x1, y0, r.z0), (x1, y1, r.z0), (x0, y1, r.z0)], m)
+
+
+def bar(mb, a, b, t, m):
+    """A square iron bar (t wide) from point a to point b."""
+    a, b = np.array(a, float), np.array(b, float)
+    ax = b - a
+    ln = float(np.linalg.norm(ax))
+    if ln < 1e-4:
+        return
+    ax /= ln
+    up = np.array((0.0, 0.0, 1.0)) if abs(ax[2]) < 0.9 else np.array((1.0, 0.0, 0.0))
+    u = np.cross(ax, up)
+    u /= np.linalg.norm(u)
+    v = np.cross(u, ax)
+    c = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+    ra = [a + (u * i + v * j) * t / 2 for i, j in c]
+    rb = [b + (u * i + v * j) * t / 2 for i, j in c]
+    mid = (a + b) / 2
+    for k in range(4):
+        K.oface(mb, [ra[k], ra[(k + 1) % 4], rb[(k + 1) % 4], rb[k]], m, mid)
+    K.oface(mb, ra, m, mid)
+    K.oface(mb, rb, m, mid)
+
+
+def stairwell(mb, lo, up, side=1):
+    """A straight concrete flight from room lo up to room up, against the right (side 1) or left wall, rising
+    toward the back; the opening it climbs through cut in lo's ceiling and up's floor, an iron railing round
+    it upstairs and along the flight's open side."""
+    rise = up.z0 - lo.z0
+    n = max(2, int(math.ceil(rise / 0.19)))
+    R, T, wd = rise / n, 0.27, 1.0
+    ys = lo.y0 + 0.6
+    ye = ys + (n - 1) * T
+    xw = lo.x1 if side > 0 else lo.x0
+    xo = xw - side * wd  # the open side
+    xa, xb = sorted((xw, xo))
+    m = "screed"
+    for k in range(1, n):
+        mb.box(xa, xb, ys + (k - 1) * T, ys + k * T, lo.z0, lo.z0 + k * R, m, skip=("-z",))
+    hole = (xa, xb, ys, ye)
+    lo.ceil_holes.append(hole)
+    up.holes.append(hole)
+    lo.keepout.append((xa - 0.7, xb + 0.7, ys - 1.0, ye + 0.3))
+    up.keepout.append((xa - 0.7, xb + 0.7, ys - 0.7, ye + 0.3))
+    # the slab's edge round the opening, seen from inside it
+    zc, zf = lo.z1, up.z0
+    mb.face([(xo, ys, zc), (xo, ye, zc), (xo, ye, zf), (xo, ys, zf)][::(1 if side > 0 else -1)], "roughcon")
+    mb.face([(xa, ys, zf), (xb, ys, zf), (xb, ys, zc), (xa, ys, zc)], "roughcon")
+    mb.face([(xb, ye, zf), (xa, ye, zf), (xa, ye, zc), (xb, ye, zc)], "roughcon")
+    H, x = 0.95, xo + side * 0.03
+    # along the flight: a sloped rail on posts at every other step
+    bar(mb, (x, ys + 0.5 * T, lo.z0 + R + H), (x, ye - 0.5 * T, lo.z0 + (n - 1) * R + H), 0.04, "iron")
+    for k in range(1, n, 2):
+        y = ys + (k - 0.5) * T
+        bar(mb, (x, y, lo.z0 + k * R), (x, y, lo.z0 + k * R + H), 0.02, "iron")
+    # upstairs, along the opening's open side and its front end
+    xe = xw - side * 0.02
+    for p, q in (((x, ye, zf + H), (x, ys + 0.03, zf + H)), ((x, ys + 0.03, zf + H), (xe, ys + 0.03, zf + H))):
+        bar(mb, p, q, 0.04, "iron")
+        L = math.dist(p, q)
+        for t in np.linspace(0, 1, max(2, int(L / 0.12) + 1)):
+            bx, by = p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t
+            bar(mb, (bx, by, zf), (bx, by, zf + H), 0.016, "iron")
+
+
+def connect_floors(mb, rooms):
+    """Stairs between plain rooms one above another (the open ordinary houses)."""
+    by_floor = sorted(rooms, key=lambda r: r.z0)
+    for k, (lo, up) in enumerate(zip(by_floor, by_floor[1:])):
+        if lo.style in ("plain", "bare") and up.style in ("plain", "bare") and up.z0 - lo.z0 > 2.5:
+            stairwell(mb, lo, up, 1 if k % 2 == 0 else -1)
 
 
 def marble_floor(mb, r, tile=0.5, border=0.4):
@@ -175,7 +265,8 @@ def ceiling(mb, r, kind, rng):
             mb.box(xa, xb, ya, yb, zl - 0.05, zl, "gilt", skip=("+z",))
         z = zl
     else:
-        mb.face([(r.x0, r.y0, z), (r.x0, r.y1, z), (r.x1, r.y1, z), (r.x1, r.y0, z)], "ceiling_plain")
+        for x0, x1, y0, y1 in minus(r.x0, r.x1, r.y0, r.y1, r.ceil_holes):
+            mb.face([(x0, y0, z), (x0, y1, z), (x1, y1, z), (x1, y0, z)], "ceiling_plain")
     # the cornice where the walls meet the ceiling
     c = 0.14
     for xa, xb, ya, yb in ((r.x0, r.x1, r.y0, r.y0 + c), (r.x0, r.x1, r.y1 - c, r.y1), (r.x0, r.x0 + c, r.y0 + c, r.y1 - c), (r.x1 - c, r.x1, r.y0 + c, r.y1 - c)):
@@ -417,8 +508,10 @@ class Out:
                                doors={k: [[round(a, 3), round(b, 3)] for a, b in v] for k, v in r.doors.items() if v},
                                windows={k: [[round(a, 3), round(b, 3)] for a, b in v] for k, v in r.windows.items() if v}))
 
-    def spot(self, kind, x, y, z, yaw, room):
+    def spot(self, kind, x, y, z, yaw, room, keepout=()):
         """kind: wall (x, y on the wall's inner face, yaw facing into the room), corner or centre."""
+        if any(a <= x <= b and c <= y <= d for a, b, c, d in keepout):
+            return
         self.spots.append([kind, round(float(x), 3), round(float(y), 3), round(float(z), 3), round(float(yaw), 1), room])
 
     def prop(self, key, x, y, z, yaw=0.0):
@@ -463,11 +556,11 @@ def furnish(mb, r, rng, out, hid):
                     continue
                 c = (a + b) / 2
                 x, y = {"back": (c, r.y1), "front": (c, r.y0), "left": (r.x0, c), "right": (r.x1, c)}[side]
-                out.spot("wall", x, y, z, yaw, r.name)
+                out.spot("wall", x, y, z, yaw, r.name, r.keepout)
         for x, y in ((r.x0 + 0.45, r.y1 - 0.45), (r.x1 - 0.45, r.y1 - 0.45), (r.x0 + 0.45, r.y0 + 0.45), (r.x1 - 0.45, r.y0 + 0.45)):
-            out.spot("corner", x, y, z, rng.uniform(0, 360), r.name)
+            out.spot("corner", x, y, z, rng.uniform(0, 360), r.name, r.keepout)
         if W > 4 and Dp > 4:
-            out.spot("centre", r.cx + rng.uniform(-0.5, 0.5), r.cy + rng.uniform(-0.5, 0.5), z, rng.uniform(0, 360), r.name)
+            out.spot("centre", r.cx + rng.uniform(-0.5, 0.5), r.cy + rng.uniform(-0.5, 0.5), z, rng.uniform(0, 360), r.name, r.keepout)
         if z < 1.0:
             out.cam(style, r.x0 + 0.9, r.y0 + 0.9, z + 1.5, r.x1 - 0.8, r.y1 - 0.6, z + 0.9)
     elif style == "diwan":
@@ -708,6 +801,7 @@ def open_stone_house(name, w, d, floors, rng, styles):
                         rr.doors["right" if hall_side == "left" else "left"].append(span)
                 r.doors[hall_side].append(span)
     register_openings(rooms, fs, lambda z: z0 + math.floor((z - z0 + 0.5) / fh) * fh)
+    connect_floors(inside, rooms)
     out = Out()
     for r in rooms:
         if r.style == "salon" or (r.style == "ruin" and r.z0 < 1):
@@ -798,6 +892,7 @@ def open_concrete_house(name, w, d, floors, rng, styles, finish_mat="plaster", u
         K.flat_roof(mb, w, d, zt, rng, tanks=int(rng.integers(2, 5)), solar=rng.random() < 0.7, rebar=rebar, wall_mat=finish_mat)
     # a ceiling sealing the last open floor from the closed ones above
     register_openings(rooms, fs, lambda z: z0 + math.floor((z - z0 + 0.5) / fh) * fh)
+    connect_floors(inside, rooms)
     out = Out()
     for r in rooms:
         furnish(inside, r, rng, out, name)

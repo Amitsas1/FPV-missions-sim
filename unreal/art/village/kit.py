@@ -134,7 +134,8 @@ class MB:
     def extend(self, other):
         self.faces.extend(other.faces)
 
-    def build(self, name):
+    def build(self, name, smooth=None):
+        """smooth: shade smooth across edges flatter than this many degrees (the vertices welded first)."""
         verts, loops_v, starts, totals, mats, uvs = [], [], [], [], [], []
         slots = []
         for pts, m, uv in self.faces:
@@ -153,6 +154,22 @@ class MB:
         me.polygons.foreach_set("material_index", np.array(mats, dtype=np.int32))
         for m in slots:
             me.materials.append(mat(m))
+        if smooth:
+            import bmesh
+            bm = bmesh.new()
+            bm.from_mesh(me)
+            bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-4)
+            ang = math.radians(smooth)
+            for f in bm.faces:
+                f.smooth = True
+            for e in bm.edges:
+                if len(e.link_faces) != 2 or e.calc_face_angle(math.pi) > ang:
+                    e.smooth = False
+            bm.to_mesh(me)
+            bm.free()
+            if bpy.app.version < (4, 1, 0):
+                me.use_auto_smooth = True
+                me.auto_smooth_angle = math.pi
         me.validate()
         me.update()
         ob = bpy.data.objects.new(name, me)
@@ -587,7 +604,12 @@ def balcony(mb, f, u0, u1, v, depth=1.25, rail="iron"):
 # ---------------------------------------------------------------- buildings
 
 
+NO_PLINTH = False  # set while building a house that stands on a basement (the basement is its plinth)
+
+
 def plinth(mb, w, d, m, depth=6.0, grow=0.12):
+    if NO_PLINTH:
+        return
     mb.box(-w / 2 - grow, w / 2 + grow, -d / 2 - grow, d / 2 + grow, -depth, 0.08, m, skip=("-z",))
 
 
@@ -891,95 +913,244 @@ def oface(mb, pts, m, inside):
     mb.face(pts, m)
 
 
-def loft(mb, stations, m, c_top=0.07, c_bot=0.04):
-    """A rounded car body: stations (y, z bottom, z top, half width) from front to back, a chamfered ring at each."""
+def loft(mb, stations, m, c_top=0.12, c_bot=0.05, xc=0.0):
+    """A rounded car body: stations (y, z bottom, z top, half width) from front to back, a ring with rounded
+    corners at each (shaded smooth by MB.build(smooth=...)); xc moves it off the centre line (a fender)."""
     rings = []
     for y, zb, zt, hw in stations:
-        ct, cb = min(c_top, (zt - zb) * 0.3), min(c_bot, (zt - zb) * 0.2)
-        rings.append([(-hw + cb, y, zb), (hw - cb, y, zb), (hw, y, zb + cb), (hw, y, zt - ct * 1.4), (hw - ct * 0.5, y, zt - ct * 0.45),
-                      (hw - ct * 1.4, y, zt), (-hw + ct * 1.4, y, zt), (-hw + ct * 0.5, y, zt - ct * 0.45), (-hw, y, zt - ct * 1.4), (-hw, y, zb + cb)])
+        h = zt - zb
+        rt, rb = min(c_top, h * 0.4, hw * 0.45), min(c_bot, h * 0.25, hw * 0.3)
+        ring = []
+        for cx, cz, r, a0, a1, n in ((hw - rb, zb + rb, rb, -90, 0, 3), (hw - rt, zt - rt, rt, 0, 90, 5),
+                                      (-hw + rt, zt - rt, rt, 90, 180, 5), (-hw + rb, zb + rb, rb, 180, 270, 3)):
+            for a in np.linspace(math.radians(a0), math.radians(a1), n):
+                ring.append((xc + cx + r * math.cos(a), y, cz + r * math.sin(a)))
+        rings.append(ring)
     for a, b, sa, sb in zip(rings, rings[1:], stations, stations[1:]):
-        inside = (0.0, (sa[0] + sb[0]) / 2, (sa[1] + sa[2]) / 2)
+        inside = (xc, (sa[0] + sb[0]) / 2, (sa[1] + sa[2]) / 2)
         for k in range(len(a)):
             k2 = (k + 1) % len(a)
             oface(mb, [a[k], a[k2], b[k2], b[k]], m, inside)
     for ring, st, dy in ((rings[0], stations[0], 1), (rings[-1], stations[-1], -1)):
-        oface(mb, ring, m, (0.0, st[0] + dy, (st[1] + st[2]) / 2))
+        oface(mb, ring, m, (xc, st[0] + dy, (st[1] + st[2]) / 2))
+
+
+def bar(mb, a, b, t, m):
+    """A square bar (t wide) from point a to point b."""
+    a, b = np.array(a, float), np.array(b, float)
+    ax = b - a
+    ln = float(np.linalg.norm(ax))
+    if ln < 1e-4:
+        return
+    ax /= ln
+    up = np.array((0.0, 0.0, 1.0)) if abs(ax[2]) < 0.9 else np.array((1.0, 0.0, 0.0))
+    u = np.cross(ax, up)
+    u /= np.linalg.norm(u)
+    v = np.cross(u, ax)
+    c = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+    ra = [a + (u * i + v * j) * t / 2 for i, j in c]
+    rb = [b + (u * i + v * j) * t / 2 for i, j in c]
+    mid = (a + b) / 2
+    for k in range(4):
+        oface(mb, [ra[k], ra[(k + 1) % 4], rb[(k + 1) % 4], rb[k]], m, mid)
+    oface(mb, ra, m, mid)
+    oface(mb, rb, m, mid)
+
+
+def tube(mb, pts, r, m, segs=8):
+    """A round tube along the points (a bull bar, a roof rack, the canopy's hoops)."""
+    pts = [np.array(p, float) for p in pts]
+    for a, b in zip(pts, pts[1:]):
+        ax = b - a
+        ln = float(np.linalg.norm(ax))
+        if ln < 1e-4:
+            continue
+        ax /= ln
+        up = np.array((0.0, 0.0, 1.0)) if abs(ax[2]) < 0.9 else np.array((1.0, 0.0, 0.0))
+        u = np.cross(ax, up)
+        u /= np.linalg.norm(u)
+        v = np.cross(u, ax)
+        ring = [(math.cos(2 * math.pi * i / segs), math.sin(2 * math.pi * i / segs)) for i in range(segs)]
+        ra = [a + (u * c + v * s) * r for c, s in ring]
+        rb = [b + (u * c + v * s) * r for c, s in ring]
+        for k in range(segs):
+            k2 = (k + 1) % segs
+            mid = a + ax * ln / 2
+            oface(mb, [ra[k], ra[k2], rb[k2], rb[k]], m, mid)
+
+
+def ring_seg(mb, yc, zc, ra, rb, a0, a1, x0, x1, m):
+    """A curved block round the x axis through (yc, zc): radii ra..rb, angles a0..a1, from x0 to x1."""
+    def P(r, a, x):
+        return (x, yc + r * math.cos(a), zc + r * math.sin(a))
+    c = [P(ra, a0, x0), P(ra, a1, x0), P(rb, a1, x0), P(rb, a0, x0), P(ra, a0, x1), P(ra, a1, x1), P(rb, a1, x1), P(rb, a0, x1)]
+    mid = np.mean(c, axis=0)
+    for idx in ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
+        oface(mb, [c[i] for i in idx], m, mid)
+
+
+def disc(mb, yc, zc, x, r0, r1, m, out, segs=24):
+    """A flat ring (r0 = 0: a disc) round the x axis at x, facing out (+1: +x, -1: -x)."""
+    ang = [2 * math.pi * i / segs for i in range(segs)]
+    if r0 <= 1e-4:
+        oface(mb, [(x, yc + r1 * math.cos(a), zc + r1 * math.sin(a)) for a in ang], m, (x - out, yc, zc))
+        return
+    for a, b in zip(ang, ang[1:] + ang[:1]):
+        oface(mb, [(x, yc + r0 * math.cos(a), zc + r0 * math.sin(a)), (x, yc + r0 * math.cos(b), zc + r0 * math.sin(b)),
+                   (x, yc + r1 * math.cos(b), zc + r1 * math.sin(b)), (x, yc + r1 * math.cos(a), zc + r1 * math.sin(a))], m, (x - out, yc, zc))
+
+
+def wheel(mb, sx, xo, yw, wr, width=0.2, rim="steel", lugs=False):
+    """A tyre with rounded shoulders, its outer face at x = xo (side sx), and a rim: steel (a dished wheel with
+    holes and a hub), spoke (a turbine of fins), chrome (a hubcap), dual (the inner of a twin rear pair: tyre only)."""
+    xi = xo - sx * width
+    sh = 0.035
+    a, b = sorted((xi + sx * sh, xo - sx * sh))
+    mb.cylinder(yw, wr, a, b, wr, "tyre", segs=28, caps=False, axis="x")
+    for xe, xm in ((xo, xo - sx * sh), (xi, xi + sx * sh)):
+        z0, z1 = sorted((xe, xm))
+        r0, r1 = (wr - 0.04, wr) if z0 == xe else (wr, wr - 0.04)
+        mb.cylinder(yw, wr, z0, z1, r0, "tyre", segs=28, r1=r1, caps=False, axis="x")
+    if lugs:
+        # an all-terrain tread: blocks staggered across the tyre
+        n = 22
+        for i in range(n):
+            a0 = 2 * math.pi * i / n
+            half = i % 2
+            xa = xi + sx * (0.03 + (width - 0.06) * (0.5 if half else 0.0))
+            xb = xa + sx * (width - 0.06) * 0.5
+            ring_seg(mb, yw, wr, wr - 0.01, wr + 0.016, a0, a0 + 2 * math.pi / n * 0.62, min(xa, xb), max(xa, xb), "tyre")
+    rr = wr * (0.6 if rim != "spoke" else 0.64)
+    if rim == "dual":
+        disc(mb, yw, wr, xo, 0.0, wr - 0.04, "tyre", sx)
+        return
+    disc(mb, yw, wr, xo, rr + 0.01, wr - 0.04, "tyre", sx)  # the sidewall
+    xr = xo - sx * 0.05  # the wheel sits a little in
+    lo, hi = sorted((xr, xo - sx * 0.004))
+    mb.cylinder(yw, wr, lo, hi, rr, "rim" if rim != "chrome" else "chrome", segs=24, caps=False, axis="x")
+    disc(mb, yw, wr, xo - sx * 0.004, rr - 0.025, rr + 0.012, "rim" if rim != "chrome" else "chrome", sx)  # the rim's lip
+    if rim == "chrome":
+        disc(mb, yw, wr, xr + sx * 0.02, 0.0, rr - 0.02, "chrome", sx, segs=20)
+        lo, hi = sorted((xr + sx * 0.02, xr + sx * 0.04))
+        mb.cylinder(yw, wr, lo, hi, rr * 0.3, "chrome", segs=12, axis="x")
+        return
+    disc(mb, yw, wr, xr, 0.0, rr - 0.02, "rim", sx, segs=20)
+    if rim == "steel":
+        for k in range(6):
+            a = 2 * math.pi * k / 6 + 0.3
+            cy, cz = yw + rr * 0.62 * math.cos(a), wr + rr * 0.62 * math.sin(a)
+            disc(mb, cy, cz, xr + sx * 0.003, 0.0, rr * 0.13, "tyre", sx, segs=8)
+    else:
+        for k in range(16):
+            a = 2 * math.pi * k / 16
+            lo, hi = sorted((xr, xr + sx * 0.018))
+            ring_seg(mb, yw, wr, rr * 0.3, rr * 0.92, a, a + 0.07, lo, hi, "rim")
+    lo, hi = sorted((xr, xr + sx * 0.045))
+    mb.cylinder(yw, wr, lo, hi, rr * 0.28, "rim", segs=12, axis="x")
+    for k in range(6):
+        a = 2 * math.pi * k / 6
+        lo, hi = sorted((xr + sx * 0.04, xr + sx * 0.06))
+        mb.cylinder(yw + rr * 0.18 * math.cos(a), wr + rr * 0.18 * math.sin(a), lo, hi, 0.012, "metal", segs=6, axis="x")
+
+
+def glasshouse(mb, Y, hw, c0, c1, belt, roof, rf, rb, inset, seams, sides=("glass", "glass", "glass", "glass"), roof_m="paint"):
+    """The cab's glass and the pillars and roof round it (sides: front, right, back, left)."""
+    xb, xt = hw - 0.03, hw - inset - 0.03
+    bot = [(-xb, Y(c0), belt), (xb, Y(c0), belt), (xb, Y(c1), belt), (-xb, Y(c1), belt)]
+    top = [(-xt, Y(c0 + rf), roof), (xt, Y(c0 + rf), roof), (xt, Y(c1 - rb), roof), (-xt, Y(c1 - rb), roof)]
+    prism(mb, bot, top, list(sides), roof_m)
+    mb.box(-xt - 0.02, xt + 0.02, Y(c0 + rf) - 0.03, Y(c1 - rb) + 0.03, roof - 0.01, roof + 0.035, roof_m)
+    posts = [(c0, c0 + rf, 0.05), (c1, c1 - rb, 0.06)] + [(q, q, 0.035) for q in seams if c0 + rf + 0.1 < q < c1 - rb - 0.1]
+    for sb, st, w2 in posts:
+        for sx in (-1, 1):
+            xo, xi = sx * (xb + 0.005), sx * (xt + 0.005)
+            oface(mb, [(xo, Y(sb) - w2, belt), (xo, Y(sb) + w2, belt), (xi, Y(st) + w2, roof), (xi, Y(st) - w2, roof)], roof_m, (0, Y(sb), belt))
+    # the windscreen's wipers, parked at its foot
+    for x in (-0.35, 0.25):
+        bar(mb, (x - 0.22, Y(c0) + 0.06, belt + 0.03), (x + 0.22, Y(c0) + 0.06, belt + 0.035), 0.015, "tyre")
+    return xb, xt
+
+
+def arch(mb, x, yw, wr, zlow):
+    """The dark wheel arch on a body side, round a wheel at (yw, wr)."""
+    ra = wr + 0.07
+    pts = [(x, yw + ra * math.cos(t), wr + ra * math.sin(t)) for t in np.linspace(0, math.pi, 15)]
+    oface(mb, pts + [(x, yw - ra, zlow), (x, yw + ra, zlow)], "tyre", (0, yw, wr))
 
 
 # kind: length, width, wheelbase, wheel radius, front overhang, body stations (s from the nose, z bottom, z top, width scale),
-# cabin (s front, s back, belt z, roof z, front rake, back rake, inset), door seams, lights
+# cabin (s front, s back, belt z, roof z, front rake, back rake, inset), door seams, lights; extras:
+# bed (s from, s to), load, canopy (a canvas cover on the bed), hardtop (a white roof), bullbar, spare (on the tailgate),
+# step (side steps), rim (steel, spoke, chrome), lugs (all-terrain tyres), rack (a roof rack)
 CAR_SPECS = {
     # an old three-box saloon, the village taxi: long bonnet, chrome bumpers, square lamps
     "sedan": dict(L=4.72, W=1.79, wb=2.8, wr=0.32, fo=0.95, body=[(0, 0.36, 0.72, 0.95), (0.07, 0.3, 0.8, 0.99), (0.9, 0.3, 0.86, 1.0),
                   (1.75, 0.3, 0.93, 1.0), (3.6, 0.3, 0.95, 1.0), (4.6, 0.32, 0.9, 0.99), (4.72, 0.38, 0.8, 0.95)],
-                  cab=(1.75, 3.62, 0.93, 1.42, 0.62, 0.5, 0.14), seams=(1.8, 2.75, 3.6), lamps="square", chrome=True),
+                  cab=(1.75, 3.62, 0.93, 1.42, 0.62, 0.5, 0.14), seams=(1.8, 2.75, 3.6), lamps="square", chrome=True, rim="chrome", rack=True),
     # an old boxy hatchback
     "hatch": dict(L=3.86, W=1.63, wb=2.4, wr=0.29, fo=0.72, body=[(0, 0.34, 0.66, 0.95), (0.07, 0.28, 0.74, 0.99), (1.05, 0.28, 0.84, 1.0),
                   (3.6, 0.28, 0.88, 1.0), (3.86, 0.32, 0.84, 0.96)],
-                  cab=(1.05, 3.82, 0.86, 1.38, 0.55, 0.14, 0.12), seams=(1.1, 2.45), lamps="round", chrome=False),
+                  cab=(1.05, 3.82, 0.86, 1.38, 0.55, 0.14, 0.12), seams=(1.1, 2.45), lamps="round", chrome=False, rim="steel"),
     # the farmer's pickup: one row of seats, a long open bed
     "pickup": dict(L=4.7, W=1.69, wb=2.85, wr=0.34, fo=0.85, body=[(0, 0.44, 0.8, 0.95), (0.07, 0.4, 0.92, 0.99), (1.1, 0.4, 0.98, 1.0),
                    (2.45, 0.4, 1.0, 1.0)], cab=(1.1, 2.45, 1.0, 1.62, 0.5, 0.04, 0.1), seams=(1.15, 2.4), lamps="square", chrome=True,
-                   bed=(2.5, 4.7)),
+                   bed=(2.5, 4.7), rim="steel", step=True),
     "pickup_dc": dict(L=4.95, W=1.72, wb=3.0, wr=0.35, fo=0.88, body=[(0, 0.45, 0.82, 0.95), (0.07, 0.42, 0.94, 0.99), (1.1, 0.42, 1.0, 1.0),
                       (3.2, 0.42, 1.02, 1.0)], cab=(1.1, 3.2, 1.02, 1.66, 0.5, 0.04, 0.1), seams=(1.15, 2.2, 3.15), lamps="square", chrome=False,
-                      bed=(3.25, 4.95)),
+                      bed=(3.25, 4.95), rim="spoke", lugs=True, bullbar=True, step=True),
     "pickup_load": dict(L=4.7, W=1.69, wb=2.85, wr=0.34, fo=0.85, body=[(0, 0.44, 0.8, 0.95), (0.07, 0.4, 0.92, 0.99), (1.1, 0.4, 0.98, 1.0),
                         (2.45, 0.4, 1.0, 1.0)], cab=(1.1, 2.45, 1.0, 1.62, 0.5, 0.04, 0.1), seams=(1.15, 2.4), lamps="square", chrome=False,
-                        bed=(2.5, 4.7), load=True),
+                        bed=(2.5, 4.7), load=True, rim="steel"),
     # an old cab-over minibus
     "van": dict(L=4.6, W=1.69, wb=2.4, wr=0.3, fo=0.75, body=[(0, 0.35, 0.95, 0.96), (0.06, 0.3, 1.05, 0.99), (0.35, 0.3, 1.08, 1.0),
                 (4.55, 0.3, 1.08, 1.0), (4.6, 0.35, 1.02, 0.97)], cab=(0.06, 4.6, 1.08, 1.95, 0.4, 0.03, 0.05), seams=(1.2, 2.0, 2.9),
-                lamps="low", chrome=False),
+                lamps="low", chrome=False, rim="steel", rack=True),
+    # a 1970s full-size pickup with a canvas canopy on hoops over the bed, chrome trim, round lamps
+    "pickup_canopy": dict(L=5.1, W=1.95, wb=3.0, wr=0.39, fo=0.95, body=[(0, 0.5, 0.95, 0.96), (0.08, 0.46, 1.08, 0.99), (1.35, 0.46, 1.15, 1.0),
+                          (2.75, 0.46, 1.17, 1.0)], cab=(1.35, 2.75, 1.17, 1.85, 0.45, 0.03, 0.1), seams=(1.4, 2.7), lamps="round", chrome=True,
+                          bed=(2.8, 5.1), canopy=True, rim="spoke", lugs=True),
+    # an old boxy 4x4 with a white hardtop, a spare wheel on the back and a bull bar
+    "suv": dict(L=4.35, W=1.85, wb=2.55, wr=0.4, fo=0.78, body=[(0, 0.52, 0.98, 0.96), (0.08, 0.48, 1.1, 0.99), (1.3, 0.48, 1.16, 1.0),
+                (4.25, 0.48, 1.18, 1.0), (4.35, 0.52, 1.12, 0.97)], cab=(1.3, 4.3, 1.18, 1.92, 0.42, 0.05, 0.06), seams=(1.35, 2.5),
+                lamps="round", chrome=False, rim="spoke", lugs=True, hardtop=True, bullbar=True, spare=True, step=True),
 }
 
 
 def car(name, kind):
     """A parked car or small truck as on a village road: front to -y, wheels on z = 0. The body's slot is
-    'paint' (level.py gives each car its own colour). Rounded bodies, wheels in their arches, glass, chrome."""
+    'paint' (level.py gives each car its own colour, worn and dusty). Rounded bodies shaded smooth, wheels in
+    their arches, glass, chrome, the extras of CAR_SPECS."""
     sp = CAR_SPECS[kind]
     mb = MB()
     L, Wd, wr = sp["L"], sp["W"], sp["wr"]
     hw = Wd / 2
     Y = lambda s: -L / 2 + s  # noqa: E731  (s: metres from the nose)
     loft(mb, [(Y(s), zb, zt, hw * k) for s, zb, zt, k in sp["body"]], "paint")
-    # the glasshouse: glass all round, pillars and the roof in paint
     c0, c1, belt, roof, rf, rb, inset = sp["cab"]
-    xb, xt = hw - 0.03, hw - inset - 0.03
-    bot = [(-xb, Y(c0), belt), (xb, Y(c0), belt), (xb, Y(c1), belt), (-xb, Y(c1), belt)]
-    top = [(-xt, Y(c0 + rf), roof), (xt, Y(c0 + rf), roof), (xt, Y(c1 - rb), roof), (-xt, Y(c1 - rb), roof)]
-    prism(mb, bot, top, ["glass", "glass", "glass", "glass"], "paint")
-    mb.box(-xt - 0.02, xt + 0.02, Y(c0 + rf) - 0.03, Y(c1 - rb) + 0.03, roof - 0.01, roof + 0.035, "paint")  # the roof skin, a lip over the glass
-    # pillars: (s at the belt, s at the roof, half width); the middle ones stand at the door seams
-    posts = [(c0, c0 + rf, 0.05), (c1, c1 - rb, 0.06)] + [(q, q, 0.035) for q in sp["seams"] if c0 + rf + 0.1 < q < c1 - rb - 0.1]
-    for sb, st, w2 in posts:
+    side_glass = ("glass", "glass", "paint" if sp.get("hardtop") else "glass", "glass")
+    xb, xt = glasshouse(mb, Y, hw, c0, c1, belt, roof, rf, rb, inset, sp["seams"], roof_m="white" if sp.get("hardtop") else "paint")
+    if sp.get("hardtop"):
+        # the hardtop's rear quarter panels, white over the glass behind the doors
         for sx in (-1, 1):
-            xo, xi = sx * (xb + 0.005), sx * (xt + 0.005)
-            oface(mb, [(xo, Y(sb) - w2, belt), (xo, Y(sb) + w2, belt), (xi, Y(st) + w2, roof), (xi, Y(st) - w2, roof)], "paint", (0, Y(sb), belt))
-    # door seams and the rubbing strip, the wheel arches dark round the tyres
+            q0, q1 = sp["seams"][-1] + 0.15, c1 - rb - 0.15
+            oface(mb, [(sx * (xb + 0.012), Y(q0), belt + 0.08), (sx * (xb + 0.012), Y(q1), belt + 0.08),
+                       (sx * (xt + 0.012), Y(q1), roof - 0.08), (sx * (xt + 0.012), Y(q0), roof - 0.08)], "white", (0, Y(q0), belt + 0.5))
+    # door seams, handles and the side trim
     zb_body = sp["body"][2][1]
+    tail = sp["body"][-1][0] - 0.25 if "bed" not in sp else sp["bed"][1] - 0.2
     for sx in (-1, 1):
         x = sx * (hw + 0.004)
         for s in sp["seams"]:
             oface(mb, [(x, Y(s) - 0.006, zb_body + 0.06), (x, Y(s) + 0.006, zb_body + 0.06), (x, Y(s) + 0.006, belt - 0.03), (x, Y(s) - 0.006, belt - 0.03)], "tyre", (0, Y(s), 0.6))
-        oface(mb, [(x, Y(0.25), belt - 0.22), (x, Y(sp["body"][-1][0] - 0.25 if "bed" not in sp else sp["bed"][1] - 0.2), belt - 0.22),
-                   (x, Y(sp["body"][-1][0] - 0.25 if "bed" not in sp else sp["bed"][1] - 0.2), belt - 0.18), (x, Y(0.25), belt - 0.18)],
+        for s in sp["seams"][1:]:
+            mb.box(min(x, x + sx * 0.02), max(x, x + sx * 0.02), Y(s) - 0.2, Y(s) - 0.06, belt - 0.12, belt - 0.09, "chrome")
+        oface(mb, [(x, Y(0.25), belt - 0.22), (x, Y(tail), belt - 0.22), (x, Y(tail), belt - 0.19), (x, Y(0.25), belt - 0.19)],
               "chrome" if sp["chrome"] else "tyre", (0, 0, 0.6))
     axles = (Y(sp["fo"]), Y(sp["fo"] + sp["wb"]))
     for yw in axles:
         for sx in (-1, 1):
-            x = sx * (hw + 0.006)
-            ra = wr + 0.07
-            arc = [(x, yw + ra * math.cos(t), wr + ra * math.sin(t)) for t in np.linspace(0, math.pi, 13)]
-            oface(mb, arc + [(x, yw - ra, zb_body - 0.02), (x, yw + ra, zb_body - 0.02)], "tyre", (0, yw, wr))
-            # the tyre stands a little proud of the arch, a steel rim and a chrome cap in it
-            xa, xb2 = sorted((sx * (hw - 0.18), sx * (hw + 0.012)))
-            mb.cylinder(yw, wr, xa, xb2, wr, "tyre", segs=20, axis="x")
-            xr = sx * (hw + 0.013)
-            mb.cylinder(yw, wr, min(xr, xr + sx * 0.008), max(xr, xr + sx * 0.008), wr * 0.6, "metal", segs=16, axis="x")
-            xc = sx * (hw + 0.021)
-            mb.cylinder(yw, wr, min(xc, xc + sx * 0.02), max(xc, xc + sx * 0.02), wr * 0.25, "chrome", segs=10, axis="x")
+            arch(mb, sx * (hw + 0.006), yw, wr, zb_body - 0.02)
+            wheel(mb, sx, sx * (hw + 0.012), yw, wr, width=0.2 if wr < 0.37 else 0.25, rim=sp.get("rim", "steel"), lugs=sp.get("lugs", False))
     # the open bed of a pickup: floor, sides, the tailgate, a step bumper
     if "bed" in sp:
         b0, b1 = sp["bed"]
@@ -989,6 +1160,9 @@ def car(name, kind):
         for x0, x1 in ((-hw, -hw + 0.05), (hw - 0.05, hw)):
             mb.box(x0, x1, Y(b0), Y(b1), zf, ztop, "paint")
             mb.box(x0 - 0.01, x1 + 0.01, Y(b0), Y(b1), ztop, ztop + 0.03, "tyre", skip=("-z",))
+        for yw in axles[1:]:
+            for sx in (-1, 1):
+                arch(mb, sx * (hw + 0.006), yw, wr, sp["body"][2][1] - 0.02)
         mb.box(-hw + 0.05, hw - 0.05, Y(b0), Y(b0) + 0.05, zf, ztop, "paint")
         mb.box(-hw + 0.05, hw - 0.05, Y(b1) - 0.05, Y(b1), zf, ztop - 0.02, "paint")
         mb.box(-hw + 0.05, hw - 0.05, Y(b1) - 0.06, Y(b1) - 0.04, ztop - 0.14, ztop - 0.1, "chrome")
@@ -998,12 +1172,24 @@ def car(name, kind):
         if sp.get("load"):
             # what a farmer carries: crates of produce, a gas bottle, a sack
             for i, (x, y) in enumerate(((-0.4, 0.35), (0.12, 0.35), (-0.4, 0.95), (0.25, 1.05))):
-                mb.box(x, x + 0.5, Y(b0) + y, Y(b0) + y + 0.35, zf, zf + 0.3, "wood")
+                mb.box(x, x + 0.5, Y(b0) + y, Y(b0) + y + 0.35, zf, zf + 0.3, "planks")
                 if i < 2:
-                    mb.box(x + 0.02, x + 0.48, Y(b0) + y + 0.02, Y(b0) + y + 0.33, zf + 0.3, zf + 0.6, "wood")
+                    mb.box(x + 0.02, x + 0.48, Y(b0) + y + 0.02, Y(b0) + y + 0.33, zf + 0.3, zf + 0.6, "planks")
             mb.cylinder(0.55, Y(b1) - 0.45, zf, zf + 0.62, 0.15, "shutter_blue", segs=12)
             mb.cylinder(0.55, Y(b1) - 0.45, zf + 0.62, zf + 0.7, 0.05, "metal", segs=8)
             mb.box(-0.55, 0.05, Y(b1) - 0.7, Y(b1) - 0.15, zf, zf + 0.28, "white")
+        if sp.get("canopy"):
+            # a canvas cover over hoops, a little higher than the cab, its edge laced down to the bed sides
+            zc = roof + 0.05
+            loft(mb, [(Y(b0) + 0.02, ztop - 0.02, zc, hw - 0.01), (Y(b1) - 0.03, ztop - 0.02, zc, hw - 0.01)], "canvas", c_top=0.32, c_bot=0.0)
+            n = int((b1 - b0) / 0.55)
+            for k in range(1, n):
+                y = Y(b0) + (b1 - b0) * k / n
+                loft(mb, [(y - 0.025, ztop - 0.02, zc + 0.012, hw + 0.002), (y + 0.025, ztop - 0.02, zc + 0.012, hw + 0.002)], "canvas_dark", c_top=0.33, c_bot=0.0)
+            for sx in (-1, 1):
+                for k in range(int((b1 - b0) / 0.3)):
+                    y = Y(b0) + 0.15 + k * 0.3
+                    mb.box(min(sx * hw, sx * (hw + 0.015)), max(sx * hw, sx * (hw + 0.015)), y - 0.02, y + 0.02, ztop - 0.06, ztop + 0.02, "metal")
     # bumpers, grille, lamps, plates, mirrors
     nose = sp["body"][0]
     yf, yr = Y(0), Y(sp["body"][-1][0])
@@ -1027,8 +1213,12 @@ def car(name, kind):
         mb.box(-0.29, 0.29, yf - 0.016, yf - 0.012, z - 0.008, z + 0.008, gm)
     for sx in (-1, 1):
         if sp["lamps"] == "round":
-            mb.cylinder(sx * (hw - 0.27), zl + 0.1, yf - 0.02, yf + 0.03, 0.085, "lens", segs=14, axis="y")
-            mb.cylinder(sx * (hw - 0.27), zl + 0.1, yf - 0.024, yf - 0.02, 0.095, "chrome", segs=14, axis="y")
+            xl = sx * (hw - 0.26)
+            zc = min(zl + 0.12, gt - 0.1)
+            mb.box(min(xl - 0.14, xl + 0.14), max(xl - 0.14, xl + 0.14), yf - 0.016, yf + 0.03, zc - 0.13, zc + 0.13, gm)  # the square bezel
+            mb.cylinder(xl, zc, yf - 0.03, yf - 0.016, 0.095, "lens", segs=16, axis="y")
+            mb.cylinder(xl, zc, yf - 0.034, yf - 0.03, 0.105, "chrome", segs=16, axis="y")
+            mb.box(min(sx * (hw - 0.07), sx * (hw - 0.13)), max(sx * (hw - 0.07), sx * (hw - 0.13)), yf - 0.02, yf + 0.03, zc - 0.05, zc + 0.03, "amber")
         else:
             za, zb2 = (zl - 0.02, zl + 0.1) if sp["lamps"] == "low" else (zl + 0.02, nose[2] - 0.06)
             xa, xb2 = sorted((sx * 0.34, sx * (hw - 0.07)))
@@ -1039,8 +1229,242 @@ def car(name, kind):
         ym = Y(c0 + rf * 0.8)
         mb.box(min(xm, sx * hw), max(xm, sx * hw), ym - 0.02, ym + 0.02, belt + 0.06, belt + 0.09, "tyre")
         mb.box(min(xm, xm + sx * 0.1), max(xm, xm + sx * 0.1), ym - 0.03, ym + 0.03, belt + 0.04, belt + 0.18, "tyre")
-    # underneath: dark, so the car does not glow from below
+        if sp.get("step"):
+            # a step under the doors, on brackets
+            s0, s1 = sp["fo"] + wr + 0.15, sp["fo"] + sp["wb"] - wr - 0.15
+            xa, xb2 = sorted((sx * (hw - 0.05), sx * (hw + 0.1)))
+            mb.box(xa, xb2, Y(s0), Y(s1), zb_body - 0.12, zb_body - 0.08, "tyre")
+            for s in (s0 + 0.2, s1 - 0.2):
+                mb.box(min(sx * hw, sx * (hw - 0.2)), max(sx * hw, sx * (hw - 0.2)), Y(s) - 0.02, Y(s) + 0.02, zb_body - 0.12, zb_body, "tyre")
+    if sp.get("bullbar"):
+        # a black tube bar before the grille and lamps
+        yb = yf - 0.2
+        zt = nose[2] + 0.12
+        for x in (-0.42, 0.42):
+            tube(mb, [(x, yf - 0.07, zbb + 0.05), (x, yb, zbb + 0.1), (x, yb, zt - 0.08), (x * 0.9, yb + 0.03, zt)], 0.03, "iron")
+        tube(mb, [(-0.4, yb + 0.03, zt), (0.4, yb + 0.03, zt)], 0.03, "iron")
+        tube(mb, [(-0.42, yb, zbb + 0.4), (0.42, yb, zbb + 0.4)], 0.025, "iron")
+        for sx in (-1, 1):
+            tube(mb, [(sx * 0.42, yb, zbb + 0.3), (sx * (hw - 0.05), yf - 0.08, zbb + 0.3)], 0.025, "iron")
+    if sp.get("spare"):
+        yb = yr + 0.07
+        mb.cylinder(0.0, sp["body"][-1][1] + 0.45, yb, yb + 0.25, sp["wr"] - 0.02, "tyre", segs=24, axis="y")
+        mb.cylinder(0.0, sp["body"][-1][1] + 0.45, yb + 0.25, yb + 0.26, sp["wr"] * 0.55, "rim", segs=20, axis="y")
+    if sp.get("rack"):
+        zr = roof + 0.035
+        y0, y1 = Y(c0 + rf + 0.15), Y(c1 - rb - 0.15)
+        for x in (-xt + 0.05, xt - 0.05):
+            tube(mb, [(x, y0, zr + 0.08), (x, y1, zr + 0.08)], 0.015, "iron", segs=6)
+            for y in (y0 + 0.05, y1 - 0.05):
+                bar(mb, (x, y, zr), (x, y, zr + 0.08), 0.03, "iron")
+        for k in range(4):
+            y = y0 + (y1 - y0) * (k + 0.5) / 4
+            tube(mb, [(-xt + 0.05, y, zr + 0.08), (xt - 0.05, y, zr + 0.08)], 0.012, "iron", segs=6)
+    # a long whip aerial by the windscreen, mud flaps behind the wheels
+    bar(mb, (hw - 0.12, Y(c0 - 0.1), belt), (hw - 0.12, Y(c0 + 0.05), belt + 0.9), 0.006, "iron")
+    for yw in axles:
+        for sx in (-1, 1):
+            xa, xb2 = sorted((sx * (hw - 0.22), sx * (hw - 0.02)))
+            mb.box(xa, xb2, yw + wr + 0.1, yw + wr + 0.11, 0.08, zb_body + 0.05, "tyre")
+    # underneath: dark, so the car does not glow from below; an exhaust pipe at the back
     mb.box(-hw + 0.1, hw - 0.1, Y(0.3), Y(L - 0.3), 0.18, zb_body, "tyre", skip=("+z",))
+    mb.cylinder(-hw * 0.6, 0.25, Y(L - 0.6), Y(L) + 0.04, 0.028, "iron", segs=8, axis="y")
+    return mb.build(name, smooth=38)
+
+
+# the trucks: L, W, wheel radius, front axle s, rear axle s; bonnet (an old long-nosed farm truck) or cab-over
+TRUCK_SPECS = {
+    "truck": dict(L=6.4, W=2.3, wr=0.47, fa=1.15, ra=4.85, style="bonnet", tarp=False),
+    "truck_tarp": dict(L=6.4, W=2.3, wr=0.47, fa=1.15, ra=4.85, style="bonnet", tarp=True),
+    "truck_cab": dict(L=5.9, W=1.95, wr=0.4, fa=0.95, ra=4.15, style="cabover", tarp=False),
+}
+
+
+def truck(name, kind):
+    """A small farm truck: 'paint' is the cab, 'paint2' the cargo body (level.py paints both). Front to -y."""
+    sp = TRUCK_SPECS[kind]
+    mb = MB()
+    L, Wd, wr = sp["L"], sp["W"], sp["wr"]
+    hw = Wd / 2
+    Y = lambda s: -L / 2 + s  # noqa: E731
+    yfa, yra = Y(sp["fa"]), Y(sp["ra"])
+    # the frame
+    for sx in (-1, 1):
+        mb.box(sx * 0.42 - 0.06, sx * 0.42 + 0.06, Y(0.25), Y(L - 0.15), 0.52, 0.72, "iron")
+    if sp["style"] == "bonnet":
+        bed0 = 3.5
+        # the bonnet and the grille under it, the fenders round the front wheels, the cab behind
+        loft(mb, [(Y(0.12), 0.78, 1.3, 0.6), (Y(0.2), 0.75, 1.4, 0.65), (Y(0.6), 0.75, 1.5, 0.68), (Y(1.85), 0.75, 1.58, 0.7)], "paint", c_top=0.16)
+        mb.box(-0.55, 0.55, Y(0.1) - 0.02, Y(0.14), 0.8, 1.3, "tyre")
+        for k in range(6):
+            z = 0.84 + k * 0.075
+            mb.box(-0.56, 0.56, Y(0.1) - 0.035, Y(0.1) - 0.005, z, z + 0.035, "paint")
+        for x in (-0.3, 0.0, 0.3):
+            mb.box(x - 0.02, x + 0.02, Y(0.1) - 0.04, Y(0.1) - 0.005, 0.82, 1.28, "paint")
+        for sx in (-1, 1):
+            xc = sx * (hw - 0.27)
+            loft(mb, [(Y(0.1), 0.66, 0.92, 0.26), (Y(0.45), 0.86, 1.12, 0.29), (Y(sp["fa"] - 0.2), 1.0, 1.2, 0.3),
+                      (Y(sp["fa"] + 0.35), 1.0, 1.18, 0.3), (Y(1.75), 0.76, 1.08, 0.29), (Y(1.95), 0.7, 1.0, 0.27)], "paint", c_top=0.12, xc=xc)
+            # the round lamp on the fender's front, an amber light by it
+            mb.cylinder(xc, 1.04, Y(0.12) - 0.07, Y(0.12) + 0.02, 0.11, "paint", segs=16, axis="y")
+            mb.cylinder(xc, 1.04, Y(0.12) - 0.085, Y(0.12) - 0.07, 0.085, "lens", segs=16, axis="y")
+            mb.cylinder(sx * 0.64, 0.86, Y(0.1) - 0.05, Y(0.1), 0.04, "amber", segs=10, axis="y")
+            # the running board between the fender and the cab's door
+            mb.box(min(sx * 0.7, sx * (hw - 0.02)), max(sx * 0.7, sx * (hw - 0.02)), Y(1.9), Y(2.35), 0.64, 0.68, "iron")
+        mb.box(-hw + 0.05, hw - 0.05, Y(0.0), Y(0.14), 0.52, 0.72, "iron")  # the bumper
+        mb.box(-0.26, 0.26, Y(0.0) - 0.012, Y(0.0), 0.56, 0.68, "white")
+        c0, c1 = 1.85, 3.3
+        loft(mb, [(Y(c0), 0.68, 1.62, hw - 0.12), (Y(c1), 0.68, 1.62, hw - 0.12)], "paint", c_top=0.08)
+        glasshouse(mb, Y, hw - 0.12, c0, c1, 1.62, 2.4, 0.28, 0.05, 0.08, (c0 + 0.05, 2.9), sides=("glass", "glass", "paint", "glass"))
+        for k in (-1, 0, 1):
+            mb.cylinder(k * 0.12, Y(c0 + 0.32), 2.43, 2.48, 0.03, "amber", segs=8)  # the roof lights
+        for sx in (-1, 1):
+            arch(mb, sx * (hw - 0.115), yfa, wr, 0.66)
+            mb.box(min(sx * (hw - 0.12), sx * (hw - 0.105)), max(sx * (hw - 0.12), sx * (hw - 0.105)), Y(2.7) - 0.12, Y(2.7) - 0.02, 1.5, 1.53, "chrome")
+            # the mirror out on its arms
+            xm = sx * (hw + 0.12)
+            bar(mb, (sx * (hw - 0.12), Y(c0 + 0.1), 1.7), (xm, Y(c0 - 0.05), 1.75), 0.02, "iron")
+            mb.box(min(xm, xm + sx * 0.04), max(xm, xm + sx * 0.04), Y(c0 - 0.05) - 0.08, Y(c0 - 0.05) + 0.08, 1.62, 1.95, "iron")
+        zf = 1.2
+    else:
+        bed0 = 1.95
+        # the cab over the front wheels: a rounded box, its big windscreen raked back
+        c0, c1 = 0.0, 1.75
+        loft(mb, [(Y(0.0), 0.48, 1.32, hw - 0.04), (Y(0.08), 0.45, 1.36, hw), (Y(c1), 0.45, 1.36, hw)], "paint", c_top=0.1)
+        glasshouse(mb, Y, hw, 0.05, c1, 1.36, 2.28, 0.22, 0.0, 0.1, (0.95,), sides=("glass", "glass", "paint", "glass"))
+        mb.box(-0.62, 0.62, Y(0.0) - 0.012, Y(0.02), 0.95, 1.06, "tyre")  # the grille bands
+        mb.box(-0.5, 0.5, Y(0.0) - 0.012, Y(0.02), 0.78, 0.86, "tyre")
+        for sx in (-1, 1):
+            xa, xb2 = sorted((sx * (hw - 0.07), sx * (hw - 0.36)))
+            mb.box(xa, xb2, Y(0.0) - 0.02, Y(0.04), 0.72, 1.02, "lens")
+            mb.box(xa, xb2, Y(0.0) - 0.022, Y(0.04), 0.66, 0.71, "amber")
+            arch(mb, sx * (hw + 0.006), yfa, wr, 0.44)
+            mb.cylinder(sx * (hw - 0.2), Y(0.3), 2.3, 2.36, 0.04, "amber", segs=8)
+            xm = sx * (hw + 0.2)
+            bar(mb, (sx * hw, Y(0.35), 1.5), (xm, Y(0.2), 1.6), 0.02, "iron")
+            mb.box(min(xm, xm + sx * 0.04), max(xm, xm + sx * 0.04), Y(0.2) - 0.07, Y(0.2) + 0.07, 1.45, 1.8, "iron")
+            mb.box(min(sx * (hw - 0.02), sx * (hw + 0.004)), max(sx * (hw - 0.02), sx * (hw + 0.004)), Y(1.2), Y(1.35), 1.15, 1.18, "tyre")
+        mb.box(-hw + 0.02, hw - 0.02, Y(0.0) - 0.06, Y(0.12), 0.38, 0.62, "paint")  # the bumper
+        mb.box(-0.5, 0.5, Y(0.0) - 0.065, Y(0.0) - 0.055, 0.45, 0.55, "tyre")
+        mb.box(-0.26, 0.26, Y(0.0) - 0.075, Y(0.0) - 0.065, 0.48, 0.6, "white")
+        zf = 1.05
+    # the wheels: singles in front, twins behind
+    for sx in (-1, 1):
+        wheel(mb, sx, sx * (hw - 0.12 if sp["style"] == "bonnet" else hw + 0.012), yfa, wr, width=0.26, rim="steel", lugs=True)
+        wheel(mb, sx, sx * (hw - 0.05), yra, wr, width=0.24, rim="steel", lugs=True)
+        wheel(mb, sx, sx * (hw - 0.31), yra, wr, width=0.22, rim="dual")
+        # a fuel tank and a toolbox on the frame between the axles, mud flaps
+        if sx > 0:
+            mb.box(0.55, hw - 0.25, Y(bed0 + 0.2), Y(bed0 + 0.9), 0.55, 0.9, "metal")
+        else:
+            mb.box(-hw + 0.25, -0.55, Y(bed0 + 0.2), Y(bed0 + 0.95), 0.5, 0.9, "iron")
+        xa, xb2 = sorted((sx * (hw - 0.55), sx * (hw - 0.03)))
+        mb.box(xa, xb2, yra + wr + 0.14, yra + wr + 0.155, 0.12, zf, "tyre")
+    # the cargo body: a floor on the frame, then plank sides (bonnet) or a tall slatted frame (cab-over)
+    b0, b1 = Y(bed0), Y(L)
+    mb.box(-hw, hw, b0, b1, zf - 0.12, zf, "paint2")
+    mb.box(-hw + 0.1, hw - 0.1, b0, b1, 0.72, zf - 0.12, "iron", skip=("+z",))
+    if sp["style"] == "bonnet":
+        hs = 0.62
+        for sx in (-1, 1):
+            x0, x1 = sorted((sx * hw, sx * (hw - 0.06)))
+            mb.box(x0, x1, b0, b1, zf, zf + hs, "paint2")
+            xg = sx * (hw + 0.002)
+            for k in range(1, 4):  # the joints between the boards
+                z = zf + hs * k / 4
+                oface(mb, [(xg, b0 + 0.05, z - 0.008), (xg, b1 - 0.05, z - 0.008), (xg, b1 - 0.05, z + 0.008), (xg, b0 + 0.05, z + 0.008)], "tyre", (0, b0, z))
+            for y in np.linspace(b0 + 0.05, b1 - 0.05, 5):  # the steel posts and the hinges along the top
+                mb.box(min(sx * hw, sx * (hw + 0.035)), max(sx * hw, sx * (hw + 0.035)), y - 0.04, y + 0.04, zf - 0.1, zf + hs, "iron")
+        mb.box(-hw, hw, b0, b0 + 0.06, zf, zf + hs + 0.35, "paint2")  # the headboard, taller
+        mb.box(-hw + 0.06, hw - 0.06, b1 - 0.06, b1, zf, zf + hs, "paint2")
+        for x in np.linspace(-hw + 0.2, hw - 0.2, 4):
+            mb.box(x - 0.04, x + 0.04, b1, b1 + 0.03, zf - 0.08, zf + hs, "iron")
+        if sp["tarp"]:
+            zt = 2.6
+            loft(mb, [(b0 + 0.02, zf + hs - 0.05, zt, hw + 0.03), (b1 + 0.02, zf + hs - 0.05, zt, hw + 0.03)], "canvas_blue", c_top=0.3, c_bot=0.0)
+            for k in range(1, 4):
+                y = b0 + (b1 - b0) * k / 4
+                loft(mb, [(y - 0.03, zf + hs - 0.05, zt + 0.012, hw + 0.045), (y + 0.03, zf + hs - 0.05, zt + 0.012, hw + 0.045)], "canvas_blue", c_top=0.31, c_bot=0.0)
+            for sx in (-1, 1):
+                for y in np.arange(b0 + 0.15, b1, 0.3):
+                    mb.box(min(sx * (hw + 0.03), sx * (hw + 0.05)), max(sx * (hw + 0.03), sx * (hw + 0.05)), y - 0.02, y + 0.02, zf + hs - 0.1, zf + hs - 0.04, "iron")
+        else:
+            # hoops waiting for the canvas
+            for y in (b0 + 0.4, (b0 + b1) / 2, b1 - 0.3):
+                tube(mb, [(-hw + 0.04, y, zf + hs), (-hw + 0.04, y, zf + hs + 0.7), (-hw + 0.35, y, zf + hs + 0.98), (hw - 0.35, y, zf + hs + 0.98),
+                          (hw - 0.04, y, zf + hs + 0.7), (hw - 0.04, y, zf + hs)], 0.018, "iron", segs=6)
+    else:
+        top = 2.4
+        mb.box(-hw, hw, b0, b0 + 0.08, zf, top + 0.1, "paint2")  # the headboard
+        for sx in (-1, 1):
+            x0, x1 = sorted((sx * hw, sx * (hw - 0.05)))
+            mb.box(x0, x1, b0, b1, zf, zf + 0.35, "paint2")  # the low solid sides
+            for y in np.arange(b0 + 0.08, b1 + 0.01, 0.42):  # posts and rails, open between
+                mb.box(x0, x1, y, min(b1, y + 0.07), zf + 0.35, top, "paint2")
+            for z in (zf + 0.85, zf + 1.3, top - 0.08):
+                mb.box(x0, x1, b0, b1, z - 0.04, z + 0.04, "paint2")
+            # the side guard rails low between the axles
+            for z in (0.55, 0.78):
+                mb.box(min(sx * (hw - 0.04), sx * hw), max(sx * (hw - 0.04), sx * hw), yfa + wr + 0.5, yra - wr - 0.25, z - 0.03, z + 0.03, "white")
+        for x in np.arange(-hw + 0.04, hw - 0.04, 0.4):
+            mb.box(x, x + 0.07, b1 - 0.05, b1, zf + 0.35, top, "paint2")
+        mb.box(-hw, hw, b1 - 0.05, b1, zf, zf + 0.35, "paint2")
+        for z in (zf + 0.85, zf + 1.3, top - 0.08):
+            mb.box(-hw, hw, b1 - 0.05, b1, z - 0.04, z + 0.04, "paint2")
+    for sx in (-1, 1):
+        xa, xb2 = sorted((sx * (hw - 0.1), sx * (hw - 0.35)))
+        mb.box(xa, xb2, b1, b1 + 0.02, zf - 0.32, zf - 0.17, "taillight")
+    return mb.build(name, smooth=38)
+
+
+def basement(name, kit, b):
+    """The storey or two under a house on a steep slope (layout.house_access): the house's plinth widened to a
+    room with thick walls, its wide door on the downhill front (house-local x = b['xd']), a window high in each
+    side wall, an apron and steps down to the ground before the door. Origin as the house's (floor at 0.08)."""
+    w, d = L.KIT[kit]["w"], L.KIT[kit]["d"]
+    stone = kit.startswith("stone")
+    m = "stone" if stone else "roughcon"
+    k, hb, xd, n2 = b["k"], b["h"], b["xd"], b["n2"]
+    g, D = 0.12, 0.4
+    Wd, Dd = w + 2 * g, d + 2 * g
+    ztop = 0.08
+    H = k * hb
+    zb = ztop - H
+    mb = MB()
+    vb = [hb * i for i in range(1, k)]
+    fs = [Facade(mb, (-Wd / 2, -Dd / 2, zb), (1, 0, 0), Wd, H, m, depth=D, inner="whitewash", clip=(D, D), breaks=((), vb)),
+          Facade(mb, (Wd / 2, -Dd / 2, zb), (0, 1, 0), Dd, H, m, depth=D, inner="whitewash", clip=(D, D), breaks=((), vb)),
+          Facade(mb, (Wd / 2, Dd / 2, zb), (-1, 0, 0), Wd, H, m, depth=D, inner="whitewash", clip=(D, D), breaks=((), vb)),
+          Facade(mb, (-Wd / 2, Dd / 2, zb), (0, -1, 0), Dd, H, m, depth=D, inner="whitewash", clip=(D, D), breaks=((), vb))]
+    front, right, back, left = fs
+    uc = xd + Wd / 2
+    for i in range(k):
+        v = i * hb
+        if i == 0:
+            front.add(uc - 1.25, uc + 1.25, v, v + (2.7 if stone else 2.5), kind="door", arch=stone, fill="none")
+        else:
+            front.add(uc - 0.7, uc + 0.7, v + 0.9, v + 2.3, arch=stone, fill="open")
+        for f in (right, left):
+            u = Dd * (0.3 if f is right else 0.7)  # both near the front, where the ground is lowest
+            f.add(u - 0.45, u + 0.45, v + 1.4, v + 2.3, arch=stone, fill="open")
+    for f in fs:
+        f.build()
+    x0, x1, y0, y1 = -Wd / 2 + D, Wd / 2 - D, -Dd / 2 + D, Dd / 2 - D
+    for i in range(k):
+        zf = zb + i * hb + 0.02
+        mb.face([(x0, y0, zf), (x1, y0, zf), (x1, y1, zf), (x0, y1, zf)], "screed")
+        zc = zb + (i + 1) * hb - 0.22
+        mb.face([(x0, y0, zc), (x0, y1, zc), (x1, y1, zc), (x1, y0, zc)], "roughcon")
+    if not stone:
+        # the rolled-up steel shutter over the door
+        mb.box(xd - 1.3, xd + 1.3, -Dd / 2 - 0.12, -Dd / 2, zb + 2.5, zb + 2.8, "metal")
+    # the top: the ledge round the house and its floor, as the plinth had it; under it all, footings into the slope
+    mb.face([(-Wd / 2, -Dd / 2, ztop), (Wd / 2, -Dd / 2, ztop), (Wd / 2, Dd / 2, ztop), (-Wd / 2, Dd / 2, ztop)], m)
+    mb.box(-Wd / 2, Wd / 2, -Dd / 2, Dd / 2, zb - 6.0, zb, m, skip=("-z", "+z"))
+    # an apron before the door, and steps down from it where the ground falls away further
+    mb.box(xd - 1.45, xd + 1.45, -Dd / 2 - 1.2, -Dd / 2, zb - 6.0, zb, m, skip=("-z",))
+    for j in range(1, n2 + 1):
+        mb.box(xd - 0.85, xd + 0.85, -Dd / 2 - 1.2 - j * 0.28, -Dd / 2 - 1.2 - (j - 1) * 0.28, zb - 6.0, zb - j * 0.17, m, skip=("-z",))
     return mb.build(name)
 
 
@@ -1418,6 +1842,25 @@ layout, _ = L.build(OUT)
 for i, kit in enumerate(L.KIT):
     seed = zlib.crc32(kit.encode())
     export(building(kit, np.random.default_rng(seed)), f"house_{kit}.glb")
+# the houses on a basement, as they are but without their plinth (the same random stream: the same house)
+NO_PLINTH = True
+for nm in sorted({L.house_mesh(hs) for hs in layout["houses"] if hs.get("basement")}):
+    base = nm[:-3]
+    hs = next(h for h in layout["houses"] if L.house_mesh(h) == nm)
+    if hs.get("variant"):
+        spec = L.KIT[hs["kit"]]
+        ob, _extra = interior.build_open(hs["kit"], hs["styles"], spec["w"], spec["d"], np.random.default_rng(zlib.crc32(base.encode())))
+    else:
+        ob = building(base, np.random.default_rng(zlib.crc32(base.encode())))
+    export(ob, f"house_{nm}.glb")
+NO_PLINTH = False
+basements = {}
+for hs in layout["houses"]:
+    if hs.get("basement"):
+        basements.setdefault(L.basement_name(hs), (hs["kit"], hs["basement"]))
+for nm, (kit, b) in sorted(basements.items()):
+    export(basement(nm, kit, b), f"{nm}.glb")
+print(f"KIT basements: {len(basements)}")
 # the open houses: one mesh per variant, its loose furniture, lights and viewpoints in interiors.json
 variants = {}
 for hs in layout["houses"]:
@@ -1446,6 +1889,8 @@ for nm, st in sorted(stairs.items()):
 print(f"KIT stairs: {len(stairs)}")
 for kind in CAR_SPECS:
     export(car(f"Car_{kind}", kind), f"car_{kind}.glb")
+for kind in TRUCK_SPECS:
+    export(truck(f"Car_{kind}", kind), f"car_{kind}.glb")
 export(greenhouse("GreenhouseA", "plastic"), "greenhouse_a.glb")
 export(greenhouse("GreenhouseB", "plastic_old"), "greenhouse_b.glb")
 export(hay_round("HayRound"), "hay_round.glb")

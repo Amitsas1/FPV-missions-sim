@@ -264,6 +264,69 @@ def flat_material():
     return m
 
 
+def car_paint_material(rust):
+    """M_CarPaint: a car's paint, worn: patches of rust where a fractal noise over the body runs past 1 - Rust,
+    road dust rising from the sills (Dust), the rust and dust rough and dull."""
+    m = new_material("M_CarPaint")
+    col = node(m, unreal.MaterialExpressionVectorParameter, -900, -300, parameter_name="Color", default_value=unreal.LinearColor(0.5, 0.5, 0.5, 1))
+    rgh = node(m, unreal.MaterialExpressionScalarParameter, -900, 500, parameter_name="Roughness", default_value=0.4)
+    met = node(m, unreal.MaterialExpressionScalarParameter, -900, 600, parameter_name="Metallic", default_value=0.0)
+    spc = node(m, unreal.MaterialExpressionScalarParameter, -900, 700, parameter_name="Specular", default_value=0.5)
+    amt = node(m, unreal.MaterialExpressionScalarParameter, -1300, 150, parameter_name="Rust", default_value=0.15)
+    dust = node(m, unreal.MaterialExpressionScalarParameter, -1300, 350, parameter_name="Dust", default_value=0.6)
+    pos = node(m, unreal.MaterialExpressionLocalPosition, -1700, 0)
+    n1 = node(m, unreal.MaterialExpressionNoise, -1500, 0, scale=0.025, levels=5, output_min=0.0, output_max=1.0, quality=1)
+    link(pos, "", n1, "Position")
+    # rust: (noise - (1 - Rust)) * 8, clamped
+    thr = node(m, unreal.MaterialExpressionOneMinus, -1150, 150)
+    link(amt, "", thr, "")
+    sub = node(m, unreal.MaterialExpressionSubtract, -1000, 50)
+    link(n1, "", sub, "A")
+    link(thr, "", sub, "B")
+    rmask = node(m, unreal.MaterialExpressionSaturate, -700, 50)
+    link(mul(m, sub, "", const(m, 8.0, -1000, 200), "", -850, 50), "", rmask, "")
+    rtex = tex_param(m, "RustColor", rust["color"], "color", -900, -100)
+    tc = node(m, unreal.MaterialExpressionTextureCoordinate, -1100, -100)
+    link(tc, "", rtex, "UVs")
+    paint = node(m, unreal.MaterialExpressionLinearInterpolate, -500, -200)
+    link(col, "", paint, "A")
+    link(rtex, "RGB", paint, "B")
+    link(rmask, "", paint, "Alpha")
+    # dust: strongest at the sills (local z under 0.7 m), broken up by a finer noise
+    zc = node(m, unreal.MaterialExpressionComponentMask, -1500, 300, r=False, g=False, b=True, a=False)
+    link(pos, "", zc, "")
+    low = node(m, unreal.MaterialExpressionSubtract, -1300, 450)
+    link(const(m, 90.0, -1500, 450), "", low, "A")
+    link(zc, "", low, "B")
+    lowm = node(m, unreal.MaterialExpressionSaturate, -1000, 450)
+    link(mul(m, low, "", const(m, 1.0 / 70.0, -1300, 600), "", -1150, 450), "", lowm, "")
+    n2 = node(m, unreal.MaterialExpressionNoise, -1500, 700, scale=0.06, levels=3, output_min=0.4, output_max=1.0, quality=1)
+    link(pos, "", n2, "Position")
+    dmask = node(m, unreal.MaterialExpressionSaturate, -600, 450)
+    link(mul(m, mul(m, lowm, "", n2, "", -850, 500), "", dust, "", -750, 450), "", dmask, "")
+    base = node(m, unreal.MaterialExpressionLinearInterpolate, -300, -100)
+    link(paint, "", base, "A")
+    link(node(m, unreal.MaterialExpressionConstant3Vector, -500, 0, constant=unreal.LinearColor(0.36, 0.3, 0.22, 1)), "", base, "B")
+    link(dmask, "", base, "Alpha")
+    to(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    worn = node(m, unreal.MaterialExpressionMax, -500, 300)
+    link(rmask, "", worn, "A")
+    link(dmask, "", worn, "B")
+    r_out = node(m, unreal.MaterialExpressionLinearInterpolate, -300, 400)
+    link(rgh, "", r_out, "A")
+    link(const(m, 0.9, -500, 450), "", r_out, "B")
+    link(worn, "", r_out, "Alpha")
+    to(r_out, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    m_out = node(m, unreal.MaterialExpressionLinearInterpolate, -300, 600)
+    link(met, "", m_out, "A")
+    link(const(m, 0.0, -500, 650), "", m_out, "B")
+    link(worn, "", m_out, "Alpha")
+    to(m_out, "", unreal.MaterialProperty.MP_METALLIC)
+    to(spc, "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.recompile_material(m)
+    return m
+
+
 def paint_material(tex):
     """M_Paint: one of interior_tex.py's pictures (no normal map), repeating every 1/Tiling of the mesh's UVs;
     Emissive lights it from within (stained glass, bulbs)."""
@@ -566,6 +629,12 @@ FLAT = {
     "chrome": ((0.8, 0.8, 0.8), 0.12, 1.0, 0.5),
     "lens": ((0.7, 0.7, 0.65), 0.05, 0.0, 0.8),
     "paint": ((0.7, 0.7, 0.68), 0.3, 0.0, 0.6),
+    "paint2": ((0.25, 0.32, 0.2), 0.5, 0.0, 0.5),
+    "rim": ((0.32, 0.32, 0.31), 0.55, 0.8, 0.5),
+    "amber": ((0.8, 0.35, 0.03), 0.15, 0.0, 0.8),
+    "canvas": ((0.17, 0.18, 0.1), 0.9, 0.0, 0.3),
+    "canvas_dark": ((0.11, 0.12, 0.07), 0.9, 0.0, 0.3),
+    "canvas_blue": ((0.07, 0.15, 0.2), 0.85, 0.0, 0.3),
     # the washing
     "cloth_a": ((0.7, 0.7, 0.68), 0.9, 0.0, 0.3),
     "cloth_b": ((0.3, 0.06, 0.06), 0.9, 0.0, 0.3),
@@ -628,6 +697,11 @@ def find_layer_info(folder, name):
         if layer == name:
             return info
     return None
+
+
+def house_mesh(h):
+    """As layout.house_mesh: the kit or open variant, '_np' (no plinth) on a basement."""
+    return (h.get("variant") or h["kit"]) + ("_np" if h.get("basement") else "")
 
 
 def W(layout, x, y, z):
@@ -893,7 +967,10 @@ def build():
     for slot, (pic, metres, rough, emissive) in IN_PAINT.items():
         mats[slot] = instance(m_paint, f"MI_{slot}", scalars={"Tiling": 1.0 / metres if metres else 1.0, "Roughness": rough, "Emissive": emissive},
                               textures={"Color": pics[pic]})
-    paints = [instance(m_flat, f"MI_paint_{k}", scalars={"Roughness": r, "Metallic": me, "Specular": sp}, vectors={"Color": c})
+    # every paint three times: kept, worn, and old (rust through, dusty)
+    m_car = car_paint_material(textures["rust"])
+    paints = [[instance(m_car, f"MI_paint_{k}_{wear}", scalars={"Roughness": r, "Metallic": me, "Specular": sp, "Rust": ru, "Dust": du},
+                        vectors={"Color": c}) for wear, (ru, du) in enumerate(((0.05, 0.35), (0.18, 0.7), (0.34, 1.0)))]
               for k, (c, r, me, sp) in enumerate(PAINTS)]
     # each plastered house its own colour (the slots plaster and render, per actor)
     finishes = []
@@ -920,7 +997,7 @@ def build():
 
     # --- the village's own meshes (made again every run)
     km = {}
-    for kit in sorted({h.get("variant") or h["kit"] for h in layout["houses"]}):
+    for kit in sorted({house_mesh(h) for h in layout["houses"]}):
         mesh = import_mesh(os.path.join(SRC, f"house_{kit}.glb"), f"{ROOT}/Meshes/{kit}", f"SM_House_{kit}")
         setup_mesh(mesh, nanite=False, collision="complex", rebuild=False)
         if "__" in kit:
@@ -937,7 +1014,9 @@ def build():
                                ("wires", False, None), ("far", False, "complex"), ("yard_wall_block", True, "box"),
                                ("yard_wall_stone", True, "box"), ("car_sedan", False, "box"), ("car_hatch", False, "box"),
                                ("car_pickup", False, "box"), ("car_van", False, "box"), ("car_pickup_dc", False, "box"),
-                               ("car_pickup_load", False, "box"), ("greenhouse_a", False, "box"),
+                               ("car_pickup_load", False, "box"), ("car_pickup_canopy", False, "box"), ("car_suv", False, "box"),
+                               ("car_truck", False, "box"), ("car_truck_tarp", False, "box"), ("car_truck_cab", False, "box"),
+                               ("greenhouse_a", False, "box"),
                                ("greenhouse_b", False, "box"), ("hay_round", False, "box"), ("hay_stack", False, "box"),
                                ("patch_new", False, None), ("patch_old", False, None)):
         mesh = import_mesh(os.path.join(SRC, f"{name}.glb"), f"{ROOT}/Meshes/{name}", f"SM_{name}")
@@ -1021,7 +1100,7 @@ def build():
     # --- houses
     pick = random.Random(7)
     for i, h in enumerate(layout["houses"]):
-        a = mesh_actor(km[h.get("variant") or h["kit"]], W(layout, h["x"], h["y"], h["z"]), h["yaw"], label=f"House_{i:03d}_{h.get('variant') or h['kit']}", folder="Village/Houses")
+        a = mesh_actor(km[house_mesh(h)], W(layout, h["x"], h["y"], h["z"]), h["yaw"], label=f"House_{i:03d}_{house_mesh(h)}", folder="Village/Houses")
         if h["kit"].startswith(("concrete", "shop", "block")):
             fin = finishes[pick.randrange(len(finishes))]
             for slot, mi in fin.items():
@@ -1043,11 +1122,43 @@ def build():
         mesh_actor(km[nm], house_point(layout, h, 0.0, st["y"], 0.08), h["yaw"], label=f"Steps_{i:03d}", folder="Village/Steps")
         n_st += 1
     log(f"steps: {n_st} doors, {sum(1 for k in km if k.startswith('stair_'))} shapes")
+    # --- the storeys under the houses on steep ground, each with its own door downhill and a dim light inside
+    n_b = 0
+    for i, h in enumerate(layout["houses"]):
+        b = h.get("basement")
+        if not b:
+            continue
+        nm = "basement_{}_{}_{}_{}".format(h["kit"], b["k"], "r" if b["xd"] > 0 else "l", b["n2"])
+        if nm not in km:
+            mesh = import_mesh(os.path.join(SRC, f"{nm}.glb"), f"{ROOT}/Meshes/Basements/{nm}", f"SM_{nm}")
+            setup_mesh(mesh, nanite=False, collision="complex", rebuild=False)
+            assign_slots(mesh, mats)
+            km[nm] = mesh
+        mesh_actor(km[nm], house_point(layout, h, 0.0, 0.0, 0.0), h["yaw"], label=f"Basement_{i:03d}", folder="Village/Basements")
+        for lv in range(b["k"]):
+            lamp = spawn(unreal.PointLight, house_point(layout, h, 0.0, 0.0, 0.08 - (b["k"] - lv) * b["h"] + b["h"] - 0.8),
+                         label=f"BasementLamp_{i:03d}", folder="Village/Basements")
+            lc = lamp.get_component_by_class(unreal.PointLightComponent)
+            lc.set_mobility(unreal.ComponentMobility.MOVABLE)
+            setp(lc, intensity_units=unreal.LightUnits.CANDELAS)
+            setp(lc, intensity=300.0, attenuation_radius=900.0, source_radius=4.0, use_temperature=False)
+            lc.set_light_color(unreal.LinearColor(1.0, 0.95, 0.88, 1.0))
+            lc.set_cast_shadows(False)
+        n_b += 1
+    log(f"basements: {n_b} houses, {sum(1 for k in km if k.startswith('basement_'))} shapes")
     # --- parked cars, each its own paint
-    kinds = ["sedan", "hatch", "pickup", "van", "pickup_dc", "pickup_load"]
+    kinds = ["sedan", "hatch", "pickup", "van", "pickup_dc", "pickup_load", "pickup_canopy", "suv", "truck", "truck_tarp", "truck_cab"]
     for i, c in enumerate(layout["scatter"].get("car", [])):
-        a = mesh_actor(km[f"car_{kinds[c[4]]}"], W(layout, c[0], c[1], c[2]), c[3], label=f"Car_{i:03d}", folder="Village/Cars")
-        a.static_mesh_component.set_material_by_name("paint", paints[c[5] % len(paints)])
+        kind = kinds[c[4]]
+        a = mesh_actor(km[f"car_{kind}"], W(layout, c[0], c[1], c[2]), c[3], label=f"Car_{i:03d}", folder="Village/Cars")
+        # how worn: the old pickups and trucks more than the town cars, and the faded paints most
+        wear = (i * 7 + c[5]) % 3
+        if kind.startswith(("truck", "pickup")) or kind == "suv" or c[5] % len(PAINTS) >= 7:
+            wear = max(wear, 1)
+        a.static_mesh_component.set_material_by_name("paint", paints[c[5] % len(PAINTS)][wear])
+        if kind.startswith("truck"):
+            # the cargo body another colour: green, blue, or left white
+            a.static_mesh_component.set_material_by_name("paint2", paints[(9, 5, 0, 1)[i % 4]][2])
     log(f"cars: {len(layout['scatter'].get('car', []))}")
 
     # --- walls, trees, rocks, clutter
