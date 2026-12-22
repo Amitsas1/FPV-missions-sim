@@ -825,6 +825,59 @@ def relight():
     log("done")
 
 
+# layout.CARS kinds -> groups of Fab vehicles
+FAB_KIND = {"sedan": "car", "hatch": "hatch", "pickup": "pickup", "pickup_dc": "pickup", "pickup_load": "pickup",
+            "pickup_canopy": "pickup", "van": "van", "suv": "suv", "truck": "truck", "truck_tarp": "truck", "truck_cab": "truck"}
+# City Sample vehicles by folder: cars (13 is a police car, 10 a bus, 11 a lorry: left out)
+CITY = {"car": ["vehicle02_Car", "vehicle03_Car", "vehicle05_Car", "vehicle06_Car", "vehicle07_Car", "vehicle12_Car"],
+        "hatch": ["vehicle06_Car"], "pickup": ["vehicle04_Truck"], "van": ["vehicle01_Van", "vehicle09_Van"], "truck": ["vehicle08_Truck"]}
+VARIETY = {"hatch": ["SM_Hatchback"], "pickup": ["SM_Pickup"], "suv": ["SM_SUV"], "truck": ["SM_Truck_Box"]}
+
+
+def solid_mesh(mesh):
+    """A body the drone hits: a box round it when the model came without simple collision."""
+    lib = unreal.EditorStaticMeshLibrary
+    try:
+        if lib.get_simple_collision_count(mesh) == 0:
+            lib.add_simple_collisions(mesh, unreal.ScriptCollisionShapeType.BOX)
+            unreal.EditorAssetLibrary.save_loaded_asset(mesh)
+    except Exception as e:  # noqa: BLE001
+        log(f"no collision added to {mesh.get_name()}: {e}")
+    return mesh
+
+
+def fab_vehicles():
+    """{group: [(parts, yaw offset)]}: each model's meshes ((mesh, solid) pairs, all on one pivot, wheels on z = 0).
+    The packs face +X, kit's cars local +Y: 90 degrees more."""
+    reg = unreal.AssetRegistryHelpers.get_asset_registry()
+    out = {}
+    for group, folders in CITY.items():
+        for f in folders:
+            path = f"/Game/CitySampleVehicles/{f}/Mesh"
+            names = sorted(str(a.package_name) for a in reg.get_assets_by_path(path, recursive=True)
+                           if str(a.asset_class_path.asset_name) == "StaticMesh")
+            body = [n for n in names if n.endswith("_No_Wheel")]
+            if not body:
+                continue
+            parts = [(solid_mesh(unreal.load_asset(body[0])), True)]
+            for n in names:
+                leaf = n.rsplit("/", 1)[1]
+                if leaf.startswith(("SM_Wheel_", "SM_Brake_Pad_")) or "Trans" in leaf:
+                    parts.append((unreal.load_asset(n), False))
+            out.setdefault(group, []).append((parts, 90.0))
+    for group, names in VARIETY.items():
+        for n in names:
+            m = unreal.load_asset(f"/Game/VehicleVarietyPack/Meshes/{n}")
+            if m:
+                out.setdefault(group, []).append(([(solid_mesh(m), True)], 90.0))
+    for n in ("SM_asset_03", "SM_asset_04"):
+        m = unreal.load_asset(f"/Game/RustyCarsFree/Geometries/{n}")
+        if m:
+            out.setdefault("wreck", []).append(([(solid_mesh(m), True)], 0.0))
+    log("Fab vehicles: " + ", ".join(f"{g} {len(v)}" for g, v in sorted(out.items())))
+    return out
+
+
 def house_point(layout, h, x, y, z):
     """A point in an open house's own mesh coordinates (kit.py: metres, X right, Y back, Z up) in the world."""
     ux, uy = x * 100.0, -y * 100.0  # Blender to Unreal: Y turns over
@@ -1146,11 +1199,27 @@ def build():
             lc.set_cast_shadows(False)
         n_b += 1
     log(f"basements: {n_b} houses, {sum(1 for k in km if k.startswith('basement_'))} shapes")
-    # --- parked cars, each its own paint
+    # --- parked cars: free Fab models (City Sample Vehicles, Vehicle Variety Pack, Old Abandoned Rusty Cars)
+    # in place of kit.py's cars; each kind of layout.CARS gets models of its kind. Kit's own cars stand in when
+    # the packs are not in the project.
+    fab = fab_vehicles()
     kinds = ["sedan", "hatch", "pickup", "van", "pickup_dc", "pickup_load", "pickup_canopy", "suv", "truck", "truck_tarp", "truck_cab"]
+    n_fab = 0
     for i, c in enumerate(layout["scatter"].get("car", [])):
         kind = kinds[c[4]]
-        a = mesh_actor(km[f"car_{kind}"], W(layout, c[0], c[1], c[2]), c[3], label=f"Car_{i:03d}", folder="Village/Cars")
+        loc = W(layout, c[0], c[1], c[2])
+        # one in eleven an abandoned wreck, rusted through
+        group = "wreck" if (i * 5 + c[5]) % 11 == 0 and fab.get("wreck") else FAB_KIND.get(kind)
+        models = fab.get(group) if group else None
+        if models:
+            parts, yaw_off = models[(i * 7 + c[5]) % len(models)]
+            for j, (mesh, solid) in enumerate(parts):
+                a = mesh_actor(mesh, loc, c[3] + yaw_off, label=f"Car_{i:03d}" + (f"_{j}" if j else ""), folder="Village/Cars")
+                if not solid:
+                    a.static_mesh_component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+            n_fab += 1
+            continue
+        a = mesh_actor(km[f"car_{kind}"], loc, c[3], label=f"Car_{i:03d}", folder="Village/Cars")
         # how worn: the old pickups and trucks more than the town cars, and the faded paints most
         wear = (i * 7 + c[5]) % 3
         if kind.startswith(("truck", "pickup")) or kind == "suv" or c[5] % len(PAINTS) >= 7:
@@ -1159,6 +1228,7 @@ def build():
         if kind.startswith("truck"):
             # the cargo body another colour: green, blue, or left white
             a.static_mesh_component.set_material_by_name("paint2", paints[(9, 5, 0, 1)[i % 4]][2])
+    log(f"cars: Fab models for {n_fab}")
     log(f"cars: {len(layout['scatter'].get('car', []))}")
 
     # --- walls, trees, rocks, clutter
