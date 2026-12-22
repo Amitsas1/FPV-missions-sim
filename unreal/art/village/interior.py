@@ -449,7 +449,8 @@ def furnish(mb, r, rng, out, hid):
     W, Dp = r.x1 - r.x0, r.y1 - r.y0
     # every room: a soft shadowless fill, the daylight a real room gets through its windows off the sunlit
     # ground and walls (some 20-60 lux), which Lumen gives only in part through thick walls and small windows
-    out.light(r.cx, r.cy, r.z1 - 0.6, max(W, Dp) * 0.8, 80 if r.style == "ruin" else 250, (1.0, 0.95, 0.88), shadows=False)
+    # (600 cd, up from 250: some 1.3 stops brighter, the corners still dim)
+    out.light(r.cx, r.cy, r.z1 - 0.6, max(W, Dp) * 0.85, 200 if r.style == "ruin" else 600, (1.0, 0.95, 0.88), shadows=False)
     hang = r.z1 - (0.22 if f["ceiling"] not in (None, "beams") else 0.0) - (0.18 if f["ceiling"] == "beams" else 0.0)
     style = r.style
     if style in ("plain", "bare"):

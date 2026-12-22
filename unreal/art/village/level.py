@@ -563,6 +563,8 @@ FLAT = {
     "water": ((0.008, 0.03, 0.045), 0.05, 0.0, 0.6),
     "tyre": ((0.015, 0.015, 0.015), 0.85, 0.0, 0.3),
     "taillight": ((0.35, 0.02, 0.02), 0.2, 0.0, 0.7),
+    "chrome": ((0.8, 0.8, 0.8), 0.12, 1.0, 0.5),
+    "lens": ((0.7, 0.7, 0.65), 0.05, 0.0, 0.8),
     "paint": ((0.7, 0.7, 0.68), 0.3, 0.0, 0.6),
     # the washing
     "cloth_a": ((0.7, 0.7, 0.68), 0.9, 0.0, 0.3),
@@ -581,7 +583,9 @@ FLAT = {
 # as on any Lebanese street, then a few colours
 PAINTS = [((0.72, 0.72, 0.7), 0.25, 0.0, 0.6), ((0.42, 0.43, 0.44), 0.25, 0.6, 0.6), ((0.15, 0.15, 0.16), 0.3, 0.3, 0.6),
           ((0.72, 0.72, 0.7), 0.25, 0.0, 0.6), ((0.3, 0.03, 0.03), 0.3, 0.2, 0.6), ((0.04, 0.08, 0.2), 0.3, 0.3, 0.6),
-          ((0.5, 0.45, 0.35), 0.3, 0.2, 0.6)]
+          ((0.5, 0.45, 0.35), 0.3, 0.2, 0.6),
+          # old cars' faded, chalky paint: cream, sky blue, olive
+          ((0.6, 0.53, 0.4), 0.65, 0.0, 0.4), ((0.3, 0.42, 0.5), 0.6, 0.0, 0.4), ((0.22, 0.24, 0.13), 0.6, 0.0, 0.4)]
 # the colours plastered houses are painted: white, cream, pale yellow, light grey, salmon, sand
 PLASTER_TINTS = [(0.98, 0.97, 0.94), (1.0, 0.93, 0.8), (1.0, 0.85, 0.58), (0.8, 0.8, 0.78), (1.0, 0.8, 0.68), (0.95, 0.88, 0.74)]
 # slot name -> (texture key, tint)
@@ -932,7 +936,8 @@ def build():
     for name, nanite, coll in (("wall_a", True, "box"), ("wall_b", True, "box"), ("cypress", False, None), ("pole", False, "complex"),
                                ("wires", False, None), ("far", False, "complex"), ("yard_wall_block", True, "box"),
                                ("yard_wall_stone", True, "box"), ("car_sedan", False, "box"), ("car_hatch", False, "box"),
-                               ("car_pickup", False, "box"), ("car_van", False, "box"), ("greenhouse_a", False, "box"),
+                               ("car_pickup", False, "box"), ("car_van", False, "box"), ("car_pickup_dc", False, "box"),
+                               ("car_pickup_load", False, "box"), ("greenhouse_a", False, "box"),
                                ("greenhouse_b", False, "box"), ("hay_round", False, "box"), ("hay_stack", False, "box"),
                                ("patch_new", False, None), ("patch_old", False, None)):
         mesh = import_mesh(os.path.join(SRC, f"{name}.glb"), f"{ROOT}/Meshes/{name}", f"SM_{name}")
@@ -1020,8 +1025,23 @@ def build():
                 a.static_mesh_component.set_material_by_name(slot, mi)
     log(f"houses: {len(layout['houses'])}")
     furnish_open_houses(layout, ph)
+    # --- steps up to the doors the slope left above the ground (the drone collides with each tread)
+    n_st = 0
+    for i, h in enumerate(layout["houses"]):
+        st = h.get("stair")
+        if not st:
+            continue
+        nm = "stair_{}_{}_{}_{}_{}".format(st["kind"], st["n"], "r" if st["side"] > 0 else "l", st["mat"], int(round(st["hw"] * 10)))
+        if nm not in km:
+            mesh = import_mesh(os.path.join(SRC, f"{nm}.glb"), f"{ROOT}/Meshes/Stairs/{nm}", f"SM_{nm}")
+            setup_mesh(mesh, nanite=False, collision="complex", rebuild=False)
+            assign_slots(mesh, mats)
+            km[nm] = mesh
+        mesh_actor(km[nm], house_point(layout, h, 0.0, st["y"], 0.08), h["yaw"], label=f"Steps_{i:03d}", folder="Village/Steps")
+        n_st += 1
+    log(f"steps: {n_st} doors, {sum(1 for k in km if k.startswith('stair_'))} shapes")
     # --- parked cars, each its own paint
-    kinds = ["sedan", "hatch", "pickup", "van"]
+    kinds = ["sedan", "hatch", "pickup", "van", "pickup_dc", "pickup_load"]
     for i, c in enumerate(layout["scatter"].get("car", [])):
         a = mesh_actor(km[f"car_{kinds[c[4]]}"], W(layout, c[0], c[1], c[2]), c[3], label=f"Car_{i:03d}", folder="Village/Cars")
         a.static_mesh_component.set_material_by_name("paint", paints[c[5] % len(paints)])

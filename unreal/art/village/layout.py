@@ -71,12 +71,14 @@ FLOORS = {
     "concrete_4": 3, "concrete_5": 1, "concrete_6": 4, "shop_1": 2, "shop_2": 3, "concrete_7": 3, "concrete_8": 3,
     "concrete_9": 5, "concrete_10": 2, "block_1": 5, "block_2": 5, "block_3": 4, "church": 2, "mosque": 2,
 }
-CARS = ["sedan", "hatch", "pickup", "van"]
+# a farming village's cars: pickups of every kind, old saloons and hatchbacks, an old minibus
+CARS = ["sedan", "hatch", "pickup", "van", "pickup_dc", "pickup_load"]
+CAR_SHARE = [0.24, 0.16, 0.22, 0.1, 0.13, 0.15]
 # farmland: plots on a grid turned FARM_ANG off east, FARM_U by FARM_V metres
 FARM_ANG = 0.35
 FARM_U, FARM_V = 38.0, 28.0
 PLOUGH, STUBBLE, GROVE, GREENHOUSE, FALLOW = range(5)
-PAINTS = 7  # level.py's car colours
+PAINTS = 10  # level.py's car colours
 
 # houses the drone can fly into: for each kit, its furnished variants (one room style per open floor; kit.py
 # and interior.py build them). The open houses are picked near the square, each kit's variants in turn.
@@ -641,6 +643,7 @@ def build(out_dir, preview=False):
     occupied |= bare[:occupied.shape[0], :occupied.shape[1]]
     scatter["wall"] = walls
     paths_xy = [(road, ROAD_HALF)] + [(p, LANE_HALF) for p, _ in lanes]
+    house_access(G, h, houses, occupied)
     yard = yards(rng, G, h, D, HW, terrace, occupied, houses)
     scatter["car"] = cars(rng, G, h, paths_xy, houses, occupied)
     scatter.update(trees(rng, G, h, terrace, q, grade, olive_patch, forest, occupied, rav, slope, houses))
@@ -926,6 +929,59 @@ def terrace_walls(G, q, terrace, h, slope, smooth, occ):
     return out
 
 
+STAIR_RISE, STAIR_TREAD = 0.17, 0.28
+
+
+def house_access(G, h, houses, occ):
+    """Steps up to every front door the slope left above the ground: a landing at the door, then a flight
+    straight out (a low door) or along the front wall to the side where the ground is higher (a high one),
+    with an iron railing. hs['stair'] = dict(kind, n steps, side, mat, half width, y of the front wall)."""
+    n_occ = occ.shape[0]
+
+    def world(hs, x, y):  # house-local (x right, y back) to the village
+        f = hs["f"]
+        return hs["x"] - x * math.sin(f) - y * math.cos(f), hs["y"] + x * math.cos(f) - y * math.sin(f)
+
+    counts = {}
+    for hs in houses:
+        kit = hs["kit"]
+        if kit in ("church", "mosque"):
+            continue
+        w, d = KIT[kit]["w"], KIT[kit]["d"]
+        floor = hs["z"] + 0.08
+        drop = floor - float(G.sample(h, *world(hs, 0.0, -d / 2 - 0.9)))
+        if drop < 0.22:
+            continue
+        mat = "stone" if kit.startswith("stone") else "roughcon"
+        wide = kit.startswith(("shop", "block"))
+        n = max(2, int(math.ceil(drop / STAIR_RISE)))
+        if wide or drop <= 0.65:
+            kind, side, hwid = "front", 1, (round(w / 2 - 0.3, 1) if wide else 0.9)
+            foot = [(0.0, -d / 2 - 1.1 - k * STAIR_TREAD) for k in range(n)]
+        else:
+            # down along the front, toward the side whose ground is higher (the shorter flight)
+            run = 0.9 + (n - 1) * STAIR_TREAD
+            g = {sd: float(G.sample(h, *world(hs, sd * run, -d / 2 - 0.9))) for sd in (1, -1)}
+            side = 1 if g[1] >= g[-1] else -1
+            kind, hwid = "side", 0.9
+            # the ground where the flight lands decides how many steps it needs
+            n = max(2, int(math.ceil((floor - g[side]) / STAIR_RISE))) if floor - g[side] > 0.3 else n
+            foot = [(side * (0.9 + k * STAIR_TREAD), -d / 2 - 0.7) for k in range(n)]
+        hs["stair"] = dict(kind=kind, n=n, side=side, mat=mat, hw=hwid, y=round(-d / 2, 3))
+        counts[kind] = counts.get(kind, 0) + 1
+        # nothing grows or parks on the steps
+        for x, y in foot + [(0.0, -d / 2 - 0.7)]:
+            for dx in (-0.9, 0.0, 0.9) if kind == "front" else (0.0,):
+                i, j = (int(round(c)) for c in world(hs, x + dx, y))
+                if 0 <= i < n_occ and 0 <= j < n_occ:
+                    occ[max(0, j - 1):j + 2, max(0, i - 1):i + 2] = True
+    print(f"access: steps at {sum(counts.values())} doors {counts}")
+
+
+def stair_name(st):
+    return f"stair_{st['kind']}_{st['n']}_{'r' if st['side'] > 0 else 'l'}_{st['mat']}_{int(round(st['hw'] * 10))}"
+
+
 def yards(rng, G, h, D, HW, terrace, occ, houses):
     """Yards round most houses: walls of concrete block or rough stone (3 m pieces, [x, y, z, yaw, length
     scale, height scale]) with a gate gap at the front, and in the yard a fruit tree or two and bushes.
@@ -965,6 +1021,9 @@ def yards(rng, G, h, D, HW, terrace, occ, houses):
         fx, fy = math.cos(f), math.sin(f)  # front
         sx, sy = -fy, fx  # side
         a = w / 2 + float(rng.uniform(2.5, 5.0))
+        st = hs.get("stair")
+        reach = 0.9 + st["n"] * STAIR_TREAD if st and st["kind"] == "side" else 0.0
+        a = max(a, reach + 1.5)
         front, back = d / 2 + float(rng.uniform(3.0, 6.0)), -(d / 2 + float(rng.uniform(2.0, 4.0)))
 
         def at(u, v):  # u along the side, v along the front
@@ -973,6 +1032,9 @@ def yards(rng, G, h, D, HW, terrace, occ, houses):
             key = "yard_wall_block" if rng.random() < 0.7 else "yard_wall_stone"
             hscale = float(rng.uniform(0.75, 1.15))
             gate = float(rng.uniform(-a * 0.4, a * 0.4))
+            if st:
+                # the gate where the steps come down
+                gate = float(np.clip(st["side"] * reach if st["kind"] == "side" else 0.0, -a + 1.7, a - 1.7))
             edges = [((-a, front), (gate - 1.6, front)), ((gate + 1.6, front), (a, front)), ((a, front), (a, back)),
                      ((a, back), (-a, back)), ((-a, back), (-a, front))]
             for (u0, v0), (u1, v1) in edges:
@@ -1022,7 +1084,7 @@ def cars(rng, G, h, paths, houses, occ):
         return all(math.hypot(x - c[0], y - c[1]) > 6.5 for c in out)
 
     def add(x, y, heading):
-        kind = int(rng.choice(len(CARS), p=[0.35, 0.3, 0.2, 0.15]))
+        kind = int(rng.choice(len(CARS), p=CAR_SHARE))
         paint = int(rng.integers(0, PAINTS))
         out.append([round(x, 2), round(y, 2), round(float(G.sample(h, x, y)), 2), round(facing_yaw(heading), 1), kind, paint])
         i, j = int(round(x)), int(round(y))

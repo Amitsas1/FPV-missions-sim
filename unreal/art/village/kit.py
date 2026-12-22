@@ -882,59 +882,258 @@ def yard_wall(name, m):
     return mb.build(name)
 
 
+def oface(mb, pts, m, inside):
+    """A face whose normal points away from the point inside."""
+    p = np.array(pts, float)
+    n = newell(p)
+    if np.dot(n, p.mean(axis=0) - np.array(inside, float)) < 0:
+        pts = pts[::-1]
+    mb.face(pts, m)
+
+
+def loft(mb, stations, m, c_top=0.07, c_bot=0.04):
+    """A rounded car body: stations (y, z bottom, z top, half width) from front to back, a chamfered ring at each."""
+    rings = []
+    for y, zb, zt, hw in stations:
+        ct, cb = min(c_top, (zt - zb) * 0.3), min(c_bot, (zt - zb) * 0.2)
+        rings.append([(-hw + cb, y, zb), (hw - cb, y, zb), (hw, y, zb + cb), (hw, y, zt - ct * 1.4), (hw - ct * 0.5, y, zt - ct * 0.45),
+                      (hw - ct * 1.4, y, zt), (-hw + ct * 1.4, y, zt), (-hw + ct * 0.5, y, zt - ct * 0.45), (-hw, y, zt - ct * 1.4), (-hw, y, zb + cb)])
+    for a, b, sa, sb in zip(rings, rings[1:], stations, stations[1:]):
+        inside = (0.0, (sa[0] + sb[0]) / 2, (sa[1] + sa[2]) / 2)
+        for k in range(len(a)):
+            k2 = (k + 1) % len(a)
+            oface(mb, [a[k], a[k2], b[k2], b[k]], m, inside)
+    for ring, st, dy in ((rings[0], stations[0], 1), (rings[-1], stations[-1], -1)):
+        oface(mb, ring, m, (0.0, st[0] + dy, (st[1] + st[2]) / 2))
+
+
+# kind: length, width, wheelbase, wheel radius, front overhang, body stations (s from the nose, z bottom, z top, width scale),
+# cabin (s front, s back, belt z, roof z, front rake, back rake, inset), door seams, lights
+CAR_SPECS = {
+    # an old three-box saloon, the village taxi: long bonnet, chrome bumpers, square lamps
+    "sedan": dict(L=4.72, W=1.79, wb=2.8, wr=0.32, fo=0.95, body=[(0, 0.36, 0.72, 0.95), (0.07, 0.3, 0.8, 0.99), (0.9, 0.3, 0.86, 1.0),
+                  (1.75, 0.3, 0.93, 1.0), (3.6, 0.3, 0.95, 1.0), (4.6, 0.32, 0.9, 0.99), (4.72, 0.38, 0.8, 0.95)],
+                  cab=(1.75, 3.62, 0.93, 1.42, 0.62, 0.5, 0.14), seams=(1.8, 2.75, 3.6), lamps="square", chrome=True),
+    # an old boxy hatchback
+    "hatch": dict(L=3.86, W=1.63, wb=2.4, wr=0.29, fo=0.72, body=[(0, 0.34, 0.66, 0.95), (0.07, 0.28, 0.74, 0.99), (1.05, 0.28, 0.84, 1.0),
+                  (3.6, 0.28, 0.88, 1.0), (3.86, 0.32, 0.84, 0.96)],
+                  cab=(1.05, 3.82, 0.86, 1.38, 0.55, 0.14, 0.12), seams=(1.1, 2.45), lamps="round", chrome=False),
+    # the farmer's pickup: one row of seats, a long open bed
+    "pickup": dict(L=4.7, W=1.69, wb=2.85, wr=0.34, fo=0.85, body=[(0, 0.44, 0.8, 0.95), (0.07, 0.4, 0.92, 0.99), (1.1, 0.4, 0.98, 1.0),
+                   (2.45, 0.4, 1.0, 1.0)], cab=(1.1, 2.45, 1.0, 1.62, 0.5, 0.04, 0.1), seams=(1.15, 2.4), lamps="square", chrome=True,
+                   bed=(2.5, 4.7)),
+    "pickup_dc": dict(L=4.95, W=1.72, wb=3.0, wr=0.35, fo=0.88, body=[(0, 0.45, 0.82, 0.95), (0.07, 0.42, 0.94, 0.99), (1.1, 0.42, 1.0, 1.0),
+                      (3.2, 0.42, 1.02, 1.0)], cab=(1.1, 3.2, 1.02, 1.66, 0.5, 0.04, 0.1), seams=(1.15, 2.2, 3.15), lamps="square", chrome=False,
+                      bed=(3.25, 4.95)),
+    "pickup_load": dict(L=4.7, W=1.69, wb=2.85, wr=0.34, fo=0.85, body=[(0, 0.44, 0.8, 0.95), (0.07, 0.4, 0.92, 0.99), (1.1, 0.4, 0.98, 1.0),
+                        (2.45, 0.4, 1.0, 1.0)], cab=(1.1, 2.45, 1.0, 1.62, 0.5, 0.04, 0.1), seams=(1.15, 2.4), lamps="square", chrome=False,
+                        bed=(2.5, 4.7), load=True),
+    # an old cab-over minibus
+    "van": dict(L=4.6, W=1.69, wb=2.4, wr=0.3, fo=0.75, body=[(0, 0.35, 0.95, 0.96), (0.06, 0.3, 1.05, 0.99), (0.35, 0.3, 1.08, 1.0),
+                (4.55, 0.3, 1.08, 1.0), (4.6, 0.35, 1.02, 0.97)], cab=(0.06, 4.6, 1.08, 1.95, 0.4, 0.03, 0.05), seams=(1.2, 2.0, 2.9),
+                lamps="low", chrome=False),
+}
+
+
 def car(name, kind):
-    """A parked car or small truck as seen in a Lebanese village: front to -y, wheels on z = 0. The body's
-    slot is 'paint' (level.py gives each car its own colour)."""
+    """A parked car or small truck as on a village road: front to -y, wheels on z = 0. The body's slot is
+    'paint' (level.py gives each car its own colour). Rounded bodies, wheels in their arches, glass, chrome."""
+    sp = CAR_SPECS[kind]
     mb = MB()
-    W, Lc = {"sedan": (1.76, 4.5), "hatch": (1.7, 3.9), "pickup": (1.72, 4.6), "van": (1.9, 4.9)}[kind]
-    x0, x1, y0, y1 = -W / 2, W / 2, -Lc / 2, Lc / 2
-    sill = 0.3
-    wr, wy = 0.32, Lc / 2 - (0.85 if kind != "van" else 0.95)
-
-    def cabin(cy0, cy1, z0, z1, rake_f, rake_b, inset=0.17, back_glass=True):
-        bot = [(x0 + 0.05, cy0, z0), (x1 - 0.05, cy0, z0), (x1 - 0.05, cy1, z0), (x0 + 0.05, cy1, z0)]
-        top = [(x0 + inset, cy0 + rake_f, z1), (x1 - inset, cy0 + rake_f, z1), (x1 - inset, cy1 - rake_b, z1), (x0 + inset, cy1 - rake_b, z1)]
-        prism(mb, bot, top, ["glass", "glass", "glass" if back_glass else "paint", "glass"], "paint")
-        # pillars and the roof edge, so the glass reads as windows
-        for yy in (cy0 + rake_f / 2, (cy0 + cy1) / 2, cy1 - rake_b / 2):
-            for xs in (x0 + 0.04, x1 - 0.12):
-                mb.box(xs, xs + 0.08, yy - 0.05, yy + 0.05, z0, z1 - 0.02, "paint")
-
-    if kind == "van":
-        mb.box(x0, x1, y0 + 0.9, y1, sill, 1.25, "paint")
-        mb.box(x0, x1, y0 + 0.15, y0 + 0.9, sill, 0.95, "paint")
-        prism(mb, [(x0, y0 + 0.9, 1.25), (x1, y0 + 0.9, 1.25), (x1, y1, 1.25), (x0, y1, 1.25)],
-              [(x0 + 0.04, y0 + 1.3, 2.0), (x1 - 0.04, y0 + 1.3, 2.0), (x1 - 0.04, y1, 2.0), (x0 + 0.04, y1, 2.0)],
-              ["glass", "glass", "paint", "glass"], "paint")
-        mb.face([(x0 + 0.04, y0 + 0.9, 0.95), (x1 - 0.04, y0 + 0.9, 0.95), (x1 - 0.04, y0 + 0.9, 1.25), (x0 + 0.04, y0 + 0.9, 1.25)], "paint")
-        mb.box(x0 - 0.01, x1 + 0.01, y0 + 2.2, y1 - 0.05, 1.28, 1.97, "paint")  # the windowless load bay
-    elif kind == "pickup":
-        cab1 = y0 + 2.2
-        mb.box(x0, x1, y0 + 0.1, cab1, sill, 0.95, "paint")
-        mb.face([(x0, y0 + 0.1, 0.95), (x1, y0 + 0.1, 0.95), (x1, y0 + 0.7, 0.98), (x0, y0 + 0.7, 0.98)], "paint")
-        cabin(y0 + 0.9, cab1, 0.95, 1.7, 0.45, 0.05, back_glass=False)
-        # the open bed: floor and low sides
-        mb.box(x0, x1, cab1 + 0.05, y1, sill + 0.15, 0.75, "paint")
-        for a0, a1, b0, b1 in ((x0, x0 + 0.06, cab1 + 0.05, y1), (x1 - 0.06, x1, cab1 + 0.05, y1), (x0, x1, y1 - 0.06, y1)):
-            mb.box(a0, a1, b0, b1, 0.75, 1.15, "paint")
-    else:
-        mb.box(x0, x1, y0 + 0.1, y1 - 0.1, sill, 0.88, "paint")
-        mb.face([(x0, y0 + 0.1, 0.88), (x1, y0 + 0.1, 0.88), (x1, y0 + 0.9, 0.93), (x0, y0 + 0.9, 0.93)], "paint")  # the hood's nose
-        if kind == "sedan":
-            cabin(y0 + 1.25, y1 - 0.95, 0.88, 1.43, 0.55, 0.45)
+    L, Wd, wr = sp["L"], sp["W"], sp["wr"]
+    hw = Wd / 2
+    Y = lambda s: -L / 2 + s  # noqa: E731  (s: metres from the nose)
+    loft(mb, [(Y(s), zb, zt, hw * k) for s, zb, zt, k in sp["body"]], "paint")
+    # the glasshouse: glass all round, pillars and the roof in paint
+    c0, c1, belt, roof, rf, rb, inset = sp["cab"]
+    xb, xt = hw - 0.03, hw - inset - 0.03
+    bot = [(-xb, Y(c0), belt), (xb, Y(c0), belt), (xb, Y(c1), belt), (-xb, Y(c1), belt)]
+    top = [(-xt, Y(c0 + rf), roof), (xt, Y(c0 + rf), roof), (xt, Y(c1 - rb), roof), (-xt, Y(c1 - rb), roof)]
+    prism(mb, bot, top, ["glass", "glass", "glass", "glass"], "paint")
+    mb.box(-xt - 0.02, xt + 0.02, Y(c0 + rf) - 0.03, Y(c1 - rb) + 0.03, roof - 0.01, roof + 0.035, "paint")  # the roof skin, a lip over the glass
+    # pillars: (s at the belt, s at the roof, half width); the middle ones stand at the door seams
+    posts = [(c0, c0 + rf, 0.05), (c1, c1 - rb, 0.06)] + [(q, q, 0.035) for q in sp["seams"] if c0 + rf + 0.1 < q < c1 - rb - 0.1]
+    for sb, st, w2 in posts:
+        for sx in (-1, 1):
+            xo, xi = sx * (xb + 0.005), sx * (xt + 0.005)
+            oface(mb, [(xo, Y(sb) - w2, belt), (xo, Y(sb) + w2, belt), (xi, Y(st) + w2, roof), (xi, Y(st) - w2, roof)], "paint", (0, Y(sb), belt))
+    # door seams and the rubbing strip, the wheel arches dark round the tyres
+    zb_body = sp["body"][2][1]
+    for sx in (-1, 1):
+        x = sx * (hw + 0.004)
+        for s in sp["seams"]:
+            oface(mb, [(x, Y(s) - 0.006, zb_body + 0.06), (x, Y(s) + 0.006, zb_body + 0.06), (x, Y(s) + 0.006, belt - 0.03), (x, Y(s) - 0.006, belt - 0.03)], "tyre", (0, Y(s), 0.6))
+        oface(mb, [(x, Y(0.25), belt - 0.22), (x, Y(sp["body"][-1][0] - 0.25 if "bed" not in sp else sp["bed"][1] - 0.2), belt - 0.22),
+                   (x, Y(sp["body"][-1][0] - 0.25 if "bed" not in sp else sp["bed"][1] - 0.2), belt - 0.18), (x, Y(0.25), belt - 0.18)],
+              "chrome" if sp["chrome"] else "tyre", (0, 0, 0.6))
+    axles = (Y(sp["fo"]), Y(sp["fo"] + sp["wb"]))
+    for yw in axles:
+        for sx in (-1, 1):
+            x = sx * (hw + 0.006)
+            ra = wr + 0.07
+            arc = [(x, yw + ra * math.cos(t), wr + ra * math.sin(t)) for t in np.linspace(0, math.pi, 13)]
+            oface(mb, arc + [(x, yw - ra, zb_body - 0.02), (x, yw + ra, zb_body - 0.02)], "tyre", (0, yw, wr))
+            # the tyre stands a little proud of the arch, a steel rim and a chrome cap in it
+            xa, xb2 = sorted((sx * (hw - 0.18), sx * (hw + 0.012)))
+            mb.cylinder(yw, wr, xa, xb2, wr, "tyre", segs=20, axis="x")
+            xr = sx * (hw + 0.013)
+            mb.cylinder(yw, wr, min(xr, xr + sx * 0.008), max(xr, xr + sx * 0.008), wr * 0.6, "metal", segs=16, axis="x")
+            xc = sx * (hw + 0.021)
+            mb.cylinder(yw, wr, min(xc, xc + sx * 0.02), max(xc, xc + sx * 0.02), wr * 0.25, "chrome", segs=10, axis="x")
+    # the open bed of a pickup: floor, sides, the tailgate, a step bumper
+    if "bed" in sp:
+        b0, b1 = sp["bed"]
+        zf, ztop = sp["body"][2][1] + 0.38, sp["body"][-1][2] + 0.2
+        mb.box(-hw, hw, Y(b0), Y(b1), zf - 0.05, zf, "paint")
+        mb.box(-hw, hw, Y(b0), Y(b1), sp["body"][2][1], zf - 0.05, "paint", skip=("+z",))
+        for x0, x1 in ((-hw, -hw + 0.05), (hw - 0.05, hw)):
+            mb.box(x0, x1, Y(b0), Y(b1), zf, ztop, "paint")
+            mb.box(x0 - 0.01, x1 + 0.01, Y(b0), Y(b1), ztop, ztop + 0.03, "tyre", skip=("-z",))
+        mb.box(-hw + 0.05, hw - 0.05, Y(b0), Y(b0) + 0.05, zf, ztop, "paint")
+        mb.box(-hw + 0.05, hw - 0.05, Y(b1) - 0.05, Y(b1), zf, ztop - 0.02, "paint")
+        mb.box(-hw + 0.05, hw - 0.05, Y(b1) - 0.06, Y(b1) - 0.04, ztop - 0.14, ztop - 0.1, "chrome")
+        mb.box(-hw + 0.05, hw - 0.05, Y(b1), Y(b1) + 0.12, sp["body"][2][1] + 0.02, sp["body"][2][1] + 0.16, "chrome" if sp["chrome"] else "tyre")
+        for x0, x1 in ((-hw + 0.08, -hw + 0.3), (hw - 0.3, hw - 0.08)):
+            mb.box(x0, x1, Y(b1) - 0.005, Y(b1) + 0.01, ztop - 0.4, ztop - 0.15, "taillight")
+        if sp.get("load"):
+            # what a farmer carries: crates of produce, a gas bottle, a sack
+            for i, (x, y) in enumerate(((-0.4, 0.35), (0.12, 0.35), (-0.4, 0.95), (0.25, 1.05))):
+                mb.box(x, x + 0.5, Y(b0) + y, Y(b0) + y + 0.35, zf, zf + 0.3, "wood")
+                if i < 2:
+                    mb.box(x + 0.02, x + 0.48, Y(b0) + y + 0.02, Y(b0) + y + 0.33, zf + 0.3, zf + 0.6, "wood")
+            mb.cylinder(0.55, Y(b1) - 0.45, zf, zf + 0.62, 0.15, "shutter_blue", segs=12)
+            mb.cylinder(0.55, Y(b1) - 0.45, zf + 0.62, zf + 0.7, 0.05, "metal", segs=8)
+            mb.box(-0.55, 0.05, Y(b1) - 0.7, Y(b1) - 0.15, zf, zf + 0.28, "white")
+    # bumpers, grille, lamps, plates, mirrors
+    nose = sp["body"][0]
+    yf, yr = Y(0), Y(sp["body"][-1][0])
+    bm = "chrome" if sp["chrome"] else "tyre"
+    zbb = nose[1]
+    mb.box(-hw + 0.02, hw - 0.02, yf - 0.07, yf + 0.12, zbb, zbb + 0.14, bm)
+    if "bed" not in sp:
+        mb.box(-hw + 0.02, hw - 0.02, yr - 0.12, yr + 0.07, sp["body"][-1][1], sp["body"][-1][1] + 0.14, bm)
+        mb.box(-0.26, 0.26, yr + 0.07, yr + 0.08, sp["body"][-1][1] + 0.16, sp["body"][-1][1] + 0.27, "white")
+        for sx in (-1, 1):
+            xa, xb2 = sorted((sx * (hw - 0.08), sx * (hw - 0.42)))
+            mb.box(xa, xb2, yr - 0.01, yr + 0.015, sp["body"][-1][2] - 0.2, sp["body"][-1][2] - 0.04, "taillight")
+    mb.box(-0.26, 0.26, yf - 0.085, yf - 0.07, zbb + 0.01, zbb + 0.12, "white")
+    zl = nose[1] + 0.2
+    gm = "chrome" if sp["chrome"] else "tyre"
+    gt = min(nose[2] - 0.05, zl + 0.26)
+    mb.box(-0.3, 0.3, yf - 0.012, yf + 0.03, zl, gt, "tyre")
+    mb.box(-0.31, 0.31, yf - 0.018, yf + 0.03, gt - 0.01, gt + 0.015, gm)
+    for k in range(4):
+        z = zl + (gt - zl) * (k + 0.5) / 4
+        mb.box(-0.29, 0.29, yf - 0.016, yf - 0.012, z - 0.008, z + 0.008, gm)
+    for sx in (-1, 1):
+        if sp["lamps"] == "round":
+            mb.cylinder(sx * (hw - 0.27), zl + 0.1, yf - 0.02, yf + 0.03, 0.085, "lens", segs=14, axis="y")
+            mb.cylinder(sx * (hw - 0.27), zl + 0.1, yf - 0.024, yf - 0.02, 0.095, "chrome", segs=14, axis="y")
         else:
-            cabin(y0 + 1.05, y1 - 0.2, 0.88, 1.5, 0.55, 0.15)
-    # bumpers, lights, wheels
-    mb.box(x0 + 0.02, x1 - 0.02, y0, y0 + 0.12, 0.25, 0.5, "frame")
-    mb.box(x0 + 0.02, x1 - 0.02, y1 - 0.12, y1, 0.25, 0.5, "frame")
-    for xs in (x0 + 0.12, x1 - 0.42):
-        mb.box(xs, xs + 0.3, y0 + 0.08, y0 + 0.11, 0.62, 0.78, "white")
-        mb.box(xs, xs + 0.3, y1 - 0.11, y1 - 0.08, 0.6, 0.76, "taillight")
-    for yy in (-wy, wy):
-        for xa, xb in ((x0 - 0.01, x0 + 0.22), (x1 - 0.22, x1 + 0.01)):
-            mb.cylinder(yy, wr, xa, xb, wr, "tyre", segs=14, axis="x")
-            hub = xa - 0.005 if xa < 0 else xb + 0.005
-            mb.cylinder(yy, wr, min(hub, hub + 0.01), max(hub, hub + 0.01), 0.17, "metal", segs=10, axis="x")
+            za, zb2 = (zl - 0.02, zl + 0.1) if sp["lamps"] == "low" else (zl + 0.02, nose[2] - 0.06)
+            xa, xb2 = sorted((sx * 0.34, sx * (hw - 0.07)))
+            mb.box(xa, xb2, yf - 0.02, yf + 0.03, za, zb2, "lens")
+            mb.box(xa - 0.01, xb2 + 0.01, yf - 0.016, yf + 0.03, za - 0.012, zb2 + 0.012, gm)
+        # the mirror on its arm by the windscreen
+        xm = sx * (hw + 0.05)
+        ym = Y(c0 + rf * 0.8)
+        mb.box(min(xm, sx * hw), max(xm, sx * hw), ym - 0.02, ym + 0.02, belt + 0.06, belt + 0.09, "tyre")
+        mb.box(min(xm, xm + sx * 0.1), max(xm, xm + sx * 0.1), ym - 0.03, ym + 0.03, belt + 0.04, belt + 0.18, "tyre")
+    # underneath: dark, so the car does not glow from below
+    mb.box(-hw + 0.1, hw - 0.1, Y(0.3), Y(L - 0.3), 0.18, zb_body, "tyre", skip=("+z",))
+    return mb.build(name)
+
+
+def stair(name, st):
+    """Steps up to a front door (layout.house_access): origin at the door on the floor, x along the front
+    wall, -y out from it. A concrete or stone landing at the door, then steps straight out (kind front), along
+    the wall (side) or in two flights with a turning landing (side, over 21 steps); solid to below the ground,
+    an iron railing on every open edge higher than a step or two."""
+    mb = MB()
+    m = st["mat"]
+    n, sd, hw = st["n"], st["side"], st["hw"]
+    R, T = 0.17, 0.28
+    drop = n * R
+    base = -(drop + 1.2)
+    deep = 1.4
+
+    def block(xa, xb, ya, yb, top):
+        mb.box(min(xa, xb), max(xa, xb), min(ya, yb), max(ya, yb), base, top, m, skip=("-z",))
+
+    def rail(pts, bars):
+        """An iron handrail along pts (x, y, z of the rail top), with balusters down to their tread (bars: x, y, z0, z1)."""
+        for (x0, y0, z0), (x1, y1, z1) in zip(pts, pts[1:]):
+            dx, dy = x1 - x0, y1 - y0
+            ln = math.hypot(dx, dy)
+            if ln < 1e-3:
+                continue
+            nx, ny = -dy / ln * 0.022, dx / ln * 0.022
+            a = [(x0 + nx, y0 + ny), (x1 + nx, y1 + ny), (x1 - nx, y1 - ny), (x0 - nx, y0 - ny)]
+            zs = [z0, z1, z1, z0]
+            top = [(p[0], p[1], z + 0.02) for p, z in zip(a, zs)]
+            bot = [(p[0], p[1], z - 0.02) for p, z in zip(a, zs)]
+            c = ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+            for i in range(4):
+                j = (i + 1) % 4
+                oface(mb, [bot[i], bot[j], top[j], top[i]], "iron", c)
+            oface(mb, top, "iron", (c[0], c[1], c[2] - 1))
+            oface(mb, bot, "iron", (c[0], c[1], c[2] + 1))
+        for x, y, z0, z1 in bars:
+            mb.box(x - 0.009, x + 0.009, y - 0.009, y + 0.009, z0, z1, "iron", skip=("-z",))
+
+    H = 0.95  # rail height over the treads
+    if st["kind"] == "front":
+        # a landing (the whole front for a shop) and steps straight out from its middle
+        block(-hw, hw, -deep, 0.05, 0.0)
+        sw = min(hw, 1.2)
+        for k in range(1, n):
+            block(-sw, sw, -deep - (k - 1) * T, -deep - k * T, -k * R)
+        if drop > 0.7:
+            ye = -deep - (n - 1) * T
+            for sx in (-1, 1):
+                x = sx * (sw - 0.04)
+                pts = [(x, -deep, H)] + [(x, -deep - (k - 0.5) * T, -k * R + H) for k in range(1, n)]
+                bars = [(x, -deep - (k - 0.5) * T, -k * R, -k * R + H) for k in range(1, n)]
+                rail(pts, bars)
+                # along the landing's front edge, out to its end
+                xe = sx * (hw - 0.04)
+                rail([(x, -deep + 0.04, H), (xe, -deep + 0.04, H), (xe, 0.0, H)],
+                     [(x + (xe - x) * t, -deep + 0.04, 0.0, H) for t in np.linspace(0, 1, max(2, int(abs(xe - x) / 0.13)))])
+        return mb.build(name)
+    # along the wall (x toward the side sd), then if long, back again further out
+    block(-0.9, 0.9, -deep, 0.05, 0.0)
+    two = n > 21
+    n1 = n // 2 if two else n - 1
+    x0 = 0.9
+    tops = []
+    for k in range(1, n1 + 1):
+        xa, xb = sd * (x0 + (k - 1) * T), sd * (x0 + k * T)
+        if two and k == n1:
+            break
+        block(xa, xb, -deep, -0.05, -k * R)
+        tops.append(((xa + xb) / 2, -k * R))
+    rail_pts = [(-sd * 0.86, 0.0, H), (-sd * 0.86, -deep + 0.04, H), (sd * 0.9, -deep + 0.04, H)]
+    rail_bars = [(-sd * 0.86, y, 0.0, H) for y in np.linspace(-0.1, -deep + 0.04, 10)]
+    rail_bars += [(x, -deep + 0.04, 0.0, H) for x in np.linspace(-sd * 0.86, sd * 0.9, 14)]
+    rail_pts += [(x, -deep + 0.04, z + H) for x, z in tops]
+    rail_bars += [(x, -deep + 0.04, z, z + H) for x, z in tops]
+    if two:
+        # the turning landing, then the second flight back toward the door, a flight's width further out
+        xm0 = x0 + (n1 - 1) * T
+        zm = -(n1 - 1) * R - R
+        block(sd * xm0, sd * (xm0 + 1.3), -2 * deep, -0.05, zm)
+        rail_pts += [(sd * (xm0 + 0.05), -deep + 0.04, zm + H)]
+        outer = [(sd * (xm0 + 1.26), -0.05, zm + H), (sd * (xm0 + 1.26), -2 * deep + 0.04, zm + H), (sd * xm0, -2 * deep + 0.04, zm + H)]
+        bars2 = [(sd * (xm0 + 1.26), y, zm, zm + H) for y in np.linspace(-0.1, -2 * deep + 0.04, 18)]
+        bars2 += [(sd * x, -2 * deep + 0.04, zm, zm + H) for x in np.linspace(xm0, xm0 + 1.26, 9)]
+        for j in range(1, n - n1):
+            xa, xb = sd * (xm0 - (j - 1) * T), sd * (xm0 - j * T)
+            z = zm - j * R
+            block(xa, xb, -2 * deep, -deep - 0.02, z)
+            outer.append(((xa + xb) / 2, -2 * deep + 0.04, z + H))
+            bars2.append(((xa + xb) / 2, -2 * deep + 0.04, z, z + H))
+        rail(outer, bars2)
+    rail(rail_pts, rail_bars)
     return mb.build(name)
 
 
@@ -1237,7 +1436,15 @@ export(cypress("Cypress", np.random.default_rng(5)), "cypress.glb")
 export(pole("Pole"), "pole.glb")
 export(yard_wall("YardWallBlock", "block"), "yard_wall_block.glb")
 export(yard_wall("YardWallStone", "stone"), "yard_wall_stone.glb")
-for kind in ("sedan", "hatch", "pickup", "van"):
+# the steps up to the front doors the slope left above the ground, one mesh per shape in use
+stairs = {}
+for hs in layout["houses"]:
+    if hs.get("stair"):
+        stairs.setdefault(L.stair_name(hs["stair"]), hs["stair"])
+for nm, st in sorted(stairs.items()):
+    export(stair(nm, st), f"{nm}.glb")
+print(f"KIT stairs: {len(stairs)}")
+for kind in CAR_SPECS:
     export(car(f"Car_{kind}", kind), f"car_{kind}.glb")
 export(greenhouse("GreenhouseA", "plastic"), "greenhouse_a.glb")
 export(greenhouse("GreenhouseB", "plastic_old"), "greenhouse_b.glb")
