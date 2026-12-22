@@ -714,9 +714,10 @@ def sky_and_light():
     pp = spawn(unreal.PostProcessVolume, unreal.Vector(0, 0, 0), label="PostProcess", folder="Village/Sky")
     pp.set_editor_property("unbound", True)
     s = pp.get_editor_property("settings")
-    # EV100 range: sunlit village 12.5-15.5; down to 6 so the camera opens up inside the open houses, as a real one does
-    # (most rooms have no lamp: only the daylight through the windows)
-    for k, v in (("auto_exposure_min_brightness", 6.0), ("auto_exposure_max_brightness", 15.5), ("auto_exposure_bias", 0.0),
+    # EV100 range: sunlit village 12.5-15.5; down to 4 so the camera opens up inside the open houses, as a real one does,
+    # and quickly (3 stops a second, not 1): a drone flies through a window in a moment
+    for k, v in (("auto_exposure_min_brightness", 4.0), ("auto_exposure_max_brightness", 15.5), ("auto_exposure_bias", 0.0),
+                 ("auto_exposure_speed_down", 3.0), ("auto_exposure_speed_up", 4.0),
                  ("bloom_intensity", 0.35), ("vignette_intensity", 0.3), ("motion_blur_amount", 0.0),
                  ("scene_fringe_intensity", 0.25), ("film_grain_intensity", 0.08)):
         try:
@@ -819,13 +820,15 @@ def furnish_open_houses(layout, ph):
             n_props += 1
         # the plain rooms: a few pieces, different in every house; a quarter of the rooms stay empty
         n_props += sparse_furniture(layout, h, i, v.get("spots", []), ph, folder)
-        for x, y, z, radius, candela, colour in v["lights"]:
+        for x, y, z, radius, candela, colour, *shadows in v["lights"]:
             lamp = spawn(unreal.PointLight, house_point(layout, h, x, y, z), label=f"Lamp_{i:03d}", folder=folder)
             lc = lamp.get_component_by_class(unreal.PointLightComponent)
             lc.set_mobility(unreal.ComponentMobility.MOVABLE)
             setp(lc, intensity_units=unreal.LightUnits.CANDELAS)
             setp(lc, intensity=float(candela), attenuation_radius=float(radius) * 100.0, source_radius=4.0, use_temperature=False)
             lc.set_light_color(unreal.LinearColor(*colour, 1.0))
+            if shadows and not shadows[0]:
+                lc.set_cast_shadows(False)
             n_lights += 1
         if h["variant"] not in shown:
             shown.add(h["variant"])

@@ -425,8 +425,8 @@ class Out:
         """yaw: degrees, counter-clockwise seen from above; 0 = the model's front faces -Y (the house front)."""
         self.props.append([key, round(float(x), 3), round(float(y), 3), round(float(z), 3), round(float(yaw), 1)])
 
-    def light(self, x, y, z, radius, candela, colour=(1.0, 0.85, 0.65)):
-        self.lights.append([round(float(x), 3), round(float(y), 3), round(float(z), 3), radius, candela, list(colour)])
+    def light(self, x, y, z, radius, candela, colour=(1.0, 0.85, 0.65), shadows=True):
+        self.lights.append([round(float(x), 3), round(float(y), 3), round(float(z), 3), radius, candela, list(colour), shadows])
 
     def cam(self, name, x, y, z, tx, ty, tz):
         names = {c[0] for c in self.cams}
@@ -464,6 +464,8 @@ def furnish(mb, r, rng, out, hid):
             out.spot("corner", x, y, z, rng.uniform(0, 360), r.name)
         if W > 4 and Dp > 4:
             out.spot("centre", r.cx + rng.uniform(-0.5, 0.5), r.cy + rng.uniform(-0.5, 0.5), z, rng.uniform(0, 360), r.name)
+        # no lamp: a soft shadowless fill, the daylight a real room gets off the sunlit ground and walls
+        out.light(r.cx, r.cy, r.z1 - 0.6, max(W, Dp) * 0.75, 12, (1.0, 0.95, 0.88), shadows=False)
         if z < 1.0:
             out.cam(style, r.x0 + 0.9, r.y0 + 0.9, z + 1.5, r.x1 - 0.8, r.y1 - 0.6, z + 0.9)
     elif style == "diwan":
