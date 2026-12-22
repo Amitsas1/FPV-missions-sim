@@ -655,7 +655,7 @@ def build(out_dir, preview=False):
 
     # --- the start: on the square, facing down the slope to the sea (west)
     start = dict(x=CENTER[0] - 6, y=CENTER[1] - 2, z=sq_z, yaw=-90.0)
-    tour = tour_cameras(G, h, start)
+    tour = tour_cameras(G, h, start, houses, scatter["car"])
 
     # --- write
     hmax, hmin = float(h.max()), float(h.min())
@@ -1454,7 +1454,7 @@ def pole_top(p, off):
     return [round(p[0] + ax * off, 2), round(p[1] + ay * off, 2), round(p[2] + POLE_HEIGHT - 0.35, 2)]
 
 
-def tour_cameras(G, h, start):
+def tour_cameras(G, h, start, houses=(), cars=()):
     """Viewpoints for the screenshot tour: [name, x, y, z, yaw, pitch] (Unreal yaw and pitch, degrees)."""
     def cam(name, x, y, above, look_x, look_y, look_z_above):
         z = float(G.sample(h, x, y)) + above
@@ -1466,6 +1466,22 @@ def tour_cameras(G, h, start):
         return dict(name=name, x=round(x, 2), y=round(y, 2), z=round(z, 2), yaw=round(yaw, 2), pitch=round(pitch, 2))
 
     cx, cy = CENTER
+    extra = []
+    # a house's steps up to its door, seen from out in front and to the side the flight runs down to
+    steps = [hs for hs in houses if hs.get("stair") and hs["stair"]["kind"] == "side" and 9 <= hs["stair"]["n"] <= 16]
+    if steps:
+        hs = min(steps, key=lambda o: abs(math.hypot(o["x"] - cx, o["y"] - cy) - 90))
+        d, f, sd = KIT[hs["kit"]]["d"], hs["f"], hs["stair"]["side"]
+        fx, fy, sx, sy = math.cos(f), math.sin(f), -math.sin(f) * sd, math.cos(f) * sd
+        door = (hs["x"] + fx * d / 2, hs["y"] + fy * d / 2)
+        extra.append(cam("09_steps", door[0] + fx * 10 + sx * 5, door[1] + fy * 10 + sy * 5, 3.0,
+                         door[0] + sx * 2, door[1] + sy * 2, 1.0))
+    # a farmer's pickup at the roadside, from its front quarter
+    picks = [c for c in cars if c[4] in (2, 5)]
+    if picks:
+        c = min(picks, key=lambda o: math.hypot(o[0] - cx, o[1] - cy))
+        hd = -math.radians(c[3])
+        extra.append(cam("09_pickup", c[0] + 5.5 * math.cos(hd + 0.7), c[1] + 5.5 * math.sin(hd + 0.7), 1.7, c[0], c[1], 0.6))
     return [
         cam("01_square", cx - 14, cy - 6, 1.6, cx + 36, cy - 4, 8),
         cam("02_over_village", cx - 230, cy - 120, 70, cx + 20, cy + 20, 0),
@@ -1475,7 +1491,9 @@ def tour_cameras(G, h, start):
         cam("06_ravine", 380, 205, 25, 620, 230, 10),
         cam("07_ridge", 880, 760, 30, 560, 540, 0),
         cam("08_farms", cx + 160, cy - 330, 45, cx - 20, cy - 120, 0),
-    ]
+    ] + extra
+
+
 
 
 # ------------------------------------------------------------------ files

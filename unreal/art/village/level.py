@@ -718,9 +718,9 @@ def sky_and_light():
     pp = spawn(unreal.PostProcessVolume, unreal.Vector(0, 0, 0), label="PostProcess", folder="Village/Sky")
     pp.set_editor_property("unbound", True)
     s = pp.get_editor_property("settings")
-    # EV100 range: sunlit village 12.5-15.5; down to 4 so the camera opens up inside the open houses, as a real one does,
+    # EV100 range: sunlit village 12.5-15.5; down to 2.5 so the camera opens up inside the open houses, as a real one does,
     # and quickly (3 stops a second, not 1): a drone flies through a window in a moment
-    for k, v in (("auto_exposure_min_brightness", 4.0), ("auto_exposure_max_brightness", 15.5), ("auto_exposure_bias", 0.0),
+    for k, v in (("auto_exposure_min_brightness", 2.5), ("auto_exposure_max_brightness", 15.5), ("auto_exposure_bias", 0.0),
                  ("auto_exposure_speed_down", 3.0), ("auto_exposure_speed_up", 4.0),
                  # meter on the middle of the picture's brightness, not on a bright window in a dark room
                  ("auto_exposure_low_percent", 40.0), ("auto_exposure_high_percent", 85.0),
