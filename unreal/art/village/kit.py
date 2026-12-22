@@ -156,6 +156,8 @@ class MB:
             me.materials.append(mat(m))
         if smooth:
             import bmesh
+            me.validate()  # its edges made first: bmesh reads them
+            me.update()
             bm = bmesh.new()
             bm.from_mesh(me)
             bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-4)
