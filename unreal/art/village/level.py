@@ -718,6 +718,10 @@ def sky_and_light():
     # and quickly (3 stops a second, not 1): a drone flies through a window in a moment
     for k, v in (("auto_exposure_min_brightness", 4.0), ("auto_exposure_max_brightness", 15.5), ("auto_exposure_bias", 0.0),
                  ("auto_exposure_speed_down", 3.0), ("auto_exposure_speed_up", 4.0),
+                 # meter on the middle of the picture's brightness, not on a bright window in a dark room
+                 ("auto_exposure_low_percent", 40.0), ("auto_exposure_high_percent", 85.0),
+                 # local exposure, as a phone camera's HDR: a room seen with bright windows keeps its walls readable
+                 ("local_exposure_shadow_contrast_scale", 0.7), ("local_exposure_highlight_contrast_scale", 0.75),
                  ("bloom_intensity", 0.35), ("vignette_intensity", 0.3), ("motion_blur_amount", 0.0),
                  ("scene_fringe_intensity", 0.25), ("film_grain_intensity", 0.08)):
         try:

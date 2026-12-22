@@ -447,6 +447,9 @@ def furnish(mb, r, rng, out, hid):
     ceiling(mb, r, f["ceiling"], rng)
     out.room(r)
     W, Dp = r.x1 - r.x0, r.y1 - r.y0
+    # every room: a soft shadowless fill, the daylight a real room gets through its windows off the sunlit
+    # ground and walls (some 20-60 lux), which Lumen gives only in part through thick walls and small windows
+    out.light(r.cx, r.cy, r.z1 - 0.6, max(W, Dp) * 0.8, 80 if r.style == "ruin" else 250, (1.0, 0.95, 0.88), shadows=False)
     hang = r.z1 - (0.22 if f["ceiling"] not in (None, "beams") else 0.0) - (0.18 if f["ceiling"] == "beams" else 0.0)
     style = r.style
     if style in ("plain", "bare"):
@@ -464,8 +467,6 @@ def furnish(mb, r, rng, out, hid):
             out.spot("corner", x, y, z, rng.uniform(0, 360), r.name)
         if W > 4 and Dp > 4:
             out.spot("centre", r.cx + rng.uniform(-0.5, 0.5), r.cy + rng.uniform(-0.5, 0.5), z, rng.uniform(0, 360), r.name)
-        # no lamp: a soft shadowless fill, the daylight a real room gets off the sunlit ground and walls
-        out.light(r.cx, r.cy, r.z1 - 0.6, max(W, Dp) * 0.75, 12, (1.0, 0.95, 0.88), shadows=False)
         if z < 1.0:
             out.cam(style, r.x0 + 0.9, r.y0 + 0.9, z + 1.5, r.x1 - 0.8, r.y1 - 0.6, z + 0.9)
     elif style == "diwan":
