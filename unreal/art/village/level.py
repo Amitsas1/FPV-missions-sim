@@ -276,7 +276,7 @@ def car_paint_material(rust):
     dust = node(m, unreal.MaterialExpressionScalarParameter, -1300, 350, parameter_name="Dust", default_value=0.6)
     pos = node(m, unreal.MaterialExpressionLocalPosition, -1700, 0)
     n1 = node(m, unreal.MaterialExpressionNoise, -1500, 0, scale=0.025, levels=5, output_min=0.0, output_max=1.0, quality=1)
-    link(pos, "", n1, "Position")
+    link(pos, "", n1, "")  # its first input: Position
     # rust: (noise - (1 - Rust)) * 8, clamped
     thr = node(m, unreal.MaterialExpressionOneMinus, -1150, 150)
     link(amt, "", thr, "")
@@ -301,7 +301,7 @@ def car_paint_material(rust):
     lowm = node(m, unreal.MaterialExpressionSaturate, -1000, 450)
     link(mul(m, low, "", const(m, 1.0 / 70.0, -1300, 600), "", -1150, 450), "", lowm, "")
     n2 = node(m, unreal.MaterialExpressionNoise, -1500, 700, scale=0.06, levels=3, output_min=0.4, output_max=1.0, quality=1)
-    link(pos, "", n2, "Position")
+    link(pos, "", n2, "")  # its first input: Position
     dmask = node(m, unreal.MaterialExpressionSaturate, -600, 450)
     link(mul(m, mul(m, lowm, "", n2, "", -850, 500), "", dust, "", -750, 450), "", dmask, "")
     base = node(m, unreal.MaterialExpressionLinearInterpolate, -300, -100)
