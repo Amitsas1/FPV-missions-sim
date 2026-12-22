@@ -718,9 +718,9 @@ def sky_and_light():
     pp = spawn(unreal.PostProcessVolume, unreal.Vector(0, 0, 0), label="PostProcess", folder="Village/Sky")
     pp.set_editor_property("unbound", True)
     s = pp.get_editor_property("settings")
-    # EV100 range: sunlit village 12.5-15.5; down to 2.5 so the camera opens up inside the open houses, as a real one does,
+    # EV100 range: sunlit village 12.5-15.5; down to 4.5 (a room stays a little dim) so the camera opens up inside the open houses, as a real one does,
     # and quickly (3 stops a second, not 1): a drone flies through a window in a moment
-    for k, v in (("auto_exposure_min_brightness", 2.5), ("auto_exposure_max_brightness", 15.5), ("auto_exposure_bias", 0.0),
+    for k, v in (("auto_exposure_min_brightness", 4.5), ("auto_exposure_max_brightness", 15.5), ("auto_exposure_bias", 0.0),
                  ("auto_exposure_speed_down", 3.0), ("auto_exposure_speed_up", 4.0),
                  # meter on the middle of the picture's brightness, not on a bright window in a dark room
                  ("auto_exposure_low_percent", 40.0), ("auto_exposure_high_percent", 85.0),
@@ -979,7 +979,10 @@ def build():
     if lib.does_asset_exist(MAP):
         if not levels.load_level(MAP):
             raise RuntimeError("could not open the level")
-        old = [a for a in actors.get_all_level_actors() if not isinstance(a, (unreal.WorldSettings, unreal.Brush))]
+        # a volume is a Brush too: only the builder brush stays (every build used to leave its post process
+        # volume behind, and the oldest one's exposure range held the camera to outdoor exposure indoors)
+        old = [a for a in actors.get_all_level_actors()
+               if not isinstance(a, unreal.WorldSettings) and (isinstance(a, unreal.Volume) or not isinstance(a, unreal.Brush))]
         actors.destroy_actors(old)
         log(f"level emptied: {len(old)} actors")
     elif not levels.new_level(MAP, False):
