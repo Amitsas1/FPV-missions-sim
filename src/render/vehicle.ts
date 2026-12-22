@@ -1,6 +1,36 @@
 import * as THREE from 'three/webgpu';
-import { attribute, mix, vec3 } from 'three/tsl';
+import { attribute, mix, vec3, normalWorld, cameraPosition, positionWorld, reflect, smoothstep, texture, uv } from 'three/tsl';
 import { type CarKind, SHAPES, CAR_TRIM } from '../world/town/cars';
+
+// Packed red channel carries road dust, green carries a tiny stamped
+// registration. Coordinates are baked in vehicle space to travel with it.
+function surfaceDetail() {
+  const size=128, pixels=new Uint8Array(size*size*4);
+  let seed=6729;
+  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  const grain=Array.from({length:16*16},()=>random());
+  const at=(x:number,y:number)=>grain[(x&15)+16*(y&15)];
+  for(let y=0;y<size;y++) for(let x=0;x<size;x++) {
+    const a=x>>3, b=y>>3, u=(x&7)/8, v=(y&7)/8;
+    const stain=(at(a,b)*(1-u)+at(a+1,b)*u)*(1-v)+(at(a,b+1)*(1-u)+at(a+1,b+1)*u)*v;
+    const o=(x+y*size)*4;
+    pixels[o]=Math.round(255*(0.49*stain+0.51*random()));
+    pixels[o+1]=pixels[o+3]=255;
+  }
+  const digits=['111001111100111','101101111001001','111001010010010','111100111101111','010110010010111','111001111001111','111101111101111'];
+  digits.forEach((digit,i)=>{
+    for(let y=0;y<5;y++) for(let x=0;x<3;x++) if(digit[x+3*y]==='1') {
+      for(let j=0;j<4;j++) for(let k=0;k<4;k++)
+        pixels[4*((69-y*4+j)*size+11+i*16+x*4+k)+1]=14;
+    }
+  });
+  const map=new THREE.DataTexture(pixels,size,size);
+  map.wrapS=map.wrapT=THREE.RepeatWrapping;
+  map.magFilter=THREE.LinearFilter;
+  map.minFilter=THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps=map.needsUpdate=true;
+  return map;
+}
 
 // Each body style is shared across the fleet. Only paint and pose vary by
 // instance. Encode surface properties per vertex so glass, rubber, metal
@@ -9,8 +39,18 @@ export function vehicleMaterial(): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial();
   const finish = attribute('finish', 'vec3');
   const paint = attribute('lacquer', 'vec3');
-  m.colorNode = attribute('tint', 'vec3').mul(mix(vec3(1), paint, finish.z));
-  m.roughnessNode = finish.x;
+  const detail = texture(surfaceDetail(),uv());
+  const grime = attribute('wear','vec2');
+  const dirt = detail.r.mul(grime.x);
+  const base = attribute('tint', 'vec3').mul(mix(vec3(1), paint, finish.z));
+  m.colorNode = mix(base,vec3(0.21,0.161,0.108),dirt).mul(mix(1,detail.g,grime.y));
+  // Keep sky fill on glazing in shade. The reflected elevation changes
+  // with camera height and the pitch of each pane, including on hills.
+  const ray = reflect(positionWorld.sub(cameraPosition).normalize(),normalWorld);
+  const sky = smoothstep(-0.13,0.47,ray.y);
+  const fill = mix(vec3(0.023,0.028,0.032),vec3(0.093,0.151,0.209),sky);
+  m.emissiveNode = fill.mul(attribute('glazing','float'));
+  m.roughnessNode = finish.x.add(dirt.mul(0.28));
   m.metalnessNode = finish.y;
   return m;
 }
@@ -20,10 +60,10 @@ type Surface = [number, number, number, number?];
 const coat: Surface = [0xfdfbf6,0.3,0.22,1];
 const sill: Surface = [0xafa395,0.65,0.08,0.76];
 const seal: Surface = [0x15181b,0.66,0];
-const rubber: Surface = [0x252425,0.91,0];
+const rubber: Surface = [0x383636,0.91,0];
 const trim: Surface = [CAR_TRIM.bumper,0.53,0.12];
 const steel: Surface = [0xbdbbb4,0.31,0.61];
-const glass: Surface = [0x1b292e,0.105,0.24];
+const glass: Surface = [0x34484f,0.145,0.16];
 const lens: Surface = [0xe6e9e3,0.16,0.37];
 const red: Surface = [0xb72013,0.22,0.19];
 const amber: Surface = [0xed8926,0.27,0.13];
@@ -33,6 +73,9 @@ class Panels {
   private xyz: number[] = [];
   private shades: number[] = [];
   private finish: number[] = [];
+  private wear: number[] = [];
+  private uv: number[] = [];
+  private glazing: number[] = [];
   private indices: number[] = [];
 
   // Convex panel, with optional occlusion factors along the perimeter.
@@ -46,6 +89,12 @@ class Panels {
       this.xyz.push(...v);
       const k = light?.[i] ?? 1;
       this.shades.push(c.r*k,c.g*k,c.b*k);
+      const plate = mat[0]===CAR_TRIM.plate;
+      const dust = mat===sill?0.53:mat===coat?0.065+0.45*Math.max(0,1.02-v[1])**2:mat===rubber?0.081:0;
+      this.wear.push(dust,plate?1:0);
+      if (plate) this.uv.push(i===0||i===3?0:1,i<2?0.354:0.586);
+      else this.uv.push((v[0]+v[2])*1.23,v[1]*1.54+v[2]*0.73);
+      this.glazing.push(mat === glass ? 1 : mat===steel ? 0.16 : 0);
       this.finish.push(mat[1],mat[2],mat[3]??0);
       if (i>=2) this.indices.push(start,start+i-(flip?0:1),start+i-(flip?1:0));
     });
@@ -66,6 +115,9 @@ class Panels {
     g.setAttribute('position',new THREE.Float32BufferAttribute(this.xyz,3));
     g.setAttribute('tint',new THREE.Float32BufferAttribute(this.shades,3));
     g.setAttribute('finish',new THREE.Float32BufferAttribute(this.finish,3));
+    g.setAttribute('uv',new THREE.Float32BufferAttribute(this.uv,2));
+    g.setAttribute('wear',new THREE.Float32BufferAttribute(this.wear,2));
+    g.setAttribute('glazing',new THREE.Float32BufferAttribute(this.glazing,1));
     g.setIndex(this.indices);
     g.computeVertexNormals();
     return g;
@@ -119,7 +171,15 @@ export function bodyGeometry(kind: CarKind, near: boolean): THREE.BufferGeometry
       const v=k>0?b:a;
       mesh.face([[-inner,floor,v],[inner,floor,v],[inner,h,v],[-inner,h,v]],[0,0,-k],trim,[0.32,0.32,1,1]);
     }
-    if (near) for (let j=-4;j<=4;j++) mesh.box(j*0.152,floor+0.011,(a+b)/2,0.044,0.022,b-a,trim);
+    if (near) for (let j=-4;j<=4;j++) deck(a,b,floor+0.008,floor+0.008,j*0.152-0.022,j*0.152+0.022,trim);
+  }
+  if (near) for (const side of sides) {
+    // Raised bonnet creases and paired wipers against the lower seal.
+    const a=side*width*0.71, b=side*width*0.82;
+    mesh.face([[a,h+0.012,f],[a+0.029,h+0.005,f],[b+0.029,hood+0.005,l-0.15],[b,hood+0.012,l-0.15]],up,coat,[1.27,0.62,0.62,1.27]);
+    const wiper=(x:number,t:number)=>[x,h+t*(top-h),f+t*(s.cabin[1][0]-f)+0.027];
+    const u=side*0.34;
+    mesh.face([wiper(u-0.272,0.075),wiper(u+0.272,0.134),wiper(u+0.272,0.154),wiper(u-0.272,0.095)],[0,1,1],seal);
   }
   // Sloped pillars, black ceramic surrounds and inset side glazing.
   const lean = (y:number) => width-(width-roofW)*(y-h)/(top-h);
@@ -144,7 +204,11 @@ export function bodyGeometry(kind: CarKind, near: boolean): THREE.BufferGeometry
     const nx=[k,0,0];
     mesh.face([[k*width,h,f],[k*roofW,top,rf],[k*roofW,top,rb],[k*width,h,back]],nx,coat);
     // Fill the shoulder above the sloping waistline.
-    mesh.face([[k*width,h,back],[k*width,h,f],[k*width,hood,l-0.125]],nx,coat);
+    mesh.face([rim[k>0?3:6],[k*width,h,f],rim[k>0?2:7]],nx,coat);
+    if (near) {
+      const u=k*(width+0.006);
+      mesh.face([[u,h,back+0.065],[u,h,f-0.057],[u,h+0.031,f-0.116],[u,h+0.031,back+0.087]],nx,trim);
+    }
     for (const window of s.windows) {
       const outline=(inset:number,d:number,mat:Surface) => {
         const centre=(window[0][0]+window[2][0])/2;
@@ -164,6 +228,16 @@ export function bodyGeometry(kind: CarKind, near: boolean): THREE.BufferGeometry
     };
     const [rear,front]=s.axles;
     panel(rear+s.wheelR,front-s.wheelR,low+0.06,low+0.123,0.008,trim);
+    // A narrow crease catches the light just above the protective strip.
+    const z0=rear+s.wheelR+0.056, z1=front-s.wheelR-0.056;
+    const crease=low+0.237;
+    panel(z0,z1,crease,crease+0.041,0.012,trim);
+    panel(z0,z1,crease+0.041,crease+0.052,0.014,steel);
+    if(pickup) {
+      mesh.box(k*(w+0.047),low-0.032,0,0.149,0.064,1.92,trim);
+      mesh.box(k*(w+0.116),low-0.018,0,0.012,0.025,1.9,steel);
+      mesh.box(k*(width-0.04),h+0.022,(back-l+0.19)/2,0.082,0.046,l+back-0.19,trim);
+    }
     const joints = van ? [f-0.67,0.48,-1.12] : [f+0.05,...s.windows.map(win=>win[2][0]-0.025)];
     for(const a of joints) panel(a,a+0.014,low+0.124,h-0.119,0.006,trim);
     for (const win of s.windows) mesh.box(k*(w+0.015),h-0.154,win[2][0]+0.125,0.034,0.037,0.17,steel);
@@ -213,7 +287,16 @@ export function bodyGeometry(kind: CarKind, near: boolean): THREE.BufferGeometry
     const y=low+0.211;
     face(0,y,0.244,0.069,0.014,seal);
     face(0,y,0.23,0.057,0.019,[CAR_TRIM.plate,0.36,0.1]);
-    for(let i=-3;i<=3;i++) face(i*0.05,y,0.011+(i%2)*0.004,0.035,0.023,trim);
+    for (const side of sides) {
+      face(side*0.206,y,0.006,0.007,0.023,steel);
+      // Recessed reflector and a lower air intake below the front grille.
+      if (k>0) {
+        const x=side*(w-0.314);
+        face(x,beam+0.016,0.083,0.044,0.018,steel);
+        face(x,beam+0.016,0.066,0.031,0.023,lens);
+        face(side*0.438,low+0.15,0.115,0.038,0.012,seal);
+      }
+    }
     if (kind==='hatchback' || van) mesh.box(k*(roofW-0.094),top+0.05,(rf+rb)/2,0.043,0.054,rf-rb-0.11,trim);
   }
   return mesh.geometry();
