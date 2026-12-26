@@ -159,7 +159,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   world.movers = [...traffic.movers, ...deliveries.movers];
   const deliveryView = new DeliveryView(deliveries);
   scene.add(deliveryView.group);
-  const fleet = new Fleet(pieces, traffic, land, opts.landDetail >= 1 ? 74 : 34);
+  const fleet = new Fleet(pieces, traffic, land, opts.landDetail < 1);
   const scooters = new Scooters(traffic);
   scene.add(fleet.group, scooters.group);
   return {
