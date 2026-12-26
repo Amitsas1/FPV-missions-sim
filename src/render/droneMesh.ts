@@ -22,7 +22,7 @@ export class Quads {
 
   constructor(room: number, low: boolean, models?: Models) {
     this.frames = new Herd('quad', room, low ? [0, 2] : [1.6, 9]);
-    this.props = new Rotors('quad prop', 4 * room, PROP.r, 3, 0.13);
+    this.props = new Rotors('quad prop', 4 * room, PROP.r, 3, 0.1);
     this.angles = Array.from({ length: 4 * room }, (_, i) => i * 1.3);
     this.speeds = new Array<number>(4 * room).fill(0);
     this.group.add(this.frames.group, this.props.group);

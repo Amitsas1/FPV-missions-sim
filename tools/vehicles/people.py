@@ -25,13 +25,13 @@ def person(m, hip, neck, head, shoulder, elbow, hand, knee, ankle, helmet=True, 
     lo, hi = lambda *q: np.min(q, 0) - .16, lambda *q: np.max(q, 0) + .16; M = lambda v: v * [-1, 1, 1]
     # jacket: chest, belly, shoulders, sleeves, a collar and a hem
     chest = hip + (neck - hip) * .66; waist = hip + (neck - hip) * .22; back_ = lambda c, w, d: (lambda p: (np.sqrt(((p @ np.array([1, 0, 0]) - c[0]) / w) ** 2 + (((p - c) @ fwd) / d) ** 2 + (((p - c) @ up) / .20) ** 2) - 1) * d)
-    torso = union(back_(chest, .185, .125), back_(waist, .165, .125), back_(chest * .6 + waist * .4, .165, .125), r=.06); yoke = limb([M(shoulder) * .80 + [0, .002, 0], neck - up * .040, shoulder * .80 + [0, .002, 0]], [.064, .076, .064], .06)
+    torso = union(back_(chest, .185, .125), back_(waist, .165, .108), back_(chest * .6 + waist * .4, .165, .125), r=.06); yoke = limb([M(shoulder) * .80 + [0, .002, 0], neck - up * .040, shoulder * .80 + [0, .002, 0]], [.064, .076, .064], .06)
     arm = both_x(limb([shoulder * [.93, 1, 1] - up * .028, elbow, hand - unit(hand - elbow) * .055], [.060, .054, .041], .02)); hem = lambda p: np.abs((p - hip) @ up - .02) - .035
     def jacket(p):
         q = np.concatenate([np.abs(p[..., :1]), p[..., 1:]], -1); v = rmin(rmin(torso(p), yoke(p), .06), arm(p), .055); v = v + folds(q, elbow, hand - shoulder, .0085, .040, .11) + folds(q, (shoulder + elbow) / 2, elbow - shoulder + [0, .1, .1], .005, .052, .10) + folds(q, waist + [.10, 0, 0], up, .006, .05, .16) + folds(q, shoulder + [-.04, -.10, .03], up + [.6, 0, 0], .004, .05, .10)
         zipd = np.abs(p[..., 0]) + 9 * ((p - chest) @ fwd < 0); return v + .004 * np.exp(-(zipd / .006) ** 2)
-    m.solid(lambda p: np.maximum(jacket(p), -((p - hip) @ up) - .03), lo(hip - [.2, 0, 0], neck, elbow, M(elbow), hand, M(hand)), hi(hip + [.2, 0, 0], neck, elbow, M(elbow), hand, M(hand)), step, 'jacket', keep)
-    m.solid(lambda p: np.maximum(np.abs(np.linalg.norm((p - neck) - ((p - neck) @ up)[..., None] * up - fwd * .006, axis=-1) - .064) - .008, np.abs((p - neck) @ up - .012) - .030 - .010 * ((p - neck) @ fwd < 0)) - .003, neck - .12, neck + .12, step * .42, 'jacket', keep)
+    m.solid(lambda p: np.maximum(jacket(p), -((p - hip) @ up) - .075), lo(hip - [.2, 0, 0], neck, elbow, M(elbow), hand, M(hand)), hi(hip + [.2, 0, 0], neck, elbow, M(elbow), hand, M(hand)), step, 'jacket', keep)
+    m.solid(lambda p: np.maximum(np.abs(np.linalg.norm((p - neck) - ((p - neck) @ up)[..., None] * up - fwd * .006, axis=-1) - .064) - .008, np.abs((p - neck) @ up - .020) - .040 - .010 * ((p - neck) @ fwd < 0)) - .003, neck - .12, neck + .12, step * .42, 'jacket', keep)
     if m.small:
         front = Patch(jacket, lambda uv: (hip + uv[:, :1] * [1, 0, 0] + uv[:, 1:] * up + fwd * .5, np.repeat(-fwd[None], len(uv), 0))); L = np.linalg.norm(neck - hip); m.trim(front, [(0, .06), (0, L - .05)], [(-.007, -.002), (-.005, .0065), (.005, .0065), (.007, -.002)], 'plastic' if helmet else 'jacket', False, (.03, .03)); m.trim(front, [(0, .06), (0, L - .05)], [(-.0018, .0072), (.0018, .0072)], 'steel' if helmet else 'jacket', False, (.03, .03))
         for s_ in (1, -1): m.trim(front, [(s_ * .125, .10), (s_ * .085, .19)], [(-.004, 0), (-.002, .003), (.002, .003), (.004, 0)], 'jacket', False, (.03, .03)); m.trim(front, [(s_ * .06, L - .15), (s_ * .125, L - .145)], [(-.004, 0), (-.002, .003), (.002, .003), (.004, 0)], 'jacket', False, (.03, .03))
@@ -44,7 +44,7 @@ def person(m, hip, neck, head, shoulder, elbow, hand, knee, ankle, helmet=True, 
     # shoes and hands
     toe = np.array([.02, 0, 1.0]); a = ankle; shoe = both_x(rmin_of(ball(a + [0, -.035, .0], (.043, .058, .062)), ball(a + [.012, -.052, .115], (.046, .038, .075)), .04)); m.solid(lambda p: np.maximum(shoe(p), (a[1] - .078) - p[..., 1]), lo(M(a)), hi(a + [0, 0, .1]), step * .8, 'shoe', keep)
     m.solid(both_x(round_box(a + [.007, -.086, .055], (.046, .011, .125), .010)), lo(M(a)), hi(a + [0, 0, .1]), step * .7, 'sole', keep * .7)
-    d = unit(hand - elbow); fist = both_x(rmin_of(ball(hand - d * .012, (.043, .036, .044)), limb([hand - d * .06, hand - d * .01], [.031, .034]), .02)); grip = np.array([1.0, 0, -.2]) if helmet else unit(np.array([.45, 1.0, -.25])); knuckle = lambda p: fist(p) + .0035 * np.cos(((np.stack([np.abs(p[..., 0]), p[..., 1], p[..., 2]], -1) - hand) @ unit(grip)) * 2 * math.pi / .021) * smooth(.045, .035, np.linalg.norm(np.stack([np.abs(p[..., 0]), p[..., 1], p[..., 2]], -1) - hand, axis=-1)); m.solid(knuckle if m.small else fist, lo(M(hand)), hi(hand), step * (.42 if m.small else .7), 'glove' if helmet else 'skin', keep)
+    d = unit(hand - elbow); fist = both_x(rmin_of(ball(hand - d * .012, (.039, .034, .042) if helmet else (.033, .036, .038)), limb([hand - d * .06, hand - d * .01], [.031, .034]), .02)); grip = np.array([1.0, 0, -.2]) if helmet else unit(np.array([.45, 1.0, -.25])); knuckle = lambda p: fist(p) + .0035 * np.cos(((np.stack([np.abs(p[..., 0]), p[..., 1], p[..., 2]], -1) - hand) @ unit(grip)) * 2 * math.pi / .021) * smooth(.045, .035, np.linalg.norm(np.stack([np.abs(p[..., 0]), p[..., 1], p[..., 2]], -1) - hand, axis=-1)); m.solid(knuckle if m.small else fist, lo(M(hand)), hi(hand), step * (.42 if m.small else .7), 'glove' if helmet else 'skin', keep)
     if helmet: helmet_(m, head)
     else: face(m, head, step)
 
@@ -56,7 +56,7 @@ def helmet_(m, c):
     front = Patch(shell, lambda uv: (c + np.stack([np.sin(uv[:, 0] / .14) * .4, uv[:, 1], np.cos(uv[:, 0] / .14) * .4], 1), -np.stack([np.sin(uv[:, 0] / .14), 0 * uv[:, 0], np.cos(uv[:, 0] / .14)], 1)))
     slot = poly([(-.185, .052), (-.155, -.022), (-.09, -.040), (.09, -.040), (.155, -.022), (.185, .052), (.09, .066), (-.09, .066)], .02)
     m.solid(shell, c - .2, c + .2, .024, 'helmet', .55); m.panel(front, slot, 'dark glass', (.03, .03), 0, .002, .004, .0035); 
-    top = Patch(shell, lambda uv: (c + np.stack([uv[:, 0], np.cos(uv[:, 1] / .13) * .4, np.sin(uv[:, 1] / .13) * .4], 1), -np.stack([0 * uv[:, 0], np.cos(uv[:, 1] / .13), np.sin(uv[:, 1] / .13)], 1))); [m.panel(top, rect(x, -.06, w, .27, .002), 'jacket', (.03, .03), 0, 0, 0, .0009) for x, w in ((.0, .030), (.026, .006), (-.026, .006))]
+    top = Patch(shell, lambda uv: (c + np.stack([uv[:, 0], np.cos(uv[:, 1] / .13) * .4, np.sin(uv[:, 1] / .13) * .4], 1), -np.stack([0 * uv[:, 0], np.cos(uv[:, 1] / .13), np.sin(uv[:, 1] / .13)], 1))); [m.panel(top, rect(x, -.06, w, .27, .002), 'jacket', (.03, .03), 0, 0, 0, .0036) for x, w in ((.0, .030), (.026, .006), (-.026, .006))]
     if m.small: m.trim(front, slot, [(-.007, .001), (-.004, .0055), (.001, .005), (.002, .003)], 'rubber', gap=(.03, .03)); [m.lathe([(0, .013), (.006, .013), (.008, .009), (.008, 0)], 'plastic', 14, c + [s * .115, .012, .0], (s, 0, 0)) for s in (1, -1)]; m.panel(front, rect(0, .100, .05, .016, .007), 'plastic', (.03, .03), 0, .001, .003, .0025); m.panel(front, rect(0, -.085, .07, .014, .006), 'plastic', (.03, .03), 0, .001, .003, .0025)
 
 def face(m, c, step):
@@ -64,12 +64,11 @@ def face(m, c, step):
     c = np.array(c, float); skull = rmin_of(ball(c + [0, .015, -.012], (.074, .100, .094)), ball(c + [0, -.052, .030], (.054, .056, .058)), .05); nose = limb([c + [0, .012, .083], c + [0, -.022, .100]], [.009, .014]); brow = ball(c + [0, .030, .070], (.052, .012, .018))
     f = lambda p: rmin(rmin(rmin(skull(p), nose(p), .018), brow(p), .015), both_x(ball(c + [.075, -.002, -.008], (.012, .031, .020)))(p), .008) + .010 * np.exp(-((np.abs(p[..., 0]) - .031) / .014) ** 2 - ((p[..., 1] - c[1] - .010) / .012) ** 2) * (p[..., 2] > c[2])
     m.solid(f, c - .15, c + .15, min(step, .010), 'skin', .5)
-    beard = lambda p: np.maximum(f(p) - .005, np.maximum(p[..., 1] - c[1] + .030 - .9 * np.maximum(np.abs(p[..., 0]) - .040, 0), -(p[..., 2] - c[2]) - .005)); m.solid(beard, c - .15, c + .15, step * .5, 'hair', .4)
-    if m.small:
-        look = Patch(f, lambda uv: (c + np.stack([np.sin(uv[:, 0] / .09) * .3, uv[:, 1], np.cos(uv[:, 0] / .09) * .3], 1), -np.stack([np.sin(uv[:, 0] / .09), 0 * uv[:, 0], np.cos(uv[:, 0] / .09)], 1))); half = poly([(.008, .020), (.058, .022), (.062, .004), (.050, -.012), (.020, -.012), (.008, .002)], .5, 4)
-        for k in (1, -1): eye = half if k > 0 else affinity.scale(half, -1, 1, origin=(0, 0)); m.panel(look, eye, 'dark glass', (.02, .02), 0, .001, .003, .011); m.trim(look, eye, [(-.002, .009), (-.002, .0125), (.001, .0125), (.001, .009)], 'black', gap=(.02, .02)); m.trim(look, [(k * .058, .014), (k * .135, .012)], [(-.002, .004), (-.002, .008), (.002, .008), (.002, .004)], 'black', False, (.03, .03))
-        m.trim(look, [(-.010, .012), (.010, .012)], [(-.002, .010), (-.002, .013), (.002, .013), (.002, .010)], 'black', False)
-    hair = lambda p: np.maximum(ball(c + [0, .026, -.020], (.081, .102, .099))(p), np.maximum(-(p[..., 1] - c[1]) - .035 + .0 * p[..., 0], (p[..., 2] - c[2]) * .9 - (p[..., 1] - c[1]) * .75 - .012)); m.solid(hair, c - .15, c + .15, step * .7, 'hair', .4)
+    if m.small:   # eyes, brows and a mouth
+        look = Patch(f, lambda uv: (c + np.stack([np.sin(uv[:, 0] / .09) * .3, uv[:, 1], np.cos(uv[:, 0] / .09) * .3], 1), -np.stack([np.sin(uv[:, 0] / .09), 0 * uv[:, 0], np.cos(uv[:, 0] / .09)], 1)))
+        for k in (1, -1): m.panel(look, disc(k * .031, .008, .0125, 14, .42), 'shell', (.01, .01), 0, 0, 0, .0012); m.panel(look, disc(k * .030, .008, .0052, 10), 'chip', (.01, .01), 0, 0, 0, .0020); m.trim(look, [(k * .014, .024), (k * .032, .029), (k * .052, .023)], [(-.0032, -.001), (-.002, .003), (.002, .003), (.0032, -.001)], 'hair', False, (.02, .02)); m.trim(look, [(k * .017, .0125), (k * .031, .0145), (k * .045, .0115)], [(-.0010, .001), (.0010, .0024)], 'hair', False, (.02, .02))
+        m.trim(look, [(-.021, -.050), (0, -.048), (.021, -.050)], [(-.0014, .0008), (.0014, .0008)], 'leather', False, (.02, .02))
+        hair = lambda p: np.maximum(ball(c + [0, .026, -.020], (.081, .102, .099))(p), np.maximum(-(p[..., 1] - c[1]) - .035 + .0 * p[..., 0], (p[..., 2] - c[2]) * .9 - (p[..., 1] - c[1]) * .75 - .012)); m.solid(hair, c - .15, c + .15, step * .7, 'hair', .4)
 
 # ---------------------------------------------------------------- the scooter
 R, FRONT, BACK = .215, .62, -.60
@@ -79,7 +78,7 @@ def scooter_wheel(detail=1.0, small=True):
     if small: 
         for i in range(46):
             b = 2 * math.pi * i / 46
-            for k in (1, -1): R3 = np.array([[1, 0, 0], [0, math.cos(b), -math.sin(b)], [0, math.sin(b), math.cos(b)]]); m.block(R3 @ [k * h * .58, .962, 0], (h * .5, .016, .075), 'tyre', 0, R3, ('+x', '-x', '+y', '+z', '-z'))
+            for k in (1, -1): R3 = np.array([[1, 0, 0], [0, math.cos(b), -math.sin(b)], [0, math.sin(b), math.cos(b)]]); m.block(R3 @ [k * h * .58, .953, 0], (h * .5, .012, .070), 'tyre', 0, R3, ('+x', '-x', '+y', '+z', '-z'))
     for k in (1, -1): m.lathe([(k * h * .55, .60), (k * h * .62, .615), (k * h * .66, .59), (k * h * .5, .55), (k * h * .35, .40), (k * h * .55, .28), (k * h * .6, .20), (k * h * 1.1, .19), (k * h * 1.2, .14), (k * h * 1.2, 0)][::k], 'white steel', 32)
     if small: [m.lathe([(k * h * .5, .024), (k * h * .72, .022), (k * h * .74, 0)][::k], 'steel', 6, (0, .30 * math.cos(b), .30 * math.sin(b)), (1, 0, 0)) for b in np.linspace(0, 2 * math.pi, 6)[:-1] for k in (1, -1)]; [m.lathe([(-h * .8, .075), (h * .8, .075)], 'black', 12, (0, .455 * math.cos(b), .455 * math.sin(b)), (1, 0, 0)) for b in np.linspace(.3, 2 * math.pi + .3, 8)[:-1]]
     return m
@@ -92,7 +91,7 @@ def scooter(detail=1.0, small=True, rider=True):
     m.solid(lambda p: rmax(body(p), -hole(p), .008), (-.30, .28, -.90), (.30, .80, -.02), st, 'paint', keep)
     if small:
         flank = Patch(body, lambda uv: (np.stack([0 * uv[:, 0] + .6, uv[:, 1], uv[:, 0]], 1), np.repeat([[-1.0, 0, 0]], len(uv), 0))); m.mirror = True
-        seam = poly([(-.82, .50), (-.70, .655), (-.45, .69), (-.20, .62), (-.17, .47), (-.28, .355), (-.55, .33), (-.76, .37)], .5, 6); m.trim(flank, seam, [(-.0022, .0006), (.0022, .0006)], 'black', gap=(.018, .018)); m.trim(flank, seam.buffer(-.028), [(-.004, 0), (-.002, .005), (.002, .005), (.004, 0)], 'chrome', gap=(.02, .02)); [bar(m, flank, (-.42 + .035 * i, .545), (-.40 + .035 * i, .455), .011, .0012, 'black') for i in range(5)]; m.mirror = False
+        seam = poly([(-.82, .50), (-.70, .655), (-.45, .69), (-.20, .62), (-.17, .47), (-.28, .355), (-.55, .33), (-.76, .37)], .5, 6); m.trim(flank, seam, [(-.0022, .0006), (.0022, .0006)], 'black', gap=(.018, .018)); m.trim(flank, seam.buffer(-.028), [(-.004, 0), (-.002, .005), (.002, .005), (.004, 0)], 'chrome', gap=(.02, .02)); [bar(m, flank, (-.42 + .035 * i, .545), (-.40 + .035 * i, .455), .010, .0045, 'black') for i in range(5)]; m.mirror = False
     # floor, legshield, mudguard, the neck and the headset
     m.slab((0, .325, .085), (.31, .035, .43), 'paint', .12); 
     if small: [m.block((x, .347, .10), (.022, .010, .42), 'rubber', .003) for x in (-.12, -.075, -.03, .03, .075, .12)]
@@ -106,8 +105,8 @@ def scooter(detail=1.0, small=True, rider=True):
     if small: m.panel(front_, poly([(-.030, .50), (.030, .50), (.018, .80), (-.018, .80)], .012), 'black', (.05, .05), 0, .002, .006, .008); [m.trim(front_, [(-.026 + .003 * i, .53 + .035 * i), (.026 - .003 * i, .53 + .035 * i)], [(-.004, .008), (-.003, .014), (.003, .014), (.004, .008)], 'chrome', False) for i in range(7)]
     guard = [(-.070, .185), (-.071, .215), (-.066, .240), (-.050, .258), (0, .268), (.050, .258), (.066, .240), (.071, .215), (.070, .185)]; m.lathe(guard, 'paint', 64, (0, R, FRONT), (1, 0, 0), start=1.20, sweep=3.0); m.lathe([(x * .96, r_ - .004) for x, r_ in guard][::-1], 'under', 64, (0, R, FRONT), (1, 0, 0), start=1.20, sweep=3.0)
     # one arm down the left side to the hub, as these scooters have, with its spring
-    m.tube([(.03, .47, .515), (.088, .40, .545), (.092, .30, .555), (.088, R + .005, .575), (.080, R, FRONT)], [.024, .024, .022, .022, .024], 'steel', 12); m.lathe([(-.030, .062), (.012, .058), (.020, .046), (.024, .020), (.024, 0)], 'cast', 28, (.050, R, FRONT)); m.lathe([(0, .013), (.012, .013), (.014, .008), (.014, 0)], 'steel', 6, (.074, R, FRONT))
-    if small: q = np.linspace(0, 1, 60); c0, c1 = np.array([.104, .40, .59]), np.array([.092, R + .03, FRONT + .015]); ax = unit(c1 - c0); e1 = unit(np.cross(ax, [0, 0, 1])); e2 = np.cross(ax, e1); m.tube([c0 + (c1 - c0) * t + .017 * (math.cos(t * 44) * e1 + math.sin(t * 44) * e2) for t in q], .0036, 'black', 5); m.tube([c0, c1], .008, 'steel', 8)
+    m.tube([(.0, .60, .462), (.012, .52, .500), (.070, .455, .530), (.090, .40, .545), (.092, .30, .555), (.088, R + .005, .575), (.080, R, FRONT)], [.030, .028, .026, .024, .022, .022, .024], 'steel', 12); m.lathe([(-.030, .062), (.012, .058), (.020, .046), (.024, .020), (.024, 0)], 'cast', 28, (.050, R, FRONT)); m.lathe([(0, .013), (.012, .013), (.014, .008), (.014, 0)], 'steel', 6, (.074, R, FRONT))
+    if small: q = np.linspace(0, 1, 60); c0, c1 = np.array([.106, .385, .585]), np.array([.096, R + .03, FRONT + .015]); ax = unit(c1 - c0); e1 = unit(np.cross(ax, [0, 0, 1])); e2 = np.cross(ax, e1); m.tube([c0 + (c1 - c0) * t + .017 * (math.cos(t * 44) * e1 + math.sin(t * 44) * e2) for t in q], .0036, 'black', 5); m.tube([c0, c1], .008, 'steel', 8); m.tube([c0 + [0, .012, .004], (.090, .392, .546)], [.013, .013], 'steel', 8); m.lathe([(-.008, 0), (-.008, .021), (.008, .021), (.010, 0)], 'steel', 14, c0, ax); m.lathe([(-.008, 0), (-.008, .021), (.008, .021), (.010, 0)], 'steel', 14, c1, ax)
     hs = rmin_of(ball((0, 1.00, .385), (.095, .070, .100)), limb([(-.24, 1.005, .35), (-.08, 1.0, .375), (.08, 1.0, .375), (.24, 1.005, .35)], [.024, .034, .034, .024], .01), .04)
     cup = lambda p: rmax(np.hypot(p[..., 0], p[..., 1] - 1.0) - .0635, .415 - p[..., 2], .004); cuff = lambda p: rmax(np.hypot(p[..., 0], p[..., 1] - 1.0) - .069, np.abs(p[..., 2] - .425) - .035, .008)
     m.solid(lambda p: rmax(rmin(hs(p), cuff(p), .02), -cup(p), .002), (-.28, .90, .24), (.28, 1.09, .50), st * .5, 'paint', keep * .8)
@@ -121,10 +120,11 @@ def scooter(detail=1.0, small=True, rider=True):
     pad = lambda p: rmin(round_box((0, .775, -.18), (.128, .042, .18), .036)(p), round_box((0, .795, -.50), (.118, .044, .19), .036)(p), .02) + .0; m.solid(lambda p: pad(p) - .0035 * np.cos(p[..., 2] * 2 * math.pi / .055) * smooth(.12, .07, np.abs(p[..., 0])), (-.16, .71, -.72), (.16, .86, .03), st * .8, 'leather', keep)
     if small:
         m.tube([(-.115, .755, .0), (-.12, .75, -.35), (-.10, .752, -.70), (0, .752, -.715), (.10, .752, -.70), (.12, .75, -.35), (.115, .755, 0)], .005, 'chrome', 6); m.mirror = True; m.tube([(.085, .73, -.66), (.09, .80, -.72), (.09, .80, -.88), (.0, .80, -.89)], .008, 'chrome', 6); m.mirror = False; [m.tube([(-.09, .803, z), (.09, .803, z)], .006, 'chrome', 6) for z in (-.76, -.82)]
-        m.tube([(-.14, .27, -.30), (-.16, .20, -.05), (-.16, .08, .0)], [.012, .010, .010], 'steel', 6); m.solid(round_box((-.02, .27, -.36), (.10, .075, .16), .035), (-.16, .15, -.56), (.12, .38, -.16), .024, 'cast', .5)
+        m.tube([(-.10, .235, -.14), (-.135, .215, -.20), (-.145, .205, -.46), (-.165, .200, -.50)], [.012, .010, .010, .009], 'steel', 6)   # the stand, folded back
+        m.solid(round_box((-.02, .27, -.36), (.10, .075, .16), .035), (-.16, .15, -.56), (.12, .38, -.16), .024, 'cast', .5)
     m.solid(both_or(limb([(.135, .215, -.38), (.140, .225, -.66)], [.045, .042])), (.05, .14, -.46), (.22, .30, -.74), st, 'steel', keep); m.tube([(.06, .22, -.20), (.12, .19, -.32), (.135, .215, -.40)], .016, 'cast', 8); m.tube([(.140, .225, -.69), (.140, .222, -.745)], .013, 'cast', 8); m.tube([(-.085, R, BACK), (-.095, .33, -.42), (-.08, .36, -.28)], [.03, .036, .04], 'cast', 8)
     m.part(9); m.solid(ball((0, .635, -.845), (.052, .032, .026)), (-.08, .59, -.89), (.08, .68, -.81), .014, 'red', .5); m.part(3); t = -.32; turn = np.array([[1, 0, 0], [0, math.cos(t), -math.sin(t)], [0, math.sin(t), math.cos(t)]]); m.block((0, .50, -.865), (.20, .115, .003), 'plate', 0, turn, uv={'-z': (1, 0, .0, 1)}); m.part(0); m.block((0, .56, -.835), (.05, .09, .03), 'plastic', .006)
-    if rider: person(m, (0, .895, -.28), (0, 1.365, -.175), (0, 1.555, -.115), (.185, 1.315, -.185), (.285, 1.085, .055), (.292, 1.02, .325), (.165, .800, .185), (.115, .445, .075), True, .022 if small else .04, .26 if small else .10)
+    if rider: person(m, (0, .895, -.28), (0, 1.365, -.175), (0, 1.532, -.112), (.185, 1.315, -.185), (.285, 1.085, .055), (.292, 1.02, .325), (.165, .800, .185), (.115, .445, .075), True, .022 if small else .04, .26 if small else .10)
     return m
 def both_or(f): return f
 
@@ -132,4 +132,4 @@ SEATS = {'sedan': (.37, .57, -.04, .54), 'hatchback': (.35, .58, -.14, .42), 'pi
 def driver(kind, detail=1.0, small=True):
     """Somebody at the wheel of a car, in the car's own frame."""
     x, y, z, dash = SEATS[kind]; m = Model(MATERIALS, detail, small); h = np.array([0, y + .075, z - .36]); wheel = np.array([0, y + (.30 if kind != 'van' else .315), dash - .30])
-    roof = .0; neck = h + [0, .43, -.095]; person(m, h, neck, neck + [0, .150, .040], neck + [.18, -.05, -.005], (neck + wheel) / 2 + [.25, -.17, -.02], wheel + [.165, .075, -.035], h + [.13, .07, .44], h + [.13, -.27, .62], False, .024 if small else .04, .22 if small else .08); m.P = [p + [x, 0, 0] for p in m.P]; return m
+    roof = .0; neck = h + [0, .43, -.095]; person(m, h, neck, neck + [0, .150, .040], neck + [.18, -.05, -.005], (neck + wheel) / 2 + [.25, -.17, -.02], wheel + [.158, .093, .050], h + [.13, .07, .44], h + [.13, -.27, .62], False, .024 if small else .04, .22 if small else .08); m.P = [p + [x, 0, 0] for p in m.P]; return m

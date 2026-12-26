@@ -91,6 +91,9 @@ class Build:
         b.arch = unary_union([disc(a, c.R, c.arch, 56) for a in c.axles])
     def both_sides(b, on=True): b.m.mirror = on
     def skin(b, sheet, a, mat='paint', part=0, **k):
+        c = b.c
+        if sheet in (b.front, b.back): a = a.intersection(sbox(-3, c.floor + c.sweep + .016, 3, 3))
+        if sheet is b.flank: z = span(-2.6, 2.6, 60); a = a.intersection(area(path(z, c.floor + .018 + c.sweep * (smooth(c.axles[1] + .25, c.L / 2 - .1, z) + smooth(-c.axles[0] + .25, c.L / 2 - .1, -z))), [(2.6, 3), (-2.6, 3)]))
         b.m.part(part); k.setdefault('gap', (.12, .07)); b.m.panel(sheet, a, mat, **k); b.m.part(0)
     def flanks(b, a, mat='paint', part=0, **k): b.skin(b.flank, a.difference(b.arch), mat, part, creases=b.folds, **{**({'gap': (.068, .055)} if b.m.small else {}), **k})
 
@@ -106,13 +109,14 @@ class Build:
         for f in frames: b.skin(b.side, f.difference(hole), cut=0 if not doors else .0, deep=.012, gap=(.12, .10))
         for w in glass:
             m.panel(b.side, w.buffer(.004), 'glass', (.14, .12), 0, 0, 0, -.009); 
-            if m.small: m.trim(b.side, w, SEAL, seal, gap=(.10, .08)); m.panel(b.side, side.buffer(-.004).difference(w.buffer(-.012)).intersection(w.buffer(.035)), 'black', (.14, .12), 0, 0, 0, -.022, inside=True)
+            if m.small: m.trim(b.side, w, SEAL, seal, gap=(.10, .08)); None
+        if m.small: m.panel(b.side, side.buffer(-.004).difference(unary_union([w.buffer(-.012) for w in glass])), 'card', (.2, .16), 0, 0, 0, -.022, inside=True)
         if bright and m.small:
             for w in bright: m.trim(b.side, w, [(-.014, 0), (-.012, .007), (-.004, .007), (-.002, 0)], 'chrome', gap=(.10, .08))
         P = lambda pts: b.side(np.array(pts))[0]; b.both_sides(False)
         def surround(sheet, edge, header_y, glass_area, end, material):
             p = P(edge); uv = sheet.find(p, (.2, base - .1, 1.0, max(header) + .1)); top_x = span(uv[-1, 0], 0, 16)[1:]; ring_ = [tuple(q) for q in uv] + [(x, uv[-1, 1] + (header_y - uv[-1, 1]) * (1 - (x / uv[-1, 0]) ** 2)) for x in top_x[:-1]] + [(0, header_y)]
-            outline = area(both([(0, base - .03)] + [(uv[0, 0], base - .03)] + ring_[0:])); b.skin(sheet, outline.difference(glass_area.buffer(.001)), material, cut=0, deep=.012, gap=(.13, .10))
+            foot = base - (.03 if end > 0 or not getattr(b, 'tall', 0) else -.004); outline = area(both([(0, foot)] + [(uv[0, 0] - .02, foot)] + [q for q in ring_ if q[1] > foot + .002])); b.skin(sheet, outline.difference(glass_area.buffer(.001)), material, cut=0, deep=.012, gap=(.13, .10))
             m.panel(sheet, glass_area.buffer(.004), 'glass', (.13, .11), 0, 0, 0, -.007)
             if m.small: m.trim(sheet, glass_area, [(-.018, -.003), (-.016, .007), (-.004, .011), (.010, .007), (.014, -.006)], seal, gap=(.09, .09)); m.trim(sheet, glass_area.buffer(.006), [(-.005, .006), (-.003, .012), (.003, .012), (.005, .006)], 'chrome' if bright else seal, gap=(.09, .09)); m.panel(sheet, outline.difference(glass_area.buffer(-.02)), 'black', (.13, .10), 0, 0, 0, -.022, inside=True)
             return sheet(np.array(ring_[len(uv) - 1:]))[0]
@@ -124,26 +128,26 @@ class Build:
 
     def hull(b, front_y, rear_y, inside):
         """The dark inside behind the panels' gaps, wheel wells and floor."""
-        c, m = b.c, b.m; zf, zr = c.nose[0][1] - .14, c.tail[0][1] + .14; z = span(zf, zr, 24)
+        c, m = b.c, b.m; low_ = lambda z: c.floor + .012 + c.sweep * (smooth(c.axles[1] + .25, c.L / 2 - .1, z) + smooth(-c.axles[0] + .25, c.L / 2 - .1, -z)); zf, zr = c.nose[0][1] - .14, c.tail[0][1] + .14; z = span(zf, zr, 24)
         b.both_sides(); m.panel(b.flank, area(path(z, c.over(z, inside)), [(zr, c.floor + .03 + c.sweep), (zr + .3, c.floor + .03), (zf - .3, c.floor + .03), (zf, c.floor + .03 + c.sweep)]).difference(b.arch.buffer(.004)), 'black', (.2, .12), 0, 0, 0, -.017, creases=b.folds if m.small else ())
         for a in c.axles:
-            k = c.arch; x1, x0 = c.hw - .035, c.hw - .33; n = 18; t = np.linspace(-.42, math.pi + .42, n); ring_ = np.stack([0 * t, c.R + k * np.sin(t), a + k * np.cos(t)], 1); lo = ring_[:, 1] < c.floor; ring_[lo, 1] = c.floor
+            k = c.arch; x1, x0 = c.hw - .010, c.hw - .33; n = 18; t = np.linspace(-.42, math.pi + .42, n); ring_ = np.stack([0 * t, c.R + k * np.sin(t), a + k * np.cos(t)], 1); ring_[:, 1] = np.maximum(ring_[:, 1], low_(ring_[:, 2]))
             out, inn = ring_ + [x1, 0, 0], ring_ * [1, .985, 1] + [x0, 0, 0]; nrm = np.stack([0 * t, -np.sin(t), -np.cos(t)], 1); i = np.arange(n - 1); m.add(np.concatenate([out, inn]), np.concatenate([nrm, nrm]), np.concatenate([np.stack([i, i + 1, n + 1 + i], 1), np.stack([i, n + 1 + i, n + i], 1)]), 'under')
             m.add(np.concatenate([inn, [[x0, c.R, a]]]), np.repeat([[1.0, 0, 0]], n + 1, 0), np.stack([i, i + 1, 0 * i + n], 1), 'under')
         b.both_sides(False)
         for sheet, end, y in ((b.front, 1, max(front_y, b.lip + .035)), (b.back, -1, rear_y)):
             w = c.corner(end, zf if end > 0 else zr) - .001; m.panel(sheet, sbox(-w, c.floor + .03 + c.sweep, w, y).difference(unary_union(b.holes[sheet]).buffer(-.004) if b.holes[sheet] else Point(9, 9).buffer(.01)), 'black', (.12, .12), 0, 0, 0, -.017)
         floor = sbox(-c.hw + .09, zr - .06, c.hw - .09, zf + .06).difference(unary_union([sbox(s_ * (c.hw - .33) if s_ > 0 else -c.hw, a - c.arch, c.hw if s_ > 0 else -(c.hw - .33), a + c.arch) for a in c.axles for s_ in (1, -1)]))
-        m.panel(Patch(lambda p: c.floor - p[..., 1], lambda uv: (np.stack([uv[:, 0], 0 * uv[:, 0] - 1, uv[:, 1]], 1), np.repeat([[0, 1.0, 0]], len(uv), 0))), floor, 'under', (.5, .5), 0, 0, 0)
+        m.panel(Patch(lambda p: low_(p[..., 2]) - p[..., 1], lambda uv: (np.stack([uv[:, 0], 0 * uv[:, 0] - 1, uv[:, 1]], 1), np.repeat([[0, 1.0, 0]], len(uv), 0))), floor, 'under', (.5, .5), 0, 0, 0)
 
     def cap(b, end, x0, z0, y0, pillar=False):
         """The top corner of a wing, where three sheets meet: carved from the body itself. x0, z0: the seams beside it; it tucks in under the panel that ends at y0."""
-        c, m = b.c, b.m; k = 1 if end > 0 else -1; tip = (c.nose if k > 0 else c.tail); far = max(k * q[1] for q in tip) + .04; f = (lambda p: rmin(c.lower(p), c.house(p), .07) + .0008) if pillar else (lambda p: c.lower(p) + .0008); b.both_sides(); m.part(4 if end > 0 else 0)
-        lo, hi = np.array([x0 + .0022, y0 - .012, k * z0 + .0022]), np.array([c.hw + .08, c.top_at(z0) + (.12 if pillar else .05), far]); m.solid(f, (lo[0], lo[1], min(k * lo[2], k * hi[2])) if k > 0 else (lo[0], lo[1], -hi[2]), hi if k > 0 else (hi[0], hi[1], -lo[2]), .022, 'paint', clip=True); m.part(0); b.both_sides(False)
+        c, m = b.c, b.m; k = 1 if end > 0 else -1; shelf = c.top_at(z0) - .062; tip = (c.nose if k > 0 else c.tail); far = max(k * q[1] for q in tip) + .04; f = (lambda p: rmin(c.lower(p), rmax(c.house(p) + .003, shelf - p[..., 1], .02), .018) + .0008) if pillar else (lambda p: c.lower(p) + .0008); b.both_sides(); m.part(4 if end > 0 else 0)
+        lo, hi = np.array([x0 + .0022, y0 - .012, k * z0 + .0022]), np.array([c.hw + .08, c.top_at(z0) + (.030 if pillar else .05), far]); m.solid(f, (lo[0], lo[1], min(k * lo[2], k * hi[2])) if k > 0 else (lo[0], lo[1], -hi[2]), hi if k > 0 else (hi[0], hi[1], -lo[2]), .022, 'paint', clip=True); m.part(0); b.both_sides(False)
 
     def shoulders(b, R_, low, w, er, y1, top):
         """The back of a car with a tall tailgate `w` half wide: up to `top` in the middle, up to y1 beside it, with a carved corner over that."""
-        b.cap(-1, w, R_, b.back(np.array([(x, y1) for x in span(w, er)]))[0][:, 1].min(), True); return area([(-er, low), (er, low), (er, y1), (w, y1), (w, top), (-w, top), (-w, y1), (-er, y1)])
+        b.tall = 1; b.cap(-1, w, R_, b.back(np.array([(x, y1) for x in span(w, er)]))[0][:, 1].min(), True); return area([(-er, low), (er, low), (er, y1), (w, y1), (w, top), (-w, top), (-w, y1), (-er, y1)])
 
     def lamp(b, sheet, a, kind='head', depth=.055, flutes=True, part=2):
         """A lamp set into a hole `a`: dark sides, a mirror bowl with a bulb, and a clear or coloured lens."""
@@ -201,6 +205,7 @@ def front_end(b, F, xb, lip, bow, lamps, grille, low, cowl, valance='paint'):
     y1 = max(a.bounds[3] for a, _ in lamps if a.bounds[2] > xb - .1) + .016; edge = cut[0]; xs = span(xb, 0, 9); up_ = [b.front.find(b.bonnet(np.array([[x, c.fold(1, lip)]]))[0], (x - .15, .4, x + .2, 1.3))[0] for x in xs]; up_ = [(max(q[0], 0), max(q[1], y1)) for q in up_]; up_[-1] = (0, up_[-1][1]); nose_ = area([(-ec, low), (ec, low), (ec, y1), (edge, y1)], up_, [(-x, y) for x, y in up_[-2::-1]], [(-edge, y1), (-ec, y1)]); b.cap(1, xb, F, b.front(np.array([(x, y1) for x in span(edge, ec)]))[0][:, 1].min())
     b.skin(b.front, nose_.difference(unary_union([mir(a, k) for a, _ in lamps for k in (1, -1)] + [grille])), gap=(.07, .06)); ya = c.top_at(end - .05) - .07
     xs = span(-xb, xb, 11); b.skin(b.bonnet, area(path(xs, bow(xs)), [(xb, end - .1), (xb, c.fold(1, lip)), (-xb, c.fold(1, lip)), (-xb, end - .1)]), part=7, gap=(.12, .10), creases=[[(-.95, c.fold(1, ya) - .078 * k), (.95, c.fold(1, ya) - .078 * k)] for k in (0, .33, .66, 1)])
+    m.panel(b.bonnet, sbox(-xb - .045, F - .5, xb + .045, c.fold(1, lip) - .004), 'black', (.12, .12), 0, 0, 0, -.013)
     w = c.hw - .11; xs = span(-w, w, 13); b.skin(b.bonnet, area(path(xs, bow(xs) + .012), path(xs[::-1], cowl - .1 * np.abs(xs / w) ** 2)), 'plastic', lift=-.012, deep=0, cut=0)
     if m.small:
         for x in np.linspace(-.52, .52, 23): z = bow(x) ; bar(m, b.bonnet, (x, z - .075), (x, z - .018), .006, .004, 'black')
@@ -302,7 +307,7 @@ def hatchback(detail=1.0, small=True):
     w1 = poly([(.415, .93), (-.13, 1.345), (-.18, 1.36), (B_ + .04, 1.36), (B_ + .04, .93)], [.03, .05, 0, .02, .015]); w2 = poly([(B_ - .04, .93), (B_ - .04, 1.36), (-.98, 1.36), (-1.01, .93)], [.015, .02, .03, .02]); w3 = poly([(-1.08, .94), (-1.05, 1.355), (-1.27, 1.34), (-1.50, .96), (-1.48, .94)], [.02, .03, .05, .03, 0])
     screen = area(both([(0, .915), (.63, .915), (.675, .935), (.545, 1.34), (.48, 1.362), (0, 1.372)])); rear = area(both([(0, .975), (.58, .975), (.615, .995), (.54, 1.325), (.48, 1.345), (0, 1.352)])); gl = lambda a: a.buffer(-.05, 8).buffer(.05, 8)
     b.cabin(base, front, back, gut, (1.392, 1.385), [w1, w2, w3], gl(screen), gl(rear), 'black', [[(B_, .8), (B_, 1.5)], [(-1.045, .8), (-1.03, 1.5)]]); b.hull(.68, .84, .62)
-    if small: [groove(b, b.rear, [(s_ * .665, .92), (s_ * .60, 1.33), (s_ * .55, 1.372)]) for s_ in (1, -1)]; letters(b, b.back, 'CEDAR', (.40, .765), .026, .0035, 'chrome', -1); letters(b, b.back, '1.3', (-.42, .765), .024, .0035, 'chrome', -1) if 0 else None; bar(m, b.rear, (-.0, .972), (-.16, .962), .016, .02, 'plastic'); bar(m, b.rear, (-.03, .985), (.34, 1.02), .010, .013, 'rubber')
+    if small: [groove(b, b.rear, [(s_ * .563, .893), (s_ * .600, .912), (s_ * .650, .950), (s_ * .600, 1.33), (s_ * .55, 1.372)]) for s_ in (1, -1)]; letters(b, b.back, 'CEDAR', (.40, .765), .026, .0035, 'chrome', -1); letters(b, b.back, '1.3', (-.42, .765), .024, .0035, 'chrome', -1) if 0 else None; bar(m, b.rear, (-.0, .972), (-.16, .962), .016, .02, 'plastic'); bar(m, b.rear, (-.03, .985), (.34, 1.02), .010, .013, 'rubber')
     fb = b.bumper(1, .415, .175, .075, .13, 'plastic', False); b.bumper(-1, .405, .185, .075, .13, 'plastic', False); b.plate(fb, 0, .415, end=1, lift=.082); b.plate(b.back, 0, .640, end=-1, lift=.010)
     if small:
         for k in (1, -1): b.lamp(fb, rect(k * .56, .425, .17, .05, .008), 'amber') if 0 else None
@@ -372,7 +377,7 @@ def van(detail=1.0, small=True):
     b.cabin(base, front, back, gut, (1.868, 1.86), [w1, w2, w3], gl(screen), gl(rear), 'paint', [[(B_, .8), (B_, 2.1)], [(C_, .8), (C_, 2.1)]]); b.hull(.86, .90, .74)
     fb = b.bumper(1, .42, .16, .055, .16, 'plastic', False); b.bumper(-1, .385, .15, .055, .10, 'plastic', False); b.plate(fb, 0, .42, end=1, lift=.062); b.plate(b.back, 0, .60, end=-1, lift=.010)
     if small:
-        [groove(b, b.rear, [(s_ * .715, 1.0), (s_ * .665, 1.78), (s_ * .62, 1.832)]) for s_ in (1, -1)]; groove(b, b.rear, [(-.62, 1.832), (0, 1.842), (.62, 1.832)]); handle_ = b.back([(0, .80)])[0][0]; m.block(handle_ - [0, 0, .008], (.22, .045, .022), 'plastic', .008); b.both_sides(); arches(b, 'plastic'); [bar(m, b.flank, p, q, .05, .013, 'plastic', gap=(.12, .1)) for p, q in (((1.09, .60), (B_ + .012, .60)), ((B_ - .012, .60), (C_ + .012, .60)), ((C_ - .012, .60), (-1.09, .60)))]
+        [groove(b, b.rear, [(s_ * .678, .985), (s_ * .705, 1.0), (s_ * .714, 1.03), (s_ * .665, 1.78), (s_ * .62, 1.832)]) for s_ in (1, -1)]; groove(b, b.rear, [(-.62, 1.832), (0, 1.842), (.62, 1.832)]); handle_ = b.back([(0, .80)])[0][0]; m.block(handle_ - [0, 0, .008], (.22, .045, .022), 'plastic', .008); b.both_sides(); arches(b, 'plastic'); [bar(m, b.flank, p, q, .05, .013, 'plastic', gap=(.12, .1)) for p, q in (((1.09, .60), (B_ + .012, .60)), ((B_ - .012, .60), (C_ + .012, .60)), ((C_ - .012, .60), (-1.09, .60)))]
         bar(m, b.flank, (C_ - .02, .90), (-1.95, .90), .022, .010, 'black', gap=(.2, .1)); b.both_sides(False)
         # the rack on the roof, with a rolled tarpaulin
         for z in (.75, -.05, -.85, -1.65): m.tube([(-.70, 1.885, z), (-.70, 2.015, z), (.70, 2.015, z), (.70, 1.885, z)], .011, 'steel', 6)

@@ -436,7 +436,7 @@ export function glassMaterial(): THREE.MeshStandardNodeMaterial {
   const band = fract(p.y.mul(22)).sub(0.5);
   const near = smoothstep(0.12, 0.45, fwidth(p.x.mul(70)).max(fwidth(p.y.mul(22)))).oneMinus().mul(lamp);
   m.normalNode = ridged(p, flute.mul(1.5).mul(near), step(0.42, band.abs()).mul(band.sign()).mul(0.9).mul(near));
-  m.colorNode = mix(vec3(...DUST).mul(film), vec3(0.62, 0.64, 0.64).mul(flute.abs().mul(1.2).add(0.35)), lamp.mul(0.55));
+  m.colorNode = mix(vec3(...DUST).mul(film), vec3(0.62, 0.64, 0.64).mul(mix(float(0.65), flute.abs().mul(1.2).add(0.35), near)), lamp.mul(0.55));
   m.roughnessNode = float(0.045);
   m.metalnessNode = float(0);
   const o = output as ShaderNode;

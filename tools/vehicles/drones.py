@@ -140,6 +140,6 @@ def parcel(detail=1.0, small=True):
         if k in ('front', 'back'): m.panel(sh, rect(-.028, -.012, .150, .150), 'printed', (.05, .05), 0, 0, 0, .0010, uv=lambda q: np.stack([.5 + (q[:, 0] + .103) / .150 * .5, .5 + (q[:, 1] + .087) / .150 * .5], 1))
         if k in ('left', 'right'): m.panel(sh, rect(.060, -.075, .070, .070), 'printed', (.05, .05), 0, 0, 0, .0010, uv=lambda q: np.stack([(q[:, 0] - .025) / .070 * .5, .25 + (q[:, 1] + .11) / .070 * .25], 1))
     for x in (-.088, .088):   # two straps round it, that the carrier's catches hold
-        q = [(x, y + h + .001, -d + .004), (x, y + h + .001, d - .004), (x, y + h - .004, d + .001), (x, y - h + .004, d + .001), (x, y - h - .001, d - .004), (x, y - h - .001, -d + .004), (x, y - h + .004, -d - .001), (x, y + h - .004, -d - .001)]
+        q = [(x, y + h + .0065, -d), (x, y + h + .0065, d), (x, y + h, d + .0065), (x, y - h, d + .0065), (x, y - h - .0065, d), (x, y - h - .0065, -d), (x, y - h, -d - .0065), (x, y + h, -d - .0065)]
         for a, b in zip(q, q[1:] + q[:1]): c = (np.array(a) + b) / 2; s = np.abs(np.array(a) - b) + [.020, .003, .003]; m.block(c, s, 'belt', 0)
     return m
