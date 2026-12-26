@@ -102,6 +102,8 @@ export class Bot {
   private phase: Phase = 'arming';
   private armStep = 0;
   private downClock = 0;
+  /** Where it crashed last. */
+  private fell: Vec3 | null = null;
   private start = vec3();
   private startYaw = 0;
 
@@ -133,7 +135,7 @@ export class Bot {
   private readonly contacts: Contact[] = [];
 
   constructor(
-    cfg: FlightConfig,
+    private readonly cfg: FlightConfig,
     readonly skill: BotSkill,
     private readonly nav: NavGraph,
     private readonly world: CollisionWorld,
@@ -188,7 +190,17 @@ export class Bot {
     if (this.phase === 'down') {
       this.downClock += dt;
       if (this.downClock >= BOT.downTime) {
-        d.continueHere(this.world, this.start, this.startYaw, false);
+        const p = d.state.p;
+        const again = this.fell !== null && Math.hypot(p.x - this.fell.x, p.z - this.fell.z) < 2.5;
+        this.fell = { x: p.x, y: p.y, z: p.z };
+        const open = again ? this.nav.nearest(p)[0] : undefined;
+        if (open === undefined) d.continueHere(this.world, this.start, this.startYaw, false);
+        else {
+          // twice in the same corner: it would only crash there again, so it starts from open air nearby
+          const at = this.nav.point(open);
+          d.reset({ x: at.x, y: this.world.floorBelow(at, this.cfg.quad.radius), z: at.z }, this.startYaw);
+          this.fell = null;
+        }
         this.arm();
         this.onContinue?.();
       }

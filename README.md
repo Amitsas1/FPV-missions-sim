@@ -125,12 +125,14 @@ You start on the south side of the square, facing north. Around you:
 **The look.** Photo textures (free CC0 ones from ambientCG, see `public/textures/CREDITS.md`) on every
 surface: plaster and sandstone on the houses, stone on the meeting hall and tower, clay roof tiles, cobbles on the square and
 streets, asphalt on the Main road, concrete in the garage and patterned tiles on the floors inside. Each house keeps its
-own plaster colour. The sun casts shadows around you, under a blue sky with a few clouds, and the sky
-itself lights everything (bluer from above, brighter towards the sun; car paint reflects it). Rooms are darker
+own plaster colour, with rain streaks and patches where it has peeled. The sky is a photographed one, and it
+also lights everything (bluer from above, brighter towards the sun; car paint reflects it). The sun casts sharp
+shadows around you and simpler ones across the whole village. Terraces, plots and roads are held up by drystone
+walls, and the mountain, valley and sea are baked pictures on a real relief (`tools/landscape/`). Rooms are darker
 than the street, and the camera adjusts when you fly in or out of a building, like a real FPV camera
 (about half a second). Settings → Quality: **Low** (the phone default) uses smaller textures, no bump
-maps, softer shadows and detailed trees only within 100 m; **High** uses sharper textures with bump maps
-and detailed trees within 150 m; **Ultra** (computers only: a phone set to Ultra gets High) adds soft
+maps, softer shadows, a simpler ground and modelled trees only within 80 m; **High** uses sharper textures with bump maps,
+blades of grass near you and modelled trees within 150 m (further off, trees are pictures that turn to you); **Ultra** (computers only: a phone set to Ultra gets High) adds soft
 shading in corners and creases, where the sky's light doesn't reach (ambient occlusion: it draws the
 near scene twice, so it needs a good graphics card). Furniture is drawn within 30 m on Low and 50 m on
 High and Ultra; the outdoor props within 55 m and 85 m. The shadow, tree and model detail change on the
@@ -388,7 +390,7 @@ over the streets and roofs, every link between them checked clear of walls, leav
   `src/render/trafficView.ts`: all the vehicles as one mesh, moved to where they are every frame.
   `src/render/deliveryView.ts`: the delivery drones, instanced (one draw call each for the bodies, parcels and props).
 - `public/textures/` — the baked textures and their credits; `tools/bake-textures.sh` made them, and
-  `tools/make-tiles.py` drew the floor tiles. `public/models/` — the furniture and prop models and their credits.
+  `tools/make-tiles.py` drew the floor tiles, `tools/make-wear.py` the worn plaster and `tools/trees/` grew the trees. `public/models/` — the furniture and prop models and their credits.
 - `src/game/` race code: `track.ts` (gates from the JSON files, their shapes and solid parts, and whether a
   path went through one), `gateRace.ts` (the race rules: countdown, laps, splits, missed gates),
   `ghost.ts` (recording the best lap 50 times a second, and packing it small for saving),

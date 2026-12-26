@@ -6,7 +6,7 @@ import { placeDir, placePoint } from '../world/town/place';
 import { MeshData, worldUV } from '../world/town/meshData';
 import { AutoExposure, EXPOSURE, INDOOR_SHADE, faceShade, interiorZones, isInside } from '../world/zones';
 import { createClutter } from '../world/town/clutter';
-import { LAND_TEXTURES, SURFACES, SURFACE_ENTRIES, SURFACE_OF_COLOUR, surfaceIndex, surfaceOf } from './surfaces';
+import { WEAR, LAND_TEXTURES, SURFACES, SURFACE_ENTRIES, SURFACE_OF_COLOUR, surfaceIndex, surfaceOf } from './surfaces';
 
 const layout = createTownLayout();
 const pieces = [...townPieces(layout), ...createClutter().pieces];
@@ -45,6 +45,8 @@ describe('surfaces', () => {
     const files = Object.keys(import.meta.glob('/public/textures/*.webp')).map((f) => f.replace('/public/textures/', ''));
     const credits = Object.values(import.meta.glob('/public/textures/CREDITS.md', { query: '?raw', import: 'default', eager: true }))[0] as string;
     const names = [...SURFACES.flatMap((s) => (s.texture ? [s.texture] : [])), ...LAND_TEXTURES];
+    for (const suffix of ['', '-512']) expect(files).toContain(`${WEAR}${suffix}.webp`);
+    expect(credits).toContain(`${WEAR}.webp`);
     for (const name of names) {
       for (const suffix of ['', '-512', '-n']) expect(files).toContain(`${name}${suffix}.webp`);
       expect(credits).toContain(`${name}.webp`);
@@ -113,10 +115,14 @@ describe('texture coordinates', () => {
     expect(g.groups.length).toBeLessThanOrEqual(SURFACES.length);
     expect(new Set(g.groups.map((x) => x.surface)).size).toBe(g.groups.length);
     // walls and roofs (drawn twice: also into the sun's shadow map), and the small details (drawn once)
-    // (step 10's market stalls and light posts: about 4k)
-    expect(data.triangles).toBeLessThan(64000);
+    // (market stalls with hanging cloth: about 15k)
+    expect(data.triangles).toBeLessThan(70000);
     // (step 9d added the cars' wheels and lights, washing and satellite dishes: about 10k)
-    expect(details.triangles).toBeLessThan(110000);
+    // (round bulbs, corner stones, bands and arcade windows: about 10k)
+    // (slatted crates of fruit, the coolers' fans, solar panels on racks: about 15k)
+    // (striped awnings, rounder water tanks with lids, balcony side rails: about 17k)
+    // (washing in the shape of clothes, tanks with shoulders)
+    expect(details.triangles).toBeLessThan(190000);
     (globalThis as { townTriangles?: number[] }).townTriangles = [data.triangles, details.triangles];
   });
 });

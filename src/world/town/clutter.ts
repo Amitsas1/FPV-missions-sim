@@ -1,6 +1,7 @@
+import { cylinder } from './houses';
 import { type AABB, box } from '../collision';
 import type { Terrain } from '../terrain';
-import { type Built, type Wire, addBox, addPoly, emptyBuilt } from './built';
+import { type Built, type Wire, addBox, addPoly, lathe, emptyBuilt } from './built';
 import type { TownPiece } from './buildingGen';
 import { CAR_KINDS, CAR_PAINT, type CarKind, addCar, carSize } from './cars';
 import { FURNITURE, type FurnitureKind } from './furniture';
@@ -305,7 +306,7 @@ export function placeClutter(layout: TownLayout, land: Terrain, trees: Tree[]): 
       if (!offOtherRoads(ri, px, pz) || !free(px, pz, 0.4, { offRoad: 0.3 })) return;
       const { built, place } = piece(px, pz, dx, dz);
       const C = CLUTTER_COLOURS;
-      addBox(built, box(-0.13, -0.3, -0.13, 0.13, POLE.h, 0.13), C.pole);
+      cylinder(built, 0, -0.3, 0, 0.13, POLE.h + 0.3, C.pole, 10);
       addBox(built, box(-0.08, POLE.h - 0.03, -0.08, 0.08, POLE.h + 0.05, 0.08), C.pole);
       addBox(built, box(-POLE.arm - 0.1, POLE.wireY - 0.16, -0.05, POLE.arm + 0.1, POLE.wireY - 0.05, 0.05), C.arm);
       for (const ax of [-POLE.arm, POLE.arm]) addBox(built, box(ax - 0.035, POLE.wireY - 0.05, -0.035, ax + 0.035, POLE.wireY + 0.02, 0.035), C.arm, false);
@@ -535,7 +536,7 @@ export function placeClutter(layout: TownLayout, land: Terrain, trees: Tree[]): 
       const x = a[0] + (b[0] - a[0]) * t;
       const y = a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t);
       const z = a[2] + (b[2] - a[2]) * t;
-      lights.parts.push({ b: box(x - 0.035, y - 0.17, z - 0.035, x + 0.035, y - 0.05, z + 0.035), colour: C.bulb, solid: false, drawn: true, detail: true });
+      lathe(lights, x, z, [[0, y - 0.15], [0.037, y - 0.1], [0.012, y]], C.bulb, 6);
     }
   };
   if (cafe?.place) {
@@ -581,11 +582,99 @@ export const LIGHT_SPACING = 0.8;
 /** Colours of the market: wood, table cloths, striped awnings, crates and what is in them. */
 export const STALL_COLOURS = {
   wood: 0x6e5a45,
-  cloth: [0xd8d0bd, 0x8f9a7c, 0xb59a74] as const,
+  cloth: [0xb9ae98, 0x7f8870, 0xa08a6c] as const,
   stripes: [[0x894439, 0xb69d82], [0x405950, 0xaca992], [0x455967, 0x949589], [0x98714a, 0xc6b796]] as const,
-  crate: 0xa5824f,
-  fruit: [0xdf7a28, 0xb5261d, 0x7ea23a, 0xe3c33b, 0x4f2a46, 0x9c3b2a] as const,
+  crate: 0x97805c,
+  /** Slats of older, greyer crates. */
+  old: 0x8d7a5e,
+  card: 0xd9d3c2,
+  /** Oranges, tomatoes, courgettes, lemons, aubergines, dates. */
+  fruit: [0xc9742a, 0xa5321f, 0x66782f, 0xceb045, 0x43293f, 0x7c4228] as const,
 };
+
+/** How the crates on a stall stand: their middles across, half their width, and how much they lean to the street. */
+export const CRATE = { x: [-0.88, -0.29, 0.3, 0.89], half: 0.265, z0: -0.1, z1: 0.56, low: 0.86, lean: 0.3, deep: 0.13 } as const;
+
+/**
+ * A piece of cloth: `at(u, v)` is where the point u across and v along it
+ * hangs (both 0 to 1), drawn smooth in nu by nv pieces, seen from both sides.
+ */
+function drape(out: Built, nu: number, nv: number, at: (u: number, v: number) => number[], colour: (i: number) => number, wide: number, long: number): void {
+  const normal = (u: number, v: number): number[] => {
+    const e = 0.01;
+    const [a, b, c, d] = [at(u + e, v), at(u - e, v), at(u, v + e), at(u, v - e)];
+    const [p, q] = [a.map((x, k) => x - b[k]), c.map((x, k) => x - d[k])];
+    const n = [q[1] * p[2] - q[2] * p[1], q[2] * p[0] - q[0] * p[2], q[0] * p[1] - q[1] * p[0]];
+    const l = Math.hypot(n[0], n[1], n[2]) || 1;
+    return n.map((x) => x / l);
+  };
+  for (let i = 0; i < nu; i++) {
+    for (let j = 0; j < nv; j++) {
+      const corners = [[i, j], [i, j + 1], [i + 1, j + 1], [i + 1, j]].map(([a, b]) => [a / nu, b / nv]);
+      const points = corners.map(([u, v]) => at(u, v));
+      const normals = corners.map(([u, v]) => normal(u, v));
+      const uvs = corners.map(([u, v]) => [u * wide, v * long] as [number, number]);
+      const mid = normal((i + 0.5) / nu, (j + 0.5) / nv);
+      addPoly(out, points, mid, colour(i), false, { normals, uvs });
+      const turned = (n: number[]): number[] => n.map((x) => -x);
+      addPoly(out, points.map((p, k) => p.map((x, q) => x - normals[k][q] * 0.012)).reverse(), turned(mid), colour(i), false, { normals: normals.map(turned).reverse(), uvs: [...uvs].reverse() });
+    }
+  }
+}
+
+/** A slatted wooden crate, open at the top, its floor leaning down to the street. */
+function propFront(out: Built, x0: number, x1: number, y0: number, y1: number, z1: number, colour: number): void {
+  addPoly(out, [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [0, 0, 1], colour, true);
+}
+
+function crate(out: Built, x: number, colour: number, fruit: number, detail: () => number): void {
+  const { half, z0, z1, low, lean, deep } = CRATE;
+  const floor = (z: number): number => low + (z1 - z) * lean;
+  const slat = (a: number[], b: number[], up: number, n: number[]): void => {
+    for (const [lo, hi] of [[0.0, 0.42], [0.58, 1]]) {
+      const [y0, y1] = [up * lo, up * hi];
+      const face = [[a[0], a[1] + y0, a[2]], [b[0], b[1] + y0, b[2]], [b[0], b[1] + y1, b[2]], [a[0], a[1] + y1, a[2]]];
+      addPoly(out, face, n, colour, true);
+      const t = 0.012;
+      const inner = face.map((p) => [p[0] - n[0] * t, p[1], p[2] - n[2] * t]);
+      if (lo > 0) addPoly(out, [...inner].reverse(), n.map((v) => -v), colour, true); // (the fruit hides the lower one)
+      addPoly(out, [face[3], face[2], inner[2], inner[3]], [0, 1, 0], colour, true); // its upper edge
+    }
+  };
+  const [l, r] = [x - half, x + half];
+  slat([l, floor(z1), z1], [r, floor(z1), z1], deep, [0, 0, 1]);
+  slat([r, floor(z0), z0], [l, floor(z0), z0], deep, [0, 0, -1]);
+  slat([r, floor(z1), z1], [r, floor(z0), z0], deep, [1, 0, 0]);
+  slat([l, floor(z0), z0], [l, floor(z1), z1], deep, [-1, 0, 0]);
+  // its floor, and the two blocks that hold up its low side
+  addPoly(out, [[l, floor(z0), z0], [r, floor(z0), z0], [r, floor(z1), z1], [l, floor(z1), z1]], [0, -1, -lean], colour, true);
+  for (const px of [l + 0.03, r - 0.08]) propFront(out, px, px + 0.05, 0.8, floor(z1) + 0.004, z1 - 0.03, STALL_COLOURS.old);
+  // corner posts, on the side the street sees
+  for (const px of [l, r]) {
+    const [y0, y1, w] = [floor(z1) - 0.01, floor(z1) + deep + 0.012, px === l ? 0.028 : -0.028];
+    addPoly(out, [[px, y0, z1 + 0.005], [px + w, y0, z1 + 0.005], [px + w, y1, z1 + 0.005], [px, y1, z1 + 0.005]], [0, 0, 1], colour, true);
+    const o = px === l ? -1 : 1;
+    addPoly(out, [[px + o * 0.005, y0, z1], [px + o * 0.005, y0, z1 - 0.03], [px + o * 0.005, y1, z1 - 0.03], [px + o * 0.005, y1, z1]], [o, 0, 0], colour, true);
+  }
+  // what is in it: a heap (drawn as single fruit close up, see Produce, which looks for this part)
+  const heap = (u: number, v: number): number[] => {
+    const z = z0 + 0.02 + (z1 - z0 - 0.04) * v;
+    return [l + 0.02 + (2 * half - 0.04) * u, floor(z) + deep * 0.62 + 0.05 * Math.sin(Math.PI * u) * Math.sin(Math.PI * v), z];
+  };
+  out.parts.push({ b: box(l + 0.02, low, z0 + 0.02, r - 0.02, low + 0.1, z1 - 0.02), colour: fruit, solid: false, drawn: false, detail: true });
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+    const q = [[i, j], [i, j + 1], [i + 1, j + 1], [i + 1, j]].map(([a, b]) => heap(a / 3, b / 3));
+    addPoly(out, q, [(i - 1) * 0.3, 1, (j - 1) * 0.3 + lean], fruit, true);
+  }
+  // a price card on a stick in some
+  if (detail() < 0.45) {
+    const cx = x + (detail() - 0.5) * 0.25;
+    const y = floor(z0) + deep + 0.05;
+    const card = [[cx - 0.06, y, z0 + 0.05], [cx + 0.06, y, z0 + 0.05], [cx + 0.06, y + 0.09, z0 + 0.03], [cx - 0.06, y + 0.09, z0 + 0.03]];
+    addPoly(out, card, [0, 0, 1], STALL_COLOURS.card, true);
+    addPoly(out, [...card].reverse(), [0, 0, -1], STALL_COLOURS.card, true);
+  }
+}
 
 /** A market stall in its own frame: front (+z) to the street, standing on y = 0. */
 function stall(out: Built, rand: () => number, detail: () => number): void {
@@ -593,49 +682,80 @@ function stall(out: Built, rand: () => number, detail: () => number): void {
   const pick = <T>(list: readonly T[]): T => list[Math.floor(rand() * list.length)];
   const hw = STALL.w / 2;
   const hd = STALL.d / 2;
-  // four posts, the front ones lower so the awning slopes towards the street
-  for (const [x, z, h] of [[-hw + 0.05, -hd + 0.05, 2.45], [hw - 0.05, -hd + 0.05, 2.45], [-hw + 0.05, hd - 0.05, 2.25], [hw - 0.05, hd - 0.05, 2.25]]) {
-    addBox(out, box(x - 0.04, -0.4, z - 0.04, x + 0.04, h, z + 0.04), K.wood);
+  // the table: boards on legs, solid down to the ground, with a cloth hung round it
+  const cloth = pick(K.cloth);
+  const [tx, back, front] = [hw - 0.13, -0.3, hd - 0.12];
+  out.parts.push({ b: box(-tx - 0.02, -0.3, back, tx + 0.02, 0.82, front + 0.02), colour: cloth, solid: true, drawn: false });
+  out.parts.push({ b: box(-tx + 0.02, 0.76, back + 0.02, tx - 0.02, 0.8, front - 0.02), colour: K.wood, solid: false, drawn: true });
+  for (const x of [-tx + 0.1, tx - 0.1]) for (const z of [back + 0.08, front - 0.1]) {
+    out.parts.push({ b: box(x - 0.03, -0.4, z - 0.03, x + 0.03, 0.76, z + 0.03), colour: K.wood, solid: false, drawn: true });
   }
-  // the table under its cloth, crates of fruit and vegetables on it
-  addBox(out, box(-hw + 0.15, -0.3, -0.3, hw - 0.15, 0.82, hd - 0.1), pick(K.cloth));
-  for (const cx of [-0.88, -0.29, 0.3, 0.89]) {
-    out.parts.push({ b: box(cx - 0.26, 0.82, -0.05, cx + 0.26, 0.99, 0.6), colour: K.crate, solid: false, drawn: true, detail: true });
-    out.parts.push({ b: box(cx - 0.23, 0.99, -0.02, cx + 0.23, 1.04, 0.57), colour: pick(K.fruit), solid: false, drawn: true, detail: true });
-  }
-  // Only the front plane of each slat is visible against the crate.
-  for (const x of [-0.88, -0.29, 0.3, 0.89]) {
-    for (const y of [0.84, 0.915, 0.99]) {
-      addPoly(out, [[x-0.26,y,0.61],[x+0.26,y,0.61],[x+0.26,y+0.042,0.61],[x-0.26,y+0.042,0.61]], [0,0,1], K.wood, true);
-    }
-  }
+  const waves = 7 + Math.floor(detail() * 5);
+  const phase = detail() * 6;
+  const hem = 0.02 + detail() * 0.16;
+  // once round three sides: left, front, right
+  const [side, wide] = [front - back, 2 * tx];
+  const round = side * 2 + wide;
+  const edge = (u: number): [number, number, number, number] => {
+    const s = u * round;
+    if (s < side) return [-tx, back + s, -1, 0];
+    if (s < side + wide) return [-tx + (s - side), front, 0, 1];
+    return [tx, front - (s - side - wide), 1, 0];
+  };
+  drape(out, 32, 1, (u, v) => {
+    const [x, z, ox, oz] = edge(Math.min(0.9999, Math.max(0, u)));
+    const fold = v * (0.022 + 0.026 * Math.sin(u * waves * 2 * Math.PI + phase + Math.sin(u * 23) * 0.8) + 0.008 * Math.sin(u * 61));
+    return [x + ox * fold, 0.81 - v * (0.81 - hem - 0.03 * Math.sin(u * 17 + phase)), z + oz * fold];
+  }, () => cloth, round, 0.8);
+  addPoly(out, [[-tx, 0.812, back], [tx, 0.812, back], [tx, 0.812, front], [-tx, 0.812, front]], [0, 1, 0], cloth);
+  // crates of fruit and vegetables, propped up at the back
+  out.parts.push({ b: box(-tx + 0.05, 0.81, CRATE.z0 - 0.02, tx - 0.05, 0.98, CRATE.z0 + 0.08), colour: K.old, solid: false, drawn: true, detail: true });
+  for (const x of CRATE.x) crate(out, x + (detail() - 0.5) * 0.03, detail() < 0.6 ? K.crate : K.old, pick(K.fruit), detail);
   // a stack of crates behind
   const stack = 1 + Math.floor(rand() * 3);
-  for (let k = 0; k < stack; k++) addBox(out, box(hw - 0.75, k * 0.3 - (k ? 0 : 0.25), -hd + 0.05, hw - 0.2, k * 0.3 + 0.29, -hd + 0.45), K.crate);
-  // the striped awning, top and underside, with a flap along the front
+  for (let k = 0; k < stack; k++) {
+    const b = box(hw - 0.75, k * 0.3 - (k ? 0 : 0.25), -hd + 0.05, hw - 0.2, k * 0.3 + 0.27, -hd + 0.45);
+    const inset = box(b.min.x + 0.015, b.min.y, b.min.z + 0.015, b.max.x - 0.015, b.max.y - 0.03, b.max.z - 0.015);
+    out.parts.push({ b, colour: K.crate, solid: true, drawn: false });
+    out.parts.push({ b: inset, colour: K.old, solid: false, drawn: true });
+    for (const y of [0.03, 0.12, 0.21]) {
+      const y0 = k * 0.3 + y;
+      out.parts.push({ b: box(b.min.x, y0, b.min.z, b.max.x, y0 + 0.06, b.max.z), colour: K.crate, solid: false, drawn: true, detail: true });
+    }
+  }
+  // the awning on four posts (lower in front): cloth that sags between them, with a flap along the front
   const [a, b] = pick(K.stripes);
-  const back = { y: 2.47, z: -hd - 0.05 };
-  const front = { y: 2.12, z: hd + 0.4 };
+  const [backY, frontY, backZ, frontZ] = [2.47, 2.12, -hd - 0.05, hd + 0.4];
   // Separate RNG keeps the collision layout and traffic seed identical.
-  const n = detail() < 0.5 ? 6 : 8;
-  const solidCanvas = detail() < 0.52;
-  const dip = 0.035 + detail() * 0.074;
-  const fold = (i: number) => dip * Math.sin(i / n * Math.PI) + (i % 2) * 0.021;
+  const solidCanvas = detail() < 0.4;
+  const dip = 0.05 + detail() * 0.08;
   const aw = hw + 0.1;
-  for (let k = 0; k < n; k++) {
-    const x0 = -aw + (2 * aw * k) / n;
-    const x1 = -aw + (2 * aw * (k + 1)) / n;
-    const colour = solidCanvas || k % 2 ? b : a;
-    const h0 = front.y - fold(k), h1 = front.y - fold(k + 1);
-    const top = [[x0, back.y - fold(k), back.z], [x1, back.y - fold(k+1), back.z], [x1, h1, front.z], [x0, h0, front.z]];
-    addPoly(out, top, [0, 1, 0], colour);
-    addPoly(out, top.map(([x, y, z]) => [x, y - 0.01, z]), [0, -1, 0], colour);
-    const flap = [[x0, h0, front.z], [x1, h1, front.z], [x1, h1 - 0.18, front.z], [x0, h0 - 0.18, front.z]];
-    addPoly(out, flap, [0, 0, 1], colour);
-    addPoly(out, flap.map(([x, y, z]) => [x, y, z - 0.01]), [0, 0, -1], colour);
+  const n = 10;
+  const roof = (u: number, v: number): number[] => {
+    const x = -aw + 2 * aw * u;
+    const k = Math.min(1, Math.abs(x) / (hw - 0.05)); // 1 at the posts
+    const along = Math.sin(Math.PI * Math.min(1, Math.max(0, v * 1.12)));
+    const sag = dip * (1 - k * k) * (0.55 + 0.6 * along) + 0.03 * along + 0.008 * Math.sin(u * 40 + v * 5);
+    return [x, backY + (frontY - backY) * v - sag, backZ + (frontZ - backZ) * v];
+  };
+  const stripe = (i: number): number => (solidCanvas || i % 2 ? b : a);
+  drape(out, n, 4, roof, stripe, 2 * aw, 2.1);
+  drape(out, n * 2, 1, (u, v) => {
+    const [x, y, z] = roof(u, 1);
+    const scallop = 0.13 + 0.055 * Math.abs(Math.sin(u * n * Math.PI));
+    return [x, y - v * scallop, z + v * 0.012 * Math.sin(u * 30)];
+  }, (i) => stripe(Math.floor(i / 2)), 2 * aw, 0.2);
+  for (const x of [-hw + 0.05, hw - 0.05]) for (const z of [-hd + 0.05, hd - 0.05]) {
+    const top = roof((x + aw) / (2 * aw), (z - backZ) / (frontZ - backZ))[1] - 0.05;
+    addBox(out, box(x - 0.03, -0.4, z - 0.03, x + 0.03, top, z + 0.03), K.wood);
+  }
+  // rails under the cloth, front and back
+  for (const z of [-hd + 0.05, hd - 0.05]) {
+    const y = roof(0.04, (z - backZ) / (frontZ - backZ))[1] - 0.08;
+    out.parts.push({ b: box(-hw + 0.05, y - dip - 0.05, z - 0.02, hw - 0.05, y - dip - 0.01, z + 0.02), colour: K.wood, solid: false, drawn: true });
   }
   // solid like a thin roof
-  out.parts.push({ b: box(-aw, front.y - 0.05, back.z, aw, back.y + 0.03, front.z), colour: a, solid: true, drawn: false });
+  out.parts.push({ b: box(-aw, frontY - 0.05, backZ, aw, backY + 0.03, frontZ), colour: a, solid: true, drawn: false });
 }
 
 /** The point on a footprint's wall nearest (x, z), `out` metres outside it; null if (x, z) is inside. */
@@ -676,9 +796,9 @@ function rubble(out: Built, rand: () => number): void {
     const d = Math.sqrt(rand()) * 0.65;
     const x = Math.cos(a) * d;
     const z = Math.sin(a) * d;
-    const w = 0.15 + rand() * 0.3;
-    const h = 0.08 + rand() * 0.2 * (1 - d);
-    const y = rand() < 0.3 ? rand() * 0.12 : 0;
+    const w = 0.1 + rand() * 0.15;
+    const h = 0.05 + rand() * 0.11 * (1 - d);
+    const y = rand() < 0.3 ? rand() * 0.05 : 0;
     addBox(out, box(x - w / 2, y - 0.05, z - w * 0.4, x + w / 2, y + h, z + w * 0.4), C[Math.floor(rand() * C.length)]);
   }
 }

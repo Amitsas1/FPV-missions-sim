@@ -16,12 +16,13 @@ describe('continuing after a crash in the village', () => {
   });
 
   it('puts the quad down on level ground, beside the crash spot when that is on a slope', () => {
-    // find a steep bit of hillside
+    // find a steep bit of hillside, where the quad would really stand askew (a wall's top is level)
+    const askew = (x: number, z: number, y: number): boolean => Math.abs(world.floorBelow({ x: x + 0.3, y, z }, R) - world.floorBelow({ x: x - 0.3, y, z }, R)) > 0.2;
     let slope: { x: number; z: number } | null = null;
     for (let x = -120; x < 120 && !slope; x += 3) {
       for (let z = -120; z < 120 && !slope; z += 3) {
         const g = world.groundAt(x, z);
-        if (Math.abs(world.groundAt(x + 0.5, z) - g) > 0.2 && world.sphereContacts({ x, y: g + 2, z }, 1.5, [], false) === 0) slope = { x, z };
+        if (Math.abs(world.groundAt(x + 0.5, z) - g) > 0.2 && world.sphereContacts({ x, y: g + 2, z }, 1.5, [], false) === 0 && askew(x, z, g + 2)) slope = { x, z };
       }
     }
     expect(slope).not.toBeNull();

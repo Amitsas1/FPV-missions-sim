@@ -97,13 +97,14 @@ describe('bots playing pass the ring', () => {
   }
 
   it('Custom: the slowest, shyest bots still play; the fastest, sharpest don\'t crash much', () => {
-    const slow = play(customSkill({ speed: 40, agility: 0, aggression: 0, reaction: 1 }), 3, 90, 3);
-    expect(slow.takes).toBeGreaterThanOrEqual(2);
-    expect(slow.crashes).toBeLessThanOrEqual(1);
-    // the fastest are the most chaotic: judge four games together (about 5 takes and 2 crashes a game on average)
-    const fast = [1, 2, 3, 4].map((seed) => play(customSkill({ speed: 110, agility: 100, aggression: 100, reaction: 0.1 }), 3, 90, seed));
-    expect(fast.reduce((n, g) => n + g.takes, 0)).toBeGreaterThanOrEqual(16);
-    expect(fast.reduce((n, g) => n + g.crashes, 0)).toBeLessThanOrEqual(12);
+    // (four games together: over 16 games the slowest took it 1.8 times a game, anything from 1 to 4)
+    const slow = [1, 2, 3, 4].map((seed) => play(customSkill({ speed: 40, agility: 0, aggression: 0, reaction: 1 }), 3, 90, seed));
+    expect(slow.reduce((n, g) => n + g.takes, 0)).toBeGreaterThanOrEqual(5);
+    expect(slow.reduce((n, g) => n + g.crashes, 0)).toBeLessThanOrEqual(1);
+    // the fastest are the most chaotic: judge eight games together (over 48 games: 4.5 takes, give or take 1.8, and 2 crashes a game)
+    const fast = [1, 2, 3, 4, 5, 6, 7, 8].map((seed) => play(customSkill({ speed: 110, agility: 100, aggression: 100, reaction: 0.1 }), 3, 90, seed));
+    expect(fast.reduce((n, g) => n + g.takes, 0)).toBeGreaterThanOrEqual(8 * 3);
+    expect(fast.reduce((n, g) => n + g.crashes, 0)).toBeLessThanOrEqual(8 * 3);
   }, 400_000);
 });
 
