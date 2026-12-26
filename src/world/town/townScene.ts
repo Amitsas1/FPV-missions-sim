@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { FURNITURE_RANGE, type FurniturePiece, FurnitureView } from '../../render/furniture';
-import { farLandGeometry, roadGeometry } from '../../render/landscape';
+import { roadGeometry } from '../../render/landscape';
 import { surfaceIndex, surfaceOf } from '../../render/surfaces';
 import { TerrainView } from '../../render/terrainView';
 import { TREE_DETAIL, TreeView } from '../../render/trees';
@@ -42,7 +42,6 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   const roads = new THREE.Mesh(roadGeometry(land.roads), look.road);
   roads.receiveShadow = true;
   scene.add(roads);
-  look.farScene.add(new THREE.Mesh(farLandGeometry(land), look.farLand));
 
   // the whole town as one geometry: plain boxes, plus walls drawn as surfaces with real holes;
   // small decorations (windows, shutters, railings, tanks, panels) in a second, plain one that casts no shadows

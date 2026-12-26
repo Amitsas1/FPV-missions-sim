@@ -1,11 +1,12 @@
 import * as THREE from 'three/webgpu';
-import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import {
   abs,
   attribute,
   builtinAOContext,
+  cameraPosition,
   color,
+  float,
   isBackgroundDepth,
   materialColor,
   mix,
@@ -18,9 +19,12 @@ import {
   select,
   texture,
   vec2,
+  vec3,
   vertexColor,
 } from 'three/tsl';
 
+import { FAR_HALF, LAND_WARP, SEA_LEVEL, farLandGeometry, loadFarHeights } from './landscape';
+import { LIGHT, SKY_GLOW, SUN_DIRECTION, Sky } from './sky';
 import { roadWear } from './marketRoad';
 import { groundMask, PLOT_SIZE } from './plots';
 import { createVillage } from '../world/town/layout';
@@ -34,12 +38,6 @@ import { LAND_TEXTURES, SURFACES } from './surfaces';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ShaderNode = any;
 
-/** Where the sun is: high in the south-western sky, early afternoon. */
-const SUN_DIRECTION = new THREE.Vector3(-84, 66, 32).normalize();
-
-/** The sky model is much brighter than the lit town; this brings it into line. */
-const SKY_BRIGHTNESS = 0.51;
-
 /** Half the width of the area around the drone that gets sun shadows, metres (until the quality is set). */
 const SHADOW_HALF = 60;
 
@@ -48,9 +46,6 @@ const SHADOW_HALF = 60;
  * drone: higher up it stays on the ground below, where the shadows are seen.
  */
 const SHADOW_MAX_LIFT = 40;
-
-/** Mountain haze: how quickly distant land fades into the sky's colour. */
-const HAZE = { colour: 0xabbcc9, density: 0.000273 };
 
 /** The near scene is drawn out to here; the distant land in its own pass behind it. */
 export const NEAR_FAR = 1500;
@@ -61,13 +56,6 @@ const QUALITY = {
   high: { shadow: 2048, shadowHalf: 60, suffix: '', normals: true, ao: false },
   ultra: { shadow: 2048, shadowHalf: 60, suffix: '', normals: true, ao: true },
 } as const;
-
-/**
- * The light from the sky: the sky picture itself lights the town (brighter
- * towards the sun, bluer overhead, and smooth paint reflects it), plus a
- * soft light from all round for the warm bounce off the pale stone below.
- */
-const SKY_LIGHT = { environment: 0.036, hemisphere: 0.49 };
 
 /** Ultra's corner shading: how far round each point it looks for walls (metres), and how dark it gets. */
 const AO = { radius: 1.5, thickness: 1.5, scale: 1.6, resolution: 0.5 };
@@ -94,10 +82,13 @@ export class TownLook {
   /** The roads out of the village (drawn a hair in front of the land). */
   readonly road: THREE.MeshStandardNodeMaterial;
   /** The mountain and the far hills. */
-  readonly farLand: THREE.MeshStandardNodeMaterial;
+  readonly farLand: THREE.MeshBasicNodeMaterial;
   /** Trees: leaves and bark (colours come from the tree shapes). */
   readonly trees: THREE.MeshStandardNodeMaterial;
   readonly sun: THREE.DirectionalLight;
+  private readonly sky = new Sky();
+  private skyLoaded = false;
+  private farLoaded = false;
   /** The distant land and the sky, drawn first. */
   readonly farScene = new THREE.Scene();
   readonly farCamera = new THREE.PerspectiveCamera(90, 1, 40, 40000);
@@ -152,10 +143,8 @@ export class TownLook {
       if (s.name === 'glass') this.materials[i].emissiveNode = vertexColor().rgb.mul(GLASS_GLOW);
     });
 
-    // light: the sky (see makeSky), blue from above and a warm bounce from the pale stone below, and the sun
-    const hemi = new THREE.HemisphereLight(0xcfe4ff, 0xc4c1ba, SKY_LIGHT.hemisphere);
-    scene.add(hemi);
-    this.sun = new THREE.DirectionalLight(0xffebcb, 2.58);
+    // light: the sun, and the sky photo all round (see sky.ts)
+    this.sun = new THREE.DirectionalLight(LIGHT.sunColour, LIGHT.sun);
     this.sun.castShadow = true;
     const cam = this.sun.shadow.camera;
     cam.left = -SHADOW_HALF;
@@ -171,15 +160,12 @@ export class TownLook {
     renderer.shadowMap.enabled = true;
 
     // the far pass has the same light, without shadows
-    const farSun = new THREE.DirectionalLight(0xffebcb, 2.58);
+    const farSun = new THREE.DirectionalLight(LIGHT.sunColour, LIGHT.sun);
     farSun.position.copy(SUN_DIRECTION);
-    this.farScene.add(hemi.clone(), farSun);
+    this.farScene.add(farSun, this.sky.dome);
 
     // the same haze in both passes, so they meet without a seam
-    const haze = new THREE.FogExp2(HAZE.colour, HAZE.density);
-    scene.fog = haze;
-    this.farScene.fog = haze;
-    this.makeSky();
+    scene.fogNode = this.farScene.fogNode = this.sky.haze();
   }
 
   /** A texture node for a land texture (swapped for the real texture once it has loaded). */
@@ -206,11 +192,10 @@ export class TownLook {
     const grass: ShaderNode = detail(this.landTexture('grass', p.xz.div(3)).r, 0.6).mul(detail(this.landTexture('grass', p.xz.div(41)).r, 0.35));
     const earth: ShaderNode = detail(this.landTexture('ground', p.xz.div(4)).r, 0.8);
     const soil = attribute('earth', 'float');
-    const plots = this.landTexture('hills', p.xz.div(184)).rgb;
-    const crops = mix(vertexColor().rgb, plots.mul(plots), soil.oneMinus().mul(0.74));
+    const macro = this.landTexture('land-colour', this.landMapUV()).rgb as ShaderNode;
     const village = createVillage();
     const mask = texture(groundMask(village.layout.buildings, village.trees), p.xz.div(PLOT_SIZE).add(0.5));
-    const irrigated = mix(crops, color(0x795236), mask.b.mul(soil.oneMinus()));
+    const irrigated = mix(macro, color(0x795236), mask.b.mul(soil.oneMinus()));
     const flat = mix(irrigated, color(0x4e662a), mask.g.mul(soil.oneMinus())).mul(mix(grass, earth, soil));
     const side: ShaderNode = select(abs(n.x).greaterThan(abs(n.z)), vec2(p.z, p.y), vec2(p.x, p.y)).div(vec2(2.4, 1.2));
     const stone = color(DRYSTONE_TINT).mul(detail(this.landTexture('drystone', side).r, 0.82))
@@ -253,47 +238,77 @@ export class TownLook {
     return m;
   }
 
-  /** The distant land: its height colours with a large rock texture on top. */
-  private makeFarMaterial(): THREE.MeshStandardNodeMaterial {
-    const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
-    const p = positionWorld;
-    const rock = this.landTexture('rock', p.xz.div(160)).r.mul(2).sub(1).mul(0.5).add(1);
-    const scrub = this.landTexture('hills', p.xz.div(430)).rgb;
-    const detail = this.landTexture('rock', p.xz.div(375)).r;
-    m.colorNode = vertexColor().rgb.mul(rock).mul(detail.mul(0.55).add(0.66)).mul(scrub.add(0.51));
-    return m;
+  /** Position on the pictures of the whole land (see LAND_WARP in landscape.ts). */
+  private landMapUV(): ShaderNode {
+    const v = (positionWorld as ShaderNode).xz.div(LAND_WARP);
+    const arcsinh = v.abs().add(v.mul(v).add(1).sqrt()).log().mul(v.sign());
+    return arcsinh.div(2 * Math.asinh(FAR_HALF / LAND_WARP)).add(0.5);
   }
 
   /**
-   * A physically based sky (Preetham model, with clouds) drawn once into a
-   * cube texture at start-up, so it costs nothing per frame.
+   * The distant land, lit from its pictures: colour, which way each spot
+   * leans, and how much sun and sky reach it (mountain shadows and gullies
+   * are worked out once, in tools/landscape/bake.py).
    */
-  private makeSky(): void {
-    const skyScene = new THREE.Scene();
-    const sky = new SkyMesh();
-    sky.scale.setScalar(100);
-    sky.turbidity.value = 10.5;
-    sky.rayleigh.value = 0.58;
-    sky.mieCoefficient.value = 0.004;
-    sky.mieDirectionalG.value = 0.8;
-    sky.cloudScale.value = 0.00145;
-    sky.cloudCoverage.value = 0.32;
-    sky.cloudDensity.value = 0.054;
-    sky.cloudSpeed.value = 0;
-    sky.sunPosition.value.copy(SUN_DIRECTION);
-    skyScene.add(sky);
-    const target = new THREE.CubeRenderTarget(512, { type: THREE.HalfFloatType });
-    const cubeCamera = new THREE.CubeCamera(1, 1000, target);
-    cubeCamera.update(this.renderer, skyScene);
-    this.farScene.background = target.texture;
-    this.farScene.backgroundIntensity = SKY_BRIGHTNESS;
-    // the sky lights everything, in both passes
-    for (const scene of [this.scene, this.farScene]) {
-      scene.environment = target.texture;
-      scene.environmentIntensity = SKY_LIGHT.environment;
+  private makeFarMaterial(): THREE.MeshBasicNodeMaterial {
+    const m = new THREE.MeshBasicNodeMaterial();
+    const p = positionWorld as ShaderNode;
+    const uv = this.landMapUV();
+    const albedo = this.landTexture('land-colour', uv).rgb as ShaderNode;
+    const shape = this.landTexture('land-shape', uv).rgb as ShaderNode;
+    const lean = shape.xy.mul(2).sub(1);
+    const n = vec3(lean.x, lean.dot(lean).oneMinus().max(0.02).sqrt(), lean.y);
+    const open = shape.z;
+    const [sx, sy, sz] = SUN_DIRECTION.toArray();
+    const sun = color(LIGHT.sunColour).mul(LIGHT.sun).mul(n.dot(vec3(sx, sy, sz)).max(0)).mul(open);
+    const sky = vec3(...SKY_GLOW).mul(LIGHT.sky * Math.PI).mul(open.mul(0.6).add(0.4)).mul(n.y.mul(0.35).add(0.65));
+    // finer grain than the pictures hold, on the nearer hills
+    const grain = this.landTexture('rock', p.xz.div(170)).r.mul(this.landTexture('rock', p.xz.div(47)).r).mul(4);
+    m.colorNode = albedo.mul(sun.add(sky)).div(Math.PI).mul(mix(float(1), grain, 0.35));
+    return m;
+  }
+
+  /** The sea on the horizon: the sky mirrored in small waves, brighter under the sun. */
+  private makeSea(): THREE.Mesh {
+    const m = new THREE.MeshBasicNodeMaterial();
+    const p = positionWorld as ShaderNode;
+    const eye = (cameraPosition as ShaderNode).sub(p).normalize();
+    const [sx, sy, sz] = SUN_DIRECTION.toArray();
+    const facing = eye.y.max(0.02);
+    const mirror = facing.oneMinus().pow(5).mul(0.98).add(0.02).mul(0.62);
+    const deep = vec3(0.02, 0.085, 0.115).mul(LIGHT.sky * 2.2);
+    const wind = this.landTexture('rock', p.xz.div(vec2(5200, 2100))).r.mul(0.5).add(0.75);
+    const sky = this.sky.hazeColour(vec3(eye.x.negate(), 0.2, eye.z.negate()).normalize());
+    // sun glitter: how many wave faces lean just right to send the sun this way
+    const half = eye.add(vec3(sx, sy, sz)).normalize();
+    const tilt2 = half.y.mul(half.y).reciprocal().sub(1);
+    const glitter = tilt2.div(-0.075).exp().mul(LIGHT.sun * 0.10);
+    m.colorNode = mix(deep, sky, mirror.mul(wind)).add(vec3(1, 0.93, 0.82).mul(glitter).mul(wind));
+    const sea = new THREE.Mesh(new THREE.RingGeometry(3000, 39000, 64, 6).rotateX(-Math.PI / 2), m);
+    sea.position.y = SEA_LEVEL;
+    return sea;
+  }
+
+  /** Builds the distant land's mesh once its heights have loaded. */
+  private async loadFarLand(low: boolean): Promise<void> {
+    if (this.farLoaded) return;
+    this.farLoaded = true;
+    try {
+      const heights = await loadFarHeights(`${import.meta.env.BASE_URL}village/land-height.png`);
+      this.farScene.add(new THREE.Mesh(farLandGeometry(heights, low ? 0.0021 : 0.0011), this.farLand), this.makeSea());
+    } catch (err) {
+      console.warn('The distant land did not load.', err);
     }
-    sky.geometry.dispose();
-    (sky.material as THREE.Material).dispose();
+  }
+
+  /** Loads the sky photo and lights both scenes with it. */
+  private async loadSky(low: boolean): Promise<void> {
+    if (this.skyLoaded) return;
+    this.skyLoaded = true;
+    const picture = await this.load(`../village/sky${low ? '-low' : ''}.webp`);
+    if (!picture) return;
+    const light = this.sky.set(picture, this.renderer);
+    for (const scene of [this.scene, this.farScene]) scene.environment = light;
   }
 
   /**
@@ -336,8 +351,15 @@ export class TownLook {
       material.needsUpdate = true;
     };
     const applyLand = async (name: string): Promise<void> => {
-      const tex = await this.load(name === 'hills' ? '../village/hills.jpg' : `${name}${q.suffix}.webp`);
+      const big = name.startsWith('land-');
+      const tex = await this.load(big ? `../village/${name}${mode === 'low' ? '-low' : ''}.webp` : name === 'hills' ? '../village/hills.jpg' : `${name}${q.suffix}.webp`);
       if (this.mode !== mode) return;
+      if (tex && big) {
+        tex.flipY = false;
+        tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+        if (name === 'land-colour') tex.colorSpace = THREE.SRGBColorSpace;
+        tex.needsUpdate = true;
+      }
       for (const node of this.landNodes.get(name) ?? []) node.value = tex ?? this.blank;
     };
     const road = async () => {
@@ -360,6 +382,8 @@ export class TownLook {
       this.road.needsUpdate = true;
     };
     await Promise.all([
+      this.loadSky(mode === 'low'),
+      this.loadFarLand(mode === 'low'),
       ...SURFACES.map((s, i) => (s.texture ? apply(this.materials[i], s.texture) : Promise.resolve())),
       road(),
       ...[...new Set([...LAND_TEXTURES, ...this.landNodes.keys()])].map(applyLand),
@@ -400,6 +424,7 @@ export class TownLook {
     info.reset();
     far.position.copy(camera.position);
     far.quaternion.copy(camera.quaternion);
+    this.sky.dome.position.copy(camera.position);
     if (far.fov !== camera.fov || far.aspect !== camera.aspect) {
       far.fov = camera.fov;
       far.aspect = camera.aspect;

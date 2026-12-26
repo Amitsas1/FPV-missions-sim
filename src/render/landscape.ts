@@ -1,93 +1,129 @@
 import * as THREE from 'three/webgpu';
 import { Noise2D } from '../world/noise';
-import type { RoadPath, Terrain } from '../world/terrain';
+import type { RoadPath } from '../world/terrain';
 
 /** The distant land reaches this far from the village in every direction, metres. */
 export const FAR_HALF = 12000;
-const FAR_STEP = 96;
-
-const c = new THREE.Color();
-const lin = (hex: number): [number, number, number] => {
-  c.setHex(hex);
-  return [c.r, c.g, c.b];
-};
-const SNOW = lin(0xf1f3f6);
-const ROCK = lin(0x887e70);
-const ROCK_DARK = lin(0x6f6a62);
-const FOREST = lin(0x555d44);
-const FIELDS = lin(0x9c906f);
-const DRY = lin(0xa39a66);
 
 /**
- * The mountain and the hills on every horizon, kilometres away: one coarse
- * mesh (96 m triangles), coloured by height and steepness: snow on top,
- * bare rock, then forests and fields. Drawn in its own pass behind
- * everything else (see TownLook.render).
+ * The pictures of the land (public/village/land-*.webp, made by
+ * tools/landscape/bake.py) cover the same square, warped so that the
+ * middle gets most of the pixels: about 2 m each at the village, 11 m on
+ * the mountain. This is that warp's scale, metres.
  */
-export function farLandGeometry(land: Terrain): THREE.BufferGeometry {
-  const n = Math.round((2 * FAR_HALF) / FAR_STEP);
-  const noise = new Noise2D(77);
-  const W = n + 1;
-  const h = new Float32Array(W * W);
-  for (let j = 0; j <= n; j++) {
-    for (let i = 0; i <= n; i++) {
-      const x = -FAR_HALF + i * FAR_STEP;
-      const z = -FAR_HALF + j * FAR_STEP;
-      const y = land.height(x, z);
-      // Lower the distant crest only, never the playable terrain.
-      const ridge = smooth(1200, 3500, -z);
-      h[j * W + i] = y * (1 - 0.38 * ridge) + ridge * noise.fbm(x / 320, z / 490, 4) * 105;
+export const LAND_WARP = 900;
+const WARP_END = Math.asinh(FAR_HALF / LAND_WARP);
+/** Height of the sea, far down the valley. */
+export const SEA_LEVEL = -380;
+/** Squares along one side of the height picture. */
+const GRID = 512;
+/** The detailed land (terrainView.ts) covers the middle out to here; the distant land leaves that out. */
+const HOLE = 960;
+
+/** Position on the land pictures (0..1) for a distance from the village, metres. */
+export const landUV = (metres: number): number => 0.5 + (0.5 * Math.asinh(metres / LAND_WARP)) / WARP_END;
+const fromGrid = (i: number): number => LAND_WARP * Math.sinh(((i / GRID) * 2 - 1) * WARP_END);
+
+const lin = (hex: number): [number, number, number] => {
+  const k = new THREE.Color(hex);
+  return [k.r, k.g, k.b];
+};
+
+/** The distant land's heights: red and green hold a 16-bit number, tenths of a metre above -600 m. */
+export async function loadFarHeights(url: string): Promise<Float32Array> {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  const n = GRID + 1;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = n;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' })!;
+  ctx.drawImage(image, 0, 0);
+  const px = ctx.getImageData(0, 0, n, n).data;
+  const h = new Float32Array(n * n);
+  for (let i = 0; i < h.length; i++) h[i] = (px[i * 4] * 256 + px[i * 4 + 1]) / 10 - 600;
+  return h;
+}
+
+/**
+ * The mountain, the hills and the coast, kilometres away, as one mesh. Big
+ * triangles where the land is smooth, small ones along ridges and gullies:
+ * squares are halved again and again (a right-triangulated irregular
+ * network) until the mesh is within `error` of the true height, as an angle
+ * seen from the village.
+ */
+export function farLandGeometry(h: Float32Array, error: number): THREE.BufferGeometry {
+  const n = GRID + 1;
+  const pos = Float64Array.from({ length: n }, (_, i) => fromGrid(i));
+  const far = (x: number, z: number): number => Math.max(900, Math.hypot(pos[x], pos[z]));
+  const errors = new Float32Array(n * n);
+  // from the smallest triangles up: how wrong is the middle of each long side if we stop there?
+  const levels = Math.log2(GRID) * 2;
+  const triangles = GRID * GRID * 2 - 2;
+  const parents = triangles - GRID * GRID;
+  for (let i = triangles - 1; i >= 0; i--) {
+    let id = i + 2;
+    let ax = 0, az = 0, bx = 0, bz = 0, cx = 0, cz = 0;
+    if (id & 1) bx = bz = cx = GRID;
+    else ax = az = cz = GRID;
+    while ((id >>= 1) > 1) {
+      const mx = (ax + bx) >> 1, mz = (az + bz) >> 1;
+      if (id & 1) [bx, bz, ax, az] = [ax, az, cx, cz];
+      else [ax, az, bx, bz] = [bx, bz, cx, cz];
+      cx = mx;
+      cz = mz;
+    }
+    const mx = (ax + bx) >> 1, mz = (az + bz) >> 1;
+    const ccx = mx + mz - az, ccz = mz + ax - mx;
+    const m = mz * n + mx;
+    // the middle in metres isn't halfway on the warped grid: weigh the two ends by distance
+    const span = Math.hypot(pos[bx] - pos[ax], pos[bz] - pos[az]);
+    const t = span > 0 ? Math.hypot(pos[mx] - pos[ax], pos[mz] - pos[az]) / span : 0.5;
+    const off = Math.abs(h[az * n + ax] * (1 - t) + h[bz * n + bx] * t - h[m]) / far(mx, mz);
+    errors[m] = Math.max(errors[m], off);
+    if (i < parents) {
+      const left = ((az + ccz) >> 1) * n + ((ax + ccx) >> 1);
+      const right = ((bz + ccz) >> 1) * n + ((bx + ccx) >> 1);
+      errors[m] = Math.max(errors[m], errors[left], errors[right]);
     }
   }
-  // Round abrupt peaks in the distant mesh without affecting the playable valley.
-  const raw = h.slice();
-  for (let j = 1; j < n; j++) {
-    for (let i = 1; i < n; i++) {
-      const k = j * W + i;
-      const neighbours = (raw[k - 1] + raw[k + 1] + raw[k - W] + raw[k + W]) / 4;
-      h[k] += smooth(1100, 2100, Math.abs(j * FAR_STEP - FAR_HALF)) * 0.86 * (neighbours - h[k]);
+  const at = new Map<number, number>();
+  const xyz: number[] = [];
+  const index: number[] = [];
+  const corner = (x: number, z: number): number => {
+    const k = z * n + x;
+    let v = at.get(k);
+    if (v === undefined) {
+      at.set(k, (v = xyz.length / 3));
+      xyz.push(pos[x], h[k], pos[z]);
     }
-  }
-  const positions = new Float32Array(W * W * 3);
-  const normals = new Float32Array(W * W * 3);
-  const colours = new Float32Array(W * W * 3);
-  for (let j = 0; j <= n; j++) {
-    for (let i = 0; i <= n; i++) {
-      const v = j * W + i;
-      const x = -FAR_HALF + i * FAR_STEP;
-      const z = -FAR_HALF + j * FAR_STEP;
-      const y = h[v];
-      positions.set([x, y, z], v * 3);
-      const hl = h[j * W + Math.max(0, i - 1)];
-      const hr = h[j * W + Math.min(n, i + 1)];
-      const hd = h[Math.max(0, j - 1) * W + i];
-      const hu = h[Math.min(n, j + 1) * W + i];
-      const nv = new THREE.Vector3((hl - hr) / (2 * FAR_STEP), 1, (hd - hu) / (2 * FAR_STEP)).normalize();
-      normals.set([nv.x, nv.y, nv.z], v * 3);
-      // colour: fields and forest low down, rock higher and on steep slopes, snow on top
-      const wobble = noise.fbm(x / 900, z / 900, 3);
-      const forest = 0.5 + 0.5 * noise.fbm(x / 400 + 9, z / 400, 2);
-      let col = mixc(FIELDS, FOREST, Math.min(1, Math.max(0, forest * 1.3 - 0.2)));
-      col = mixc(col, DRY, Math.max(0, noise.get(x / 1500, z / 1500 - 4)) * 0.6);
-      const rock = smooth(650 + 150 * wobble, 1000, y) + smooth(0.85, 0.65, nv.y);
-      col = mixc(col, mixc(ROCK, ROCK_DARK, 0.5 + 0.5 * noise.get(x / 220, z / 220)), Math.min(1, rock));
-      const snow = smooth(1270 + 210 * wobble, 1530 + 210 * wobble, y) * smooth(0.45, 0.65, nv.y);
-      col = mixc(col, SNOW, snow);
-      colours.set(col, v * 3);
+    return v;
+  };
+  const split = (ax: number, az: number, bx: number, bz: number, cx: number, cz: number, depth: number): void => {
+    const mx = (ax + bx) >> 1, mz = (az + bz) >> 1;
+    // (never bigger than an eighth of the map: long triangles would show in the colours' light)
+    if (depth < levels && Math.abs(ax - cx) + Math.abs(az - cz) > 1 && (errors[mz * n + mx] > error || depth < 7)) {
+      split(cx, cz, ax, az, mx, mz, depth + 1);
+      split(bx, bz, cx, cz, mx, mz, depth + 1);
+      return;
     }
-  }
-  const idx: number[] = [];
-  for (let j = 0; j < n; j++) {
-    for (let i = 0; i < n; i++) {
-      const v00 = j * W + i;
-      idx.push(v00, v00 + W, v00 + 1, v00 + W + 1, v00 + 1, v00 + W);
-    }
+    const inside = (x: number, z: number): boolean => Math.max(Math.abs(pos[x]), Math.abs(pos[z])) < HOLE;
+    if (inside(ax, az) && inside(bx, bz) && inside(cx, cz)) return;
+    // all under water: the sea hides it
+    if (h[az * n + ax] < SEA_LEVEL - 8 && h[bz * n + bx] < SEA_LEVEL - 8 && h[cz * n + cx] < SEA_LEVEL - 8) return;
+    index.push(corner(ax, az), corner(cx, cz), corner(bx, bz));
+  };
+  split(0, 0, GRID, GRID, GRID, 0, 0);
+  split(GRID, GRID, 0, 0, 0, GRID, 0);
+  // every triangle facing up
+  for (let i = 0; i < index.length; i += 3) {
+    const [a, b, c] = [index[i] * 3, index[i + 1] * 3, index[i + 2] * 3];
+    const up = (xyz[b + 2] - xyz[a + 2]) * (xyz[c] - xyz[a]) - (xyz[b] - xyz[a]) * (xyz[c + 2] - xyz[a + 2]);
+    if (up < 0) [index[i + 1], index[i + 2]] = [index[i + 2], index[i + 1]];
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  g.setAttribute('color', new THREE.BufferAttribute(colours, 3));
-  g.setIndex(idx);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  g.setIndex(index);
   g.computeBoundingSphere();
   return g;
 }
@@ -167,9 +203,4 @@ export function roadGeometry(roads: readonly RoadPath[]): THREE.BufferGeometry {
 function mixc(a: readonly number[], b: readonly number[], t: number): [number, number, number] {
   const k = Math.min(1, Math.max(0, t));
   return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
-}
-
-function smooth(a: number, b: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
 }

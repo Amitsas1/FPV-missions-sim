@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { Fn, agxToneMapping, clamp, dot, mix, pow, vec3 } from 'three/tsl';
 
 export type BackendName = 'WebGPU' | 'WebGL 2';
 
@@ -14,6 +15,19 @@ export interface RenderContext {
 
 export const isTouchDevice = (): boolean =>
   navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches;
+
+/**
+ * How the camera turns light into a picture: AgX (like film, bright colours
+ * go pale instead of garish), then a little more contrast and colour, as an
+ * FPV camera adds.
+ */
+const GRADE = { contrast: 1.24, colour: 1.2 };
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const cameraLook = Fn(([light, exposure]: any[]) => {
+  const film = pow(agxToneMapping(light, exposure) as any, vec3(GRADE.contrast)) as any;
+  const grey = dot(film, vec3(0.2126, 0.7152, 0.0722)) as any;
+  return clamp(mix(vec3(grey), film, GRADE.colour), 0, 1);
+});
 
 /**
  * A canvas cannot change its context type once created, so falling back from
@@ -63,7 +77,8 @@ export async function createRenderer(
   const backend: BackendName =
     (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend === true ? 'WebGPU' : 'WebGL 2';
 
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  (renderer.library as unknown as { addToneMapping(f: unknown, id: number): void }).addToneMapping(cameraLook, THREE.CustomToneMapping);
+  renderer.toneMapping = THREE.CustomToneMapping;
   renderer.toneMappingExposure = 1;
 
   const maxPixelRatio = isTouchDevice() ? 1.5 : 2;

@@ -218,6 +218,8 @@ export class Produce {
       new THREE.MeshStandardNodeMaterial({ roughness: 0.59 }), count);
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
+    // the colours must exist before the first frame, or the shader is built without them (white fruit)
+    this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
     this.mesh.count = 0;
   }
 
