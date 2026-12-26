@@ -4,6 +4,8 @@ import { roadGeometry } from '../../render/landscape';
 import { surfaceIndex, surfaceOf } from '../../render/surfaces';
 import { TerrainView } from '../../render/terrainView';
 import { TREE_DETAIL, TreeView } from '../../render/trees';
+import { shrubs } from '../../render/shrubs';
+import { GrassView } from '../../render/grass';
 import { DeliveryView } from '../../render/deliveryView';
 import { Fleet } from '../../render/fleet';
 import { courtyards } from '../../render/courtyards';
@@ -123,8 +125,11 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   });
 
   // the trees: detailed near the camera (fewer on phones), simple further away
-  const treeView = new TreeView(trees, opts.landDetail < 1 ? TREE_DETAIL.low : TREE_DETAIL.high, opts.landDetail < 1);
+  const treeView = new TreeView([...trees, ...shrubs(land, layout, opts.landDetail < 1 ? 1200 : 4000)], opts.landDetail < 1 ? TREE_DETAIL.low : TREE_DETAIL.high, opts.landDetail < 1);
   scene.add(treeView.group);
+  // blades of grass round the camera (not on phones)
+  const grass = opts.landDetail >= 1 ? new GrassView(land, layout, (xz) => look.landColour(xz)) : null;
+  if (grass) scene.add(grass.mesh);
 
   // solid: the buildings and the tree trunks; soft: the trees' leaves and the wires (townWorld)
 
@@ -152,6 +157,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
     update: (camera) => {
       terrain.update(camera);
       treeView.update(camera);
+      grass?.update(camera, land.height(camera.x, camera.z));
       furnitureView.update(camera);
       produce?.update(camera);
       fleet.update(camera);

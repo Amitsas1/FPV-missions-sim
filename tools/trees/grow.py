@@ -20,7 +20,7 @@ from twigs import scene, lin, unit
 TWIGS, OUT = sys.argv[1], sys.argv[2]
 SHAPES = {'olive': (1.5, .20, 2.7, 2.5, 1.6), 'cypress': (1.2, .16, 5.6, 1.0, 5.0), 'pine': (6.4, .26, 8.0, 4.2, 1.7), 'oak': (2.4, .26, 4.8, 3.3, 2.8), 'bush': (0, 0, .75, 1.1, .85)}
 CELLS = {'olive': (0, 1), 'oak': (2, 3), 'pine': (4,), 'cypress': (5,), 'bush': (6,), 'broom': (7,)}
-BARK = {'olive': lin(0x8a8172), 'oak': lin(0x6f6152), 'pine': lin(0x8a6148), 'cypress': lin(0x75604b), 'bush': lin(0x6d5f4c), 'broom': lin(0x6d6a4c)}
+BARK = {'olive': lin(0x8a8172), 'oak': lin(0x6f6152), 'pine': lin(0x7d6a5a), 'cypress': lin(0x746655), 'bush': lin(0x6d5f4c), 'broom': lin(0x6d6a4c)}
 LIST = [('olive', 'olive', 11), ('olive', 'olive', 12), ('cypress', 'cypress', 13), ('pine', 'pine', 14), ('pine', 'pine', 25), ('oak', 'oak', 16), ('oak', 'oak', 17), ('bush', 'bush', 18), ('bush', 'broom', 19)]
 
 def ellipsoid(p, cy, rx, ry): return np.sqrt((p[..., 0] / rx) ** 2 + ((p[..., 1] - cy) / ry) ** 2 + (p[..., 2] / rx) ** 2)

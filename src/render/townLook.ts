@@ -5,6 +5,7 @@ import {
   attribute,
   builtinAOContext,
   cameraPosition,
+  cameraViewMatrix,
   color,
   float,
   isBackgroundDepth,
@@ -17,7 +18,9 @@ import {
   positionWorld,
   screenUV,
   select,
+  smoothstep,
   texture,
+  uniform,
   vec2,
   vec3,
   vertexColor,
@@ -52,9 +55,9 @@ export const NEAR_FAR = 1500;
 
 /** Shadow map size, texture size and corner shading (ambient occlusion) for each quality. */
 const QUALITY = {
-  low: { shadow: 1024, shadowHalf: 40, suffix: '-512', normals: false, ao: false },
-  high: { shadow: 2048, shadowHalf: 60, suffix: '', normals: true, ao: false },
-  ultra: { shadow: 2048, shadowHalf: 60, suffix: '', normals: true, ao: true },
+  low: { shadow: 1024, shadowHalf: 42, suffix: '-512', normals: false, ao: false },
+  high: { shadow: 4096, shadowHalf: 95, suffix: '', normals: true, ao: false },
+  ultra: { shadow: 4096, shadowHalf: 95, suffix: '', normals: true, ao: true },
 } as const;
 
 /** Ultra's corner shading: how far round each point it looks for walls (metres), and how dark it gets. */
@@ -65,9 +68,6 @@ const WEATHERED: Partial<Record<string, number>> = { plaster: 1, sandstone: 0.8,
 
 /** How brightly the church's coloured glass glows (times its colour). */
 const GLASS_GLOW = 1.0;
-
-/** Colour of the stone in the terrace walls (light limestone). */
-const DRYSTONE_TINT = 0x998c76;
 
 /**
  * The town's materials and light: photo textures per surface, a sky with the
@@ -96,6 +96,9 @@ export class TownLook {
   private readonly landNodes = new Map<string, THREE.TextureNode[]>();
   private readonly blank: THREE.DataTexture;
   private mode: QualityMode | null = null;
+  /** Where the live sun shadows are centred, and how far they reach (the land uses baked ones beyond). */
+  private readonly shadowCentre = uniform(new THREE.Vector2()) as ShaderNode;
+  private readonly shadowEdge = uniform(60) as ShaderNode;
   /** Ultra: draw with corner shading (see aoPipeline). */
   private useAO = false;
   private pipeline: THREE.RenderPipeline | null = null;
@@ -175,29 +178,71 @@ export class TownLook {
   }
 
   /**
-   * The terraced land: grass (and bare earth by the roads and houses) on the
-   * flat parts, light dry-stone walls on the steep terrace edges. Textures
-   * are laid on from above (grass) or from the side (walls), so there are no
-   * texture coordinates to store.
+   * The terraced land: grass, bare earth by the roads and houses, and
+   * limestone drystone walls on the steep terrace edges. The big colours
+   * come from the picture of the whole land (so near and far land match);
+   * photographed grass, soil and stone give the detail. Where two of them
+   * meet, the higher bits of one show through the other: grass grows
+   * between the stones instead of fading into them.
    */
   private makeLandMaterial(): THREE.MeshStandardNodeMaterial {
     const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
-    const p = positionWorld;
-    const n = normalWorld;
-    // detail maps average one half: (2d - 1) * strength + 1 averages one
-    const detail = (d: ShaderNode, strength: number): ShaderNode => d.mul(2).sub(1).mul(strength).add(1);
-    const grass: ShaderNode = detail(this.landTexture('grass', p.xz.div(3)).r, 0.6).mul(detail(this.landTexture('grass', p.xz.div(41)).r, 0.35));
-    const earth: ShaderNode = detail(this.landTexture('ground', p.xz.div(4)).r, 0.8);
-    const soil = attribute('earth', 'float');
+    const p = positionWorld as ShaderNode;
+    const n = normalWorld as ShaderNode;
+    // (see tools/landscape/ground.py: stored as sqrt(ratio / 4), average one)
+    const ratio = (t: ShaderNode): ShaderNode => t.rgb.mul(t.rgb).mul(4);
+    const turned = (q: ShaderNode, c: number, d: number): ShaderNode => vec2(q.x.mul(c).sub(q.y.mul(d)), q.x.mul(d).add(q.y.mul(c)));
+    const flatUV = p.xz.div(1.9);
+    const wideUV = turned(p.xz, 0.8, 0.6).div(8.3);
+    const soilUV = turned(p.xz, 0.6, -0.8).div(2.6);
+    // walls: along the wall (to the nearest of eight directions) and up it (a slope is longer than it is high)
+    const way = n.z.atan(n.x).div(Math.PI / 4).round().mul(Math.PI / 4).toVar();
+    const out = vec2(way.cos(), way.sin()) as ShaderNode;
+    const wallUV = vec2(p.x.mul(out.y).sub(p.z.mul(out.x)), p.y.mul(1.18)).div(2.3);
+    const far = smoothstep(110, 240, p.sub(cameraPosition).length()) as ShaderNode;
+
     const macro = this.landTexture('land-colour', this.landMapUV()).rgb as ShaderNode;
     const village = createVillage();
-    const mask = texture(groundMask(village.layout.buildings, village.trees), p.xz.div(PLOT_SIZE).add(0.5));
-    const irrigated = mix(macro, color(0x795236), mask.b.mul(soil.oneMinus()));
-    const flat = mix(irrigated, color(0x4e662a), mask.g.mul(soil.oneMinus())).mul(mix(grass, earth, soil));
-    const side: ShaderNode = select(abs(n.x).greaterThan(abs(n.z)), vec2(p.z, p.y), vec2(p.x, p.y)).div(vec2(2.4, 1.2));
-    const stone = color(DRYSTONE_TINT).mul(detail(this.landTexture('drystone', side).r, 0.82))
-      .mul(detail(this.landTexture('rock', side.div(4)).r, 0.38));
-    m.colorNode = mix(flat, stone, attribute('wall', 'float').mul(0.8)).mul(mask.r);
+    const mask = texture(groundMask(village.layout.buildings, village.trees), p.xz.div(PLOT_SIZE).add(0.5)) as ShaderNode;
+    const worn = attribute('earth', 'float') as ShaderNode;
+    const ground = mix(mix(macro, color(0x75553a), mask.b.mul(worn.oneMinus())), color(0x4d6a2a), mask.g.mul(worn.oneMinus())) as ShaderNode;
+
+    const grassN = this.landTexture('ground-grass-n', flatUV) as ShaderNode;
+    const soilN = this.landTexture('ground-soil-n', soilUV) as ShaderNode;
+    const wallN = this.landTexture('ground-wall-n', wallUV) as ShaderNode;
+    const clumps = this.landTexture('ground-grass', wideUV) as ShaderNode;
+
+    // where the stones win over grass, and earth over grass
+    const steep = attribute('wall', 'float') as ShaderNode;
+    const ragged = clumps.g.sub(0.5);
+    // (far away the land is drawn with big triangles: there the big picture has the walls)
+    const stone = (smoothstep as ShaderNode)(0.34, 0.62, steep.add(wallN.b.sub(0.5).mul(0.5)).add(ragged.mul(0.9))).mul(far.oneMinus()) as ShaderNode;
+    const bare = smoothstep(0.32, 0.66, worn.add(soilN.b.sub(0.5).mul(0.5)).add(ragged.mul(1.1)).add(mask.b.mul(0.3))) as ShaderNode;
+
+    const grass = ground.mul(ratio(this.landTexture('ground-grass', flatUV))).mul(mix(vec3(1), ratio(clumps), 0.75));
+    const dirt = mix(ground, color(0xa8926f), 0.62).mul(ratio(this.landTexture('ground-soil', soilUV)));
+    const moss = clumps.r.mul(0.7).add(0.62);
+    const rock = color(0xa59a86).mul(ratio(this.landTexture('ground-wall', wallUV))).mul(moss);
+    // the joints and the foot of a wall are darker: less sky gets in
+    const joints = mix(float(1), wallN.b.mul(1.5).add(0.2).min(1.15), stone);
+    // beyond the live shadows, the baked ones take over
+    const [sx, sy] = [this.shadowCentre, this.shadowEdge];
+    const away = smoothstep(sy.mul(0.82), sy, p.xz.sub(sx).length());
+    const shape = this.landTexture('land-shape', this.landMapUV()) as ShaderNode;
+    const baked = mix(float(1), shape.b.mul(0.62).add(0.38), away);
+    m.colorNode = mix(mix(grass, dirt, bare), rock, stone).mul(mask.r).mul(joints).mul(baked);
+
+    // the bumps: turned from each photo's own directions to the world's
+    const lean = (t: ShaderNode, k: number): ShaderNode => t.rg.mul(2).sub(1).mul(k);
+    const g = lean(grassN, 0.9);
+    const s = lean(soilN, 1.1);
+    const w = lean(wallN, 1.5);
+    const flat = (mix as ShaderNode)(vec3(g.x, 0, g.y.negate()), vec3(s.x.mul(0.6).sub(s.y.mul(0.8)), 0, s.x.mul(-0.8).sub(s.y.mul(0.6))), bare);
+    const upright = vec3(out.y.mul(w.x), w.y, out.x.mul(w.x).negate());
+    const near = smoothstep(90, 25, p.sub(cameraPosition).length());
+    const wide = shape.xy.mul(2).sub(1);
+    const farN = vec3(wide.x, wide.dot(wide).oneMinus().max(0.02).sqrt(), wide.y);
+    m.normalNode = (mix as ShaderNode)(n.add((mix as ShaderNode)(flat, upright, stone).mul(near)), farN, far).normalize().transformDirection(cameraViewMatrix);
     return m;
   }
 
@@ -220,9 +265,14 @@ export class TownLook {
     return blotch.mul(streak);
   }
 
+  /** The land's colour at a world position, blurred (for the grass, in its vertex shader). */
+  landColour(xz: ShaderNode): ShaderNode {
+    return (this.landTexture('land-colour', this.landMapUV(xz)) as ShaderNode).level(float(0.5)).rgb;
+  }
+
   /** Position on the pictures of the whole land (see LAND_WARP in landscape.ts). */
-  private landMapUV(): ShaderNode {
-    const v = (positionWorld as ShaderNode).xz.div(LAND_WARP);
+  private landMapUV(xz: ShaderNode = (positionWorld as ShaderNode).xz): ShaderNode {
+    const v = xz.div(LAND_WARP);
     const arcsinh = v.abs().add(v.mul(v).add(1).sqrt()).log().mul(v.sign());
     return arcsinh.div(2 * Math.asinh(FAR_HALF / LAND_WARP)).add(0.5);
   }
@@ -333,8 +383,11 @@ export class TownLook {
       material.needsUpdate = true;
     };
     const applyLand = async (name: string): Promise<void> => {
+      // pictures made for this village live in village/; bumps are left out on Low
       const big = name.startsWith('land-');
-      const tex = await this.load(big ? `../village/${name}${mode === 'low' ? '-low' : ''}.webp` : name === 'hills' ? '../village/hills.jpg' : `${name}${q.suffix}.webp`);
+      const ground = name.startsWith('ground-');
+      if (ground && name.endsWith('-n') && !q.normals) return;
+      const tex = await this.load(big || ground ? `../village/${name}${mode === 'low' ? '-low' : ''}.webp` : name === 'hills' ? '../village/hills.jpg' : `${name}${q.suffix}.webp`);
       if (this.mode !== mode) return;
       if (tex && big) {
         tex.flipY = false;
@@ -473,6 +526,8 @@ export class TownLook {
     const u = Math.round(p.dot(up) / texel) * texel;
     const d = p.dot(SUN_DIRECTION);
     const centre = _centre.copy(right).multiplyScalar(r).addScaledVector(up, u).addScaledVector(SUN_DIRECTION, d);
+    this.shadowCentre.value.set(p.x, p.z);
+    this.shadowEdge.value = this.sun.shadow.camera.right;
     this.sun.target.position.copy(centre);
     this.sun.position.copy(centre).addScaledVector(SUN_DIRECTION, 200);
     this.sun.target.updateMatrixWorld();

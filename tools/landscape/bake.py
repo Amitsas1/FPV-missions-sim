@@ -112,7 +112,7 @@ def droplets(h, n, seed, x0, y0, x1, y1):
                 sed -= dep
                 h[j, i] += dep * (1 - fx) * (1 - fy); h[j, i + 1] += dep * fx * (1 - fy); h[j + 1, i] += dep * (1 - fx) * fy; h[j + 1, i + 1] += dep * fx * fy
             else:
-                e = min((cap - sed) * 0.22, -dh); sed += e
+                e = min((cap - sed) * 0.18, -dh * 0.6); sed += e
                 for q in range(-1, 3):
                     for r in range(-1, 3):
                         w = max(0.0, 2.0 - ((r - fx) ** 2 + (q - fy) ** 2) ** 0.5) / 12.2
@@ -126,12 +126,19 @@ rock = noise(wx, wz, 420, 80, 4)
 H1 = (H + 26 * rock * smooth(250, 900, H) ).astype(np.float64)
 wet = droplets(H1, 250_000 if QUICK else 2_600_000, 7, 0, 0, M - 1, M - 1)
 # limestone comes in beds: hard bands stand out as ledges
+def tame(h, was, most):   # no gully deeper than `most`, and none of the pits that feed themselves
+    return was + most * np.tanh((h - was) / most)
+H1 = tame(H1, H + 26 * rock * smooth(250, 900, H), 120)
 def beds(h, amt):
     y = h + 0.035 * X + 34 * noise(X, Z, 1500, 90, 2)
-    s = y / 62.0; f = s - np.floor(s)
-    return h + amt * 62 * (smooth(0.30, 0.62, f) - f) 
-H1 = beds(H1, 0.42 * smooth(350, 900, H1) * (0.55 + 0.45 * np.clip(noise(X, Z, 1300, 95, 2) * 2 + 0.3, 0, 1)))
+    # beds of different thickness: bend the height scale before cutting it into steps
+    y = y + 34 * np.sin(y / 47.0) + 21 * np.sin(y / 23.7 + 1.3) + 30 * noise(X, Z, 700, 92, 2)
+    s = y / 95.0; f = s - np.floor(s)
+    return h + amt * 95 * (smooth(0.22, 0.74, f) - f)
+H1 = beds(H1, 0.30 * smooth(350, 900, H1) * (0.55 + 0.45 * np.clip(noise(X, Z, 1300, 95, 2) * 2 + 0.3, 0, 1)))
+was = H1.copy()
 wet += droplets(H1, 60_000 if QUICK else 700_000, 8, 0, 0, M - 1, M - 1)
+H1 = tame(H1, was, 45)
 H = H + (H1 - H) * keep
 wet = gaussian_filter(np.log1p(wet), 0.8) * keep
 
@@ -141,7 +148,7 @@ tt = (np.arange(N) + 0.5) / N * 2 - 1
 gx = warp(tt); PX, PZ = np.meshgrid(gx, gx); PR = np.hypot(PX, PZ)
 def pick(a, order=1):
     return map_coordinates(a, [(PZ + HALF) / CELL - 0.5, (PX + HALF) / CELL - 0.5], order=order, mode='nearest').astype(np.float32)
-near = np.fromfile(f'{DATA}/near.bin', np.float32).reshape(1101, 1101)
+near = gaussian_filter(np.fromfile(f'{DATA}/near.bin', np.float32).reshape(1101, 1101), 0.8)
 dust = np.fromfile(f'{DATA}/dust.bin', np.float32).reshape(1101, 1101)
 def pick_near(a):
     return map_coordinates(a, [(PZ + 1100) / 2, (PX + 1100) / 2], order=1, mode='nearest').astype(np.float32)
@@ -168,9 +175,9 @@ n70 = noise(PX, PZ, 70, 120, 3); n260 = noise(PX, PZ, 260, 124, 3); n900 = noise
 n14 = noise(PX, PZ, 14, 132, 2); n5 = noise(PX, PZ, 6, 134, 1)
 C = np.empty((N, N, 3), np.float32)
 # spring grass drying out: green in the hollows, straw on the crests and south slopes
-C[:] = lin(0x717a42)
-mixin(C, lin(0x56682f), smooth(-0.05, 0.45, n260 + 0.25 * n70))
-mixin(C, lin(0xa1935c), smooth(0.0, 0.55, -n260 * 0.9 + n70 * 0.5) * 0.8)
+C[:] = lin(0x6c7c3c)
+mixin(C, lin(0x4f6a2a), smooth(-0.05, 0.45, n260 + 0.25 * n70))
+mixin(C, lin(0x9c9458), smooth(0.05, 0.6, -n260 * 0.9 + n70 * 0.5) * 0.7)
 mixin(C, lin(0x8d6c4a), smooth(0.28, 0.6, n70 + 0.3 * n14) * 0.55)   # bare reddish earth
 C *= (1 + 0.22 * n14 + 0.16 * n5)[..., None]
 # farmed plots: each its own crop, ploughed earth or fallow, between hedges
@@ -191,15 +198,15 @@ rows = 0.5 + 0.5 * np.sin((PX * np.cos(hs * 3.1) + PZ * np.sin(hs * 3.1)) * 2 * 
 C *= (1 - 0.10 * rows * farm * (ci % 2) * (mpp[None, :] < 3) * (mpp[:, None] < 3))[..., None]
 # garrigue and oak scrub: dark, clumpy, thick in the gullies and on the north sides
 north = np.clip(sz * 2.0, -0.4, 0.5)
-forest = 0.95 * n260 + 0.55 * n900 + 0.35 * n70 + 0.35 * wetp + 0.35 * north + 0.35 * smooth(0.25, 0.7, steep) - 0.02
+forest = 0.95 * n260 + 0.55 * n900 + 0.35 * n70 + 0.35 * wetp + 0.35 * north + 0.42 * smooth(0.18, 0.6, steep) + 0.10
 forest -= 0.9 * smooth(700, 1050, h + 160 * n260) + 0.5 * farm + 0.55 * inside * smooth(1.2, 0, PR / 800)
 fz = smooth(0.12, 0.34, forest + 0.30 * n14 + 0.18 * n5)
 hedge = farm * smooth(4.0, 1.2, edge) * (hs > 0.35) * smooth(-0.15, 0.1, n70)
 fz = np.maximum(fz, hedge * 0.9)
 crownsz = noise(PX, PZ, 9, 160, 2)
 tone = (0.80 + 0.55 * crownsz + 0.30 * n70)
-wood = lin(0x43502c)[None, None] * tone[..., None]
-wood = wood + (lin(0x5b5f36) - wood) * (np.clip(n900 + 0.35, 0, 1) * 0.5)[..., None]
+wood = lin(0x3a4a27)[None, None] * tone[..., None]
+wood = wood + (lin(0x515a30) - wood) * (np.clip(n900 + 0.35, 0, 1) * 0.5)[..., None]
 C += (wood - C) * (fz * 0.93)[..., None]
 # limestone: outcrops, the terrace walls, then the bare heights
 grey = lin(0xa79f8f)[None, None] * (0.92 + 0.30 * noise(PX, PZ, 33, 170, 4) + 0.10 * n5)[..., None]
@@ -210,6 +217,9 @@ rockA = smooth(0.62, 1.0, steep + 0.25 * n70) * (1 - 0.75 * inside)
 rockA = np.maximum(rockA, smooth(0.30, 0.55, n70 * 0.7 + n14 * 0.6 + 0.12) * 0.55 * (1 - farm) * (1 - fz) * (1 - 0.6 * inside))
 rockA = np.maximum(rockA, smooth(640, 980, h + 190 * n260 + 60 * n70))
 C += (grey - C) * rockA[..., None]
+# the village's own terrace walls: limestone faces with grass on their edges
+wallA = np.clip(pick_near(np.fromfile(f'{DATA}/wall.bin', np.float32).reshape(1101, 1101)) * 1.5 * (0.85 + 0.5 * n14), 0, 1) * inside
+C += (lin(0xa59a86) * (0.72 + 0.35 * n5 + 0.2 * n14)[..., None] - C) * (wallA * 0.85)[..., None]
 # alpine turf hangs on in the hollows between rock and snow
 turf = smooth(0.0, 0.5, wetp - 0.15 + 0.4 * n70) * smooth(600, 800, h) * (1 - smooth(1000, 1250, h)) * (1 - smooth(0.7, 1.0, steep))
 mixin(C, lin(0x7c7a4c), turf * 0.7)
@@ -220,7 +230,7 @@ wall = np.exp(-((f - 0.5) / (0.10 + 0.35 * wpx)) ** 2) * (1 - smooth(0.22, 0.5, 
 C *= (1 - 0.42 * ter * wall)[..., None]
 # snow on top: smooth fields, broken by ledges and blown-clear ribs, longest in the gullies
 line = 1010 + 170 * n900 + 90 * n260 - 170 * np.clip(wetp, 0, 1.2) - 60 * np.clip(sz, -1, 1) + 1.6 * np.clip(relief, -40, 60)
-snow = smooth(0, 210, h - line + 90 * n70 + 60 * n14) * (1 - smooth(0.78, 1.18, steep + 0.22 * band))
+snow = smooth(0, 170, h - line + 110 * n70 + 60 * n14) * (1 - 0.9 * smooth(0.86, 1.30, steep + 0.16 * band + 0.15 * n70))
 snowc = lin(0xeef1f5)[None, None] * (0.97 + 0.05 * n70)[..., None]
 C += (snowc - C) * (snow * 0.96)[..., None]
 # bare trodden earth and road edges round the village
@@ -278,7 +288,25 @@ for st in range(1, 160):
 ao = np.clip(1 + relief / 130, 0.45, 1.1) * np.clip(1 + relief2 / 520, 0.6, 1.1)
 ao = np.clip(ao, 0.4, 1) * (1 - 0.30 * fz * (1 - 0.6 * inside))
 open_ = np.clip(pick(shade), 0, 1)
-light = np.where(inside > 0.5, 1.0, np.clip(0.0 + open_ * np.sqrt(ao), 0, 1))
+light = np.clip(open_ * np.sqrt(ao), 0, 1)
+# near the village: the shadows of the trees and houses on the ground (for where the game's own shadows don't reach)
+cast = np.zeros((2048, 2048), np.uint8)                      # 1 m squares
+def to_px(x, z): return int(round((x + 1024) * 16)), int(round((z + 1024) * 16))
+TREE = {'olive': (2.7, 2.5, 1.6), 'cypress': (5.6, 1.0, 5.0), 'pine': (8.0, 4.2, 1.7), 'oak': (4.8, 3.3, 2.8), 'bush': (0.75, 1.1, 0.85)}
+sd = -np.array([SUN[0], SUN[2]]) / SUN[1]                    # shadow drift per metre of height
+ang = np.degrees(np.arctan2(sd[1], sd[0]))
+for kind, x, z, sc in village['trees']:
+    cy, rx, ry = (v * sc for v in TREE[kind]); c = np.array([x, z]) + sd * cy
+    cv2.ellipse(cast, to_px(*c), (int(np.hypot(rx, ry * np.hypot(*sd)) * 16), int(rx * 16)), ang, 0, 360, 225, -1, cv2.LINE_AA, 4)
+for b in village['buildings']:
+    if not b['place']: continue
+    yaw = b['place']['yaw']; cs, sn = np.cos(yaw), np.sin(yaw)
+    pts = [np.array([b['place']['x'] + px * cs + pz * sn, b['place']['z'] - px * sn + pz * cs]) for px, pz in ((b['x0'], b['z0']), (b['x1'], b['z0']), (b['x1'], b['z1']), (b['x0'], b['z1']))]
+    pts = np.array(pts + [q + sd * 3.1 * b['floors'] for q in pts], np.float32)
+    cv2.fillPoly(cast, [np.round((cv2.convexHull(pts)[:, 0] + 1024) * 16).astype(np.int32)], 255, cv2.LINE_AA, 4)
+cast = cv2.GaussianBlur(cast.astype(np.float32) / 255, (0, 0), 0.9)
+cast = map_coordinates(cast, [np.clip(PZ + 1023.5, 0, 2047), np.clip(PX + 1023.5, 0, 2047)], order=1)
+light = light * (1 - inside) + (1 - cast) * inside
 
 srgb = lambda c: np.where(c <= 0.0031308, c * 12.92, 1.055 * np.clip(c, 0, None) ** (1 / 2.4) - 0.055)
 def save(name, rgb, q):
