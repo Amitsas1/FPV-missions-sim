@@ -33,7 +33,7 @@ export class DeliveryView {
     const n = deliveries.drones.length;
     this.bodies = new Herd('delivery', n, low ? [0, 9] : [5, 22]);
     this.parcels = new Herd('parcel', n, low ? [0, 9] : [0, 22]);
-    this.props = new Rotors('delivery prop', 4 * n, PROP.r, 2, 0.34);
+    this.props = new Rotors('delivery prop', 4 * n, PROP.r, 2, 0.5);
     this.looks = deliveries.drones.map((_, i) => ({ paint: new THREE.Color(DELIVERY_COLOUR), age: 0.1 + 0.12 * (i % 4), plate: i }));
     this.speeds = new Array<number>(n).fill(1);
     this.angles = deliveries.drones.map((_, i) => i);

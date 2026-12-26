@@ -601,7 +601,7 @@ export class Rotors {
     const wide = smoothstep(0.05, 0.3, r).mul(mix(1.15, 0.6, r)).mul(smoothstep(1, 0.96, r)).add(smoothstep(0.93, 0.98, r).mul(smoothstep(1, 0.98, r)).mul(0.35));
     const turn = (atan as ShaderNode)(p.z, p.x).mul(blades).add(own.x);
     const streak = sin(turn).mul(0.5).add(0.5).pow(5).mul(1.5).add(0.5);
-    m.colorNode = colour.rgb;
+    m.colorNode = colour.rgb.mul(0.6);
     m.opacityNode = wide.mul(streak).mul(solid).mul(colour.a);
     this.discs = new Copies(disc, m, room, false);
     this.discs.mesh.renderOrder = 3;
