@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { Fn, attribute, cameraPosition, cameraViewMatrix, float, mix, positionGeometry, select, sin, smoothstep, time, varying, vec3 } from 'three/tsl';
+import { foliage } from './trees';
 import { Noise2D } from '../world/noise';
 import type { Terrain } from '../world/terrain';
 import type { TownLayout } from '../world/town/layout';
@@ -25,7 +26,7 @@ const REACH = 5;
 const SIDE = 2 * REACH + 1;
 /** Tufts per square. */
 const TUFTS = 330;
-const BLADES = 6;
+const BLADES = 8;
 
 /** One tuft: curved blades leaning out from the middle, and one flower (hidden unless the tuft has it). */
 function tuft(): THREE.BufferGeometry {
@@ -40,7 +41,7 @@ function tuft(): THREE.BufferGeometry {
     const z = Math.sin(a * 1.7) * r;
     const h = 0.55 + rand() * 0.45;
     const bend = (0.25 + rand() * 0.5) * h;
-    const w = 0.008 + rand() * 0.006;
+    const w = 0.008 + rand() * 0.005;
     const [sx, sz] = [-Math.sin(a), Math.cos(a)];
     const k = p.length / 3;
     for (const [t, side] of [[0, -1], [0, 1], [0.5, -0.85], [0.5, 0.85], [1, 0]] as const) {
@@ -95,7 +96,8 @@ export class GrassView {
     g.setAttribute('kind', this.kind);
     g.instanceCount = n;
 
-    const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+    const m = foliage(0, 0.9);
+    m.side = THREE.DoubleSide;
     const spot = attribute('spot', 'vec4') as ShaderNode;
     const kind = attribute('kind', 'vec4') as ShaderNode;
     const blade = attribute('blade', 'vec4') as ShaderNode;
@@ -115,15 +117,15 @@ export class GrassView {
       const shiver = sin(t.mul(4.3).add(spot.x.mul(2.7)).add(spot.z.mul(1.9)));
       const lean = p.y.mul(p.y).mul(spot.w).mul(gust.mul(0.16).add(shiver.mul(0.05)));
       // blades keep their thickness as they shrink away
-      const size = grown.div(0.3).clamp(0, 1.3);
+      const size = grown.div(0.3).clamp(0, 1.2);
       return vec3(spot.x.add(x.mul(size)).add(lean), spot.y.add(p.y.mul(grown).mul(hide)), spot.z.add(z.mul(size)).add(lean.mul(0.5)));
     })();
     const under = varying(colourAt(spot.xz)) as ShaderNode;
     const up = varying(blade.x) as ShaderNode;
     const dry = varying(kind.y) as ShaderNode;
     const bloom = varying(vec3(blade.w, kind.z, 0)) as ShaderNode;
-    const green = under.mul(up.mul(0.95).add(0.50));
-    const straw = vec3(0.42, 0.34, 0.15).mul(up.mul(0.6).add(0.5));
+    const green = under.mul(up.mul(1.25).add(0.36));
+    const straw = vec3(0.46, 0.37, 0.17).mul(up.mul(0.8).add(0.35));
     const petals = (select as ShaderNode)(bloom.y.lessThan(1.5), vec3(0.62, 0.035, 0.02), (select as ShaderNode)(bloom.y.lessThan(2.5), vec3(0.78, 0.56, 0.05), vec3(0.8, 0.8, 0.74)));
     const heart = (select as ShaderNode)(bloom.y.lessThan(1.5), vec3(0.02, 0.02, 0.02), vec3(0.55, 0.36, 0.03));
     m.colorNode = (select as ShaderNode)(bloom.x.greaterThan(0.5), mix(heart, petals, smoothstep(0.45, 0.75, up)), mix(green, straw, dry));
@@ -202,6 +204,14 @@ export class GrassView {
       const turn = rand() * 6.283;
       const lush = this.lush.fbm(x / 11, z / 11, 2) * 0.5 + 0.5;
       const dust = land.dust(x, z);
+      // along the foot of a stone wall the weeds grow thick and tall; none inside a wall or on its capstones
+      const wall = land.cutNear(x, z, 0.6, 0.7) ?? land.wallNear(x, z, 0.6);
+      if (wall && wall.s > -0.06) continue;
+      const foot = wall && wall.s > -0.7 && luck < 0.8;
+      if (foot && land.roadGap(x, z) > 0.3 && this.buildings.gap(x, z) > 0.12) {
+        out.push(x, Math.min(land.surface(x, z), wall.foot + 0.05) - 0.015, z, 0.16 + 0.26 * rand() * (1 + wall.s), turn, rand() * 0.75, rand() < 0.05 ? 2 : 0, 1 + rand());
+        continue;
+      }
       if (luck > 0.25 + 0.95 * lush || dust > 0.2 + 0.45 * rand() * lush + 0.25 * luck) continue;
       if (land.roadGap(x, z) < 0.25 + luck * 0.5) continue;
       if (Math.abs(x) < SQUARE_HALF + 0.3 && Math.abs(z) < SQUARE_HALF + 0.3) continue;
@@ -213,7 +223,11 @@ export class GrassView {
       const height = (0.10 + 0.24 * lush * lush + 0.10 * rand()) * (slope > 0.2 ? 1.35 : 1) * (1 - 0.45 * dust);
       const patch = this.flowers.fbm(x / 17, z / 17, 2);
       const flower = patch > 0.16 && rand() < 0.20 ? 1 : patch < -0.18 && rand() < 0.16 ? 2 : rand() < 0.02 ? 3 : 0;
-      out.push(x, y - 0.015, z, height, turn, Math.max(0, rand() * 1.15 - 0.55 * lush - 0.25), flower, 0.9 + rand() * 0.9);
+      // here and there a tall bunch gone to straw
+      const bunch = luck < 0.09 && dust < 0.3;
+      const dry = Math.max(0, rand() * 1.15 - 0.55 * lush - 0.25);
+      const wide = 0.9 + rand() * 0.9;
+      out.push(x, y - 0.015, z, bunch ? 0.26 + 2.6 * luck : height, turn, bunch ? 0.45 + 0.5 * rand() : dry, flower, bunch ? wide * 1.15 : wide);
     }
     return new Float32Array(out);
   }

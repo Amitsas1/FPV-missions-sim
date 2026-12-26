@@ -8,35 +8,43 @@ import {
   cameraViewMatrix,
   color,
   float,
+  dFdx,
+  dFdy,
   fwidth,
-  isBackgroundDepth,
   materialColor,
+  max,
   mix,
   mrt,
   normalMap,
   normalView,
   normalWorld,
+  normalWorldGeometry,
   pass,
   positionWorld,
   screenUV,
   select,
   smoothstep,
+  step,
   texture,
   time,
   uniform,
   uv,
   vec2,
   vec3,
+  vec4,
   vertexColor,
 } from 'three/tsl';
 
 import { FAR_HALF, LAND_WARP, SEA_LEVEL, farLandGeometry, loadFarHeights } from './landscape';
+import { WALL_LINE } from '../world/terrain';
+import { VillageShadow } from './villageShadow';
 import { LIGHT, SKY_GLOW, SUN_DIRECTION, Sky } from './sky';
 import { roadWear } from './marketRoad';
 import { groundMask, PLOT_SIZE } from './plots';
 import { createVillage } from '../world/town/layout';
+import { SQUARE_HALF } from '../world/town/roads';
 import type { QualityMode } from '../core/quality';
-import { LAND_TEXTURES, SURFACES } from './surfaces';
+import { AGED, LAND_TEXTURES, SURFACES, WEAR } from './surfaces';
 
 /**
  * A shader node. The three/tsl typings are too strict for chains of maths on
@@ -57,11 +65,11 @@ const SHADOW_MAX_LIFT = 40;
 /** The near scene is drawn out to here; the distant land in its own pass behind it. */
 export const NEAR_FAR = 1500;
 
-/** Shadow map size, texture size and corner shading (ambient occlusion) for each quality. */
+/** Shadow map sizes (near the drone, and the whole village once), texture size and corner shading (ambient occlusion) for each quality. */
 const QUALITY = {
-  low: { shadow: 1024, shadowHalf: 42, suffix: '-512', normals: false, ao: false },
-  high: { shadow: 4096, shadowHalf: 95, suffix: '', normals: true, ao: false },
-  ultra: { shadow: 4096, shadowHalf: 95, suffix: '', normals: true, ao: true },
+  low: { village: 2048, shadow: 1024, shadowHalf: 42, suffix: '-512', normals: false, ao: false },
+  high: { village: 4096, shadow: 4096, shadowHalf: 95, suffix: '', normals: true, ao: false },
+  ultra: { village: 4096, shadow: 4096, shadowHalf: 95, suffix: '', normals: true, ao: true },
 } as const;
 
 /** Ultra's corner shading: how far round each point it looks for walls (metres), and how dark it gets. */
@@ -69,6 +77,12 @@ const AO = { radius: 1.5, thickness: 1.5, scale: 1.6, resolution: 0.5 };
 
 /** How strongly each weathered surface gets stains and streaks (others stay clean). */
 const WEATHERED: Partial<Record<string, number>> = { plaster: 1, sandstone: 0.8, stone: 0.7, concrete: 1, roof: 0.8 };
+
+/** How a material's pixels are worked out. */
+interface Recipe {
+  colour: ShaderNode;
+  normal?: ShaderNode;
+}
 
 /**
  * Surfaces laid in rows (blocks, setts): each repeat of the picture up the
@@ -95,6 +109,8 @@ export class TownLook {
   /** The mountain and the far hills. */
   readonly farLand: THREE.MeshBasicNodeMaterial;
   readonly sun: THREE.DirectionalLight;
+  /** Shadows beyond the ones near the drone. */
+  readonly village: VillageShadow;
   private readonly sky = new Sky();
   private skyLoaded = false;
   private farLoaded = false;
@@ -106,6 +122,7 @@ export class TownLook {
   /** Texture nodes of the land materials, by texture name (their texture is swapped when loaded). */
   private readonly landNodes = new Map<string, THREE.TextureNode[]>();
   private readonly blank: THREE.DataTexture;
+  private readonly recipes: ((low: boolean) => void)[] = [];
   private mode: QualityMode | null = null;
   /** Where the live sun shadows are centred, and how far they reach (the land uses baked ones beyond). */
   private readonly shadowCentre = uniform(new THREE.Vector2()) as ShaderNode;
@@ -114,6 +131,7 @@ export class TownLook {
   private useAO = false;
   private pipeline: THREE.RenderPipeline | null = null;
   private pipelineCamera: THREE.Camera | null = null;
+  private farPicture: ShaderNode = null;
   private pending: Promise<void> = Promise.resolve();
 
   constructor(
@@ -138,19 +156,49 @@ export class TownLook {
     const wear = texture(roadWear(createVillage().land.roads), positionWorld.xz.add(vec2(100, 180)).div(200));
     const dirt = this.landTexture('ground', positionWorld.xz.div(3.25)).r;
     const dust = this.landTexture('concrete', positionWorld.xz.div(17)).r;
-    this.road.colorNode = materialColor.mul(wear.rgb)
-      .mul(dirt.mul(0.96).add(0.52)).mul(dust.mul(1.16).add(0.45));
+    const paved = materialColor.mul(wear.rgb).mul(dirt.mul(0.96).add(0.52)).mul(dust.mul(1.16).add(0.45)) as ShaderNode;
+    // the edge: bites out of the asphalt, and earth washed over it in tongues. There the road is simply
+    // not drawn, so what you see is the very ground beside it.
+    const at = positionWorld.xz as ShaderNode;
+    const soil = this.landTexture('ground-soil', vec2(at.x.mul(0.6).add(at.y.mul(0.8)), at.x.mul(-0.8).add(at.y.mul(0.6))).div(2.6)) as ShaderNode;
+    const coarse = (this.landTexture('ground', at.div(7.3)) as ShaderNode).r;
+    const ragged = coarse.sub(0.5).mul(1.5).add((dirt as ShaderNode).sub(0.5).mul(0.7)).add(soil.r.sub(0.5).mul(0.5)) as ShaderNode;
+    const past = attribute('edge', 'float') as ShaderNode;
+    // (softer the further away, or the islands turn into stair steps of single pixels)
+    const soft = fwidth(past).mul(2.5).add(0.16).min(0.6) as ShaderNode;
+    const earth = smoothstep(soft.negate(), soft, past.add(ragged)) as ShaderNode;
+    // a darker broken lip just inside, and a film of dust further in
+    const lip = smoothstep(-0.32, -0.08, past.add(ragged)).mul(earth.oneMinus()) as ShaderNode;
+    const film = smoothstep(-1.3, 0, past.add(ragged.mul(1.6))).mul(0.55) as ShaderNode;
+    const sand = color(0xa08a68) as ShaderNode;
+    const tarmac = mix(paved, sand.mul(0.72), film).mul(lip.mul(0.35).oneMinus()) as ShaderNode;
+    // (old asphalt is pale and dusty: a bluer or darker grey turns navy in the shade, where only the sky lights it)
+    this.road.colorNode = tarmac.rgb.mul(vec3(1.5, 1.34, 1.1)).add(vec3(0.012, 0.009, 0.005)); // (not its fourth number, which the wear has been multiplied into)
+    this.road.opacityNode = earth.oneMinus();
+    this.road.transparent = true;
     this.land = this.makeLandMaterial();
     this.farLand = this.makeFarMaterial();
     SURFACES.forEach((s, i) => {
       const k = WEATHERED[s.name];
-      if (k) this.materials[i].colorNode = materialColor.mul(this.weathering(k));
+      if (s.name === 'plaster') {
+        this.recipe(this.materials[i], (lean) => ({ colour: this.aged(lean ? materialColor : materialColor.mul(this.weathering(1)), s.tile[1], lean) }));
+      } else if (k) this.materials[i].colorNode = materialColor.mul(this.weathering(k));
       if (s.name === 'canvas') {
         this.materials[i].colorNode = materialColor.mul(this.weathering(1.25)).mul(0.82);
       }
       if (s.name === 'roof') {
         const age = this.landTexture('ground', positionWorld.xz.div(13)).r;
         this.materials[i].colorNode = materialColor.mul(this.weathering(0.7)).mul(age.mul(0.6).add(0.72));
+      }
+      if (s.name === 'carpaint') {
+        // solar panels, told apart by their texture position (see solarRow):
+        // cells with thin silver lines between them, each a slightly different blue; further away the lines melt together
+        const cell = uv().toVar() as ShaderNode;
+        const width = fwidth(cell) as ShaderNode;
+        const gap = cell.fract().sub(0.5).abs().mul(-1).add(0.5) as ShaderNode;
+        const rule = (k: 'x' | 'y'): ShaderNode => smoothstep(width[k].add(0.03), 0.015, gap[k]).mul(smoothstep(0.7, 0.15, width[k])) as ShaderNode;
+        const tone = cell.floor().dot(vec2(12.98, 78.2)).sin().mul(43758.5).fract().mul(0.35).add(0.8) as ShaderNode;
+        this.materials[i].colorNode = select(cell.x.greaterThan(50), (mix as ShaderNode)((materialColor as ShaderNode).rgb.mul(tone), vec3(0.42, 0.46, 0.52), (max as ShaderNode)(rule('x'), rule('y')).mul(0.55)), (materialColor as ShaderNode).rgb);
       }
       if (s.name === 'window') this.joinery(this.materials[i] as THREE.MeshPhysicalNodeMaterial);
       if (UNEVEN.has(s.name) && s.texture) this.uneven(this.materials[i], s.texture, k ?? 0.8);
@@ -173,6 +221,8 @@ export class TownLook {
     this.sun.shadow.normalBias = 0.04;
     scene.add(this.sun, this.sun.target);
     renderer.shadowMap.enabled = true;
+    this.village = new VillageShadow();
+    this.village.join(this.sun);
 
     // the far pass has the same light, without shadows
     const farSun = new THREE.DirectionalLight(LIGHT.sunColour, LIGHT.sun);
@@ -181,6 +231,18 @@ export class TownLook {
 
     // the same haze in both passes, so they meet without a seam
     scene.fogNode = this.farScene.fogNode = this.sky.haze();
+  }
+
+  /** Gives a material its two ways of being drawn: the full one, and the lean one for phones (see setQuality). */
+  private recipe(m: THREE.MeshStandardNodeMaterial, make: (lean: boolean) => Recipe): void {
+    const [full, lean] = [make(false), make(true)];
+    const use = (r: Recipe): void => {
+      m.colorNode = r.colour;
+      if (r.normal) m.normalNode = r.normal;
+      m.needsUpdate = true;
+    };
+    use(full);
+    this.recipes.push((low) => use(low ? lean : full));
   }
 
   /** A texture node for a land texture (swapped for the real texture once it has loaded). */
@@ -202,6 +264,12 @@ export class TownLook {
    */
   private makeLandMaterial(): THREE.MeshStandardNodeMaterial {
     const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
+    this.recipe(m, (lean) => this.landRecipe(lean));
+    return m;
+  }
+
+  /** What the land's pixels are made of; `lean`: half the picture lookups and no bumps, for phones. */
+  private landRecipe(lean: boolean): Recipe {
     const p = positionWorld as ShaderNode;
     const n = normalWorld as ShaderNode;
     // (see tools/landscape/ground.py: stored as sqrt(ratio / 4), average one)
@@ -210,58 +278,93 @@ export class TownLook {
     const flatUV = p.xz.div(1.9);
     const wideUV = turned(p.xz, 0.8, 0.6).div(8.3);
     const soilUV = turned(p.xz, 0.6, -0.8).div(2.6);
-    // walls: along the wall (to the nearest of eight directions) and up it (a slope is longer than it is high)
+    // walls: which way they face, to the nearest of eight directions
     const way = n.z.atan(n.x).div(Math.PI / 4).round().mul(Math.PI / 4).toVar();
     const out = vec2(way.cos(), way.sin()) as ShaderNode;
-    const wallUV = vec2(p.x.mul(out.y).sub(p.z.mul(out.x)), p.y.mul(1.18)).div(2.3);
+    // (the terrace walls near by know how far along and up them they are)
+    const strip = attribute('laid', 'vec3') as ShaderNode;
+    const wallUV = strip.xy.div(2.3) as ShaderNode;
     const far = smoothstep(110, 240, p.sub(cameraPosition).length()) as ShaderNode;
 
     const macro = this.landTexture('land-colour', this.landMapUV()).rgb as ShaderNode;
     const village = createVillage();
     const mask = texture(groundMask(village.layout.buildings, village.trees), p.xz.div(PLOT_SIZE).add(0.5)) as ShaderNode;
-    const worn = attribute('earth', 'float') as ShaderNode;
-    const ground = mix(mix(macro, color(0x75553a), mask.b.mul(worn.oneMinus())), color(0x4d6a2a), mask.g.mul(worn.oneMinus())) as ShaderNode;
+    const worn = attribute('ground', 'vec2').y as ShaderNode;
+    const ground = mix(mix(macro, color(0x75553a), mask.b.mul(worn.oneMinus())), color(0x4d6a2a), mask.g.mul(worn.oneMinus())).toVar() as ShaderNode;
 
-    const grassN = this.landTexture('ground-grass-n', flatUV) as ShaderNode;
-    const soilN = this.landTexture('ground-soil-n', soilUV) as ShaderNode;
-    // on the rounded top of a wall the stones are laid flat: seen from above instead of from the side
-    const laid = smoothstep(0.66, 0.8, n.y);
-    const stones = (name: string): ShaderNode => (mix as ShaderNode)(this.landTexture(name, wallUV), this.landTexture(name, p.xz.div(2.3)), laid);
-    const wallN = stones('ground-wall-n');
+    const level = vec4(0.5, 0.5, 0.5, 1) as ShaderNode; // a bump picture without bumps
+    const grassN = lean ? level : (this.landTexture('ground-grass-n', flatUV) as ShaderNode);
+    const soilN = lean ? level : (this.landTexture('ground-soil-n', soilUV) as ShaderNode);
+    // banks: the stones are projected from the east, the south and above, blended by which way the ground faces
+    // (the triangle itself, not its smoothed direction: on a steep bank those differ, and the stones would smear)
+    const onWall = step(0.5, strip.z) as ShaderNode;
+    const facet = (dFdx(p) as ShaderNode).cross(dFdy(p)).normalize() as ShaderNode;
+    const sides = (max as ShaderNode)(facet.abs().pow(vec3(4)), 1e-4).toVar();
+    const share = mix(sides.div(sides.x.add(sides.y).add(sides.z)), vec3(1, 0, 0), onWall).toVar() as ShaderNode;
+    const eastUV = mix(vec2(p.z, p.y).div(2.3), wallUV, onWall) as ShaderNode;
+    // (lean: only the one of the three that the triangle faces most)
+    const facing = (select as ShaderNode)(share.y.greaterThan(share.x.max(share.z)), p.xz.div(2.3), (select as ShaderNode)(share.x.greaterThan(share.z), eastUV, vec2(p.x, p.y).div(2.3).add(0.37)));
+    const stones = (name: string): ShaderNode => lean ? this.landTexture(name, facing) : (this.landTexture(name, eastUV) as ShaderNode).mul(share.x)
+      .add(this.landTexture(name, vec2(p.x, p.y).div(2.3).add(0.37)).mul(share.z))
+      .add(this.landTexture(name, p.xz.div(2.3)).mul(share.y));
+    const wallN = lean ? level : stones('ground-wall-n').toVar();
     const clumps = this.landTexture('ground-grass', wideUV) as ShaderNode;
 
     // where the stones win over grass, and earth over grass
-    const steep = attribute('wall', 'float') as ShaderNode;
+    const steep = attribute('ground', 'vec2').x as ShaderNode;
     const ragged = clumps.g.sub(0.5);
     // (far away the land is drawn with big triangles: there the big picture has the walls)
-    const stone = (smoothstep as ShaderNode)(0.2, 0.44, steep.add(wallN.b.sub(0.5).mul(0.4)).add(ragged.mul(0.55))).mul(far.oneMinus()) as ShaderNode;
+    const bank = (smoothstep as ShaderNode)(0.36, 0.62, steep.add(wallN.b.sub(0.5).mul(0.4)).add(ragged.mul(0.55))) as ShaderNode;
+    // further off the terrace walls are painted: a line wherever the hillside passes a whole step
+    const band = attribute('band', 'vec4') as ShaderNode;
+    const rise = band.yz.length().max(1e-4);
+    const thick = rise.mul(1.15).min(0.45);
+    const blur = (fwidth(band.x) as ShaderNode).max(1e-4);
+    const off = band.x.sub(WALL_LINE).add(0.5).fract().sub(0.5).abs();
+    const line = smoothstep(thick.mul(0.5).add(blur), thick.mul(0.5).sub(blur).max(0), off).mul(thick.div(thick.add(blur))).mul(band.w).mul(smoothstep(0.9, 0.3, blur)) as ShaderNode;
+    const downhill = vec2(band.y, band.z).div(rise).negate() as ShaderNode;
+    // (real walls stay stone at any distance: grass laid from above would run down their faces in streaks)
+    const further = smoothstep(260, 520, p.sub(cameraPosition).length()) as ShaderNode;
+    // (and whatever stands up steeply is stone: earth laid on from above would run down it in streaks)
+    const upright1 = smoothstep(0.62, 0.42, facet.y.abs()).mul(far.oneMinus()) as ShaderNode;
+    const stone = max(max(onWall, upright1), max(bank.mul(far.oneMinus()), line.mul(further.oneMinus()))) as ShaderNode;
     const bare = smoothstep(0.32, 0.66, worn.add(soilN.b.sub(0.5).mul(0.5)).add(ragged.mul(1.1)).add(mask.b.mul(0.3))) as ShaderNode;
 
     const grass = ground.mul(ratio(this.landTexture('ground-grass', flatUV))).mul(mix(vec3(1), ratio(clumps), 0.75));
     const dirt = mix(ground, color(0xa8926f), 0.62).mul(ratio(this.landTexture('ground-soil', soilUV)));
     const moss = clumps.r.mul(0.7).add(0.62);
-    const rock = color(0xa59a86).mul(ratio(stones('ground-wall'))).mul(moss);
+    // (on the painted walls single stones are too small to see: only their colour, light and dark patches, and a shaded foot)
+    const painted = line.mul(onWall.oneMinus()) as ShaderNode;
+    const course = band.x.sub(WALL_LINE).add(0.5).fract().sub(0.5).div(thick).add(0.5).clamp(0, 1);
+    const photo = ratio(stones('ground-wall')).toVar() as ShaderNode;
+    const rock = color(0xa59a86).mul((mix as ShaderNode)(photo, vec3(clumps.g.mul(0.5).add(0.62).mul(course.mul(0.4).add(0.72))), painted)).mul(moss);
     // the joints and the foot of a wall are darker: less sky gets in
-    const joints = mix(float(1), wallN.b.mul(1.5).add(0.2).min(1.15), stone);
+    // (lean: told from the photo itself, where they are dark too)
+    const depth = lean ? photo.g.mul(0.75).add(0.2).min(1.1) : wallN.b.mul(1.5).add(0.2).min(1.15);
+    const joints = mix(float(1), depth, stone.mul(painted.oneMinus()));
     // beyond the live shadows, the baked ones take over
     const [sx, sy] = [this.shadowCentre, this.shadowEdge];
     const away = smoothstep(sy.mul(0.82), sy, p.xz.sub(sx).length());
     const shape = this.landTexture('land-shape', this.landMapUV()) as ShaderNode;
     const baked = mix(float(1), shape.b.mul(0.62).add(0.38), away);
-    m.colorNode = mix(mix(grass, dirt, bare), rock, stone).mul(mask.r).mul(joints).mul(baked);
+    const colour = mix(mix(grass, dirt, bare), rock, stone).mul(mask.r).mul(joints).mul(baked);
 
     // the bumps: turned from each photo's own directions to the world's
-    const lean = (t: ShaderNode, k: number): ShaderNode => t.rg.mul(2).sub(1).mul(k);
-    const g = lean(grassN, 0.9);
-    const s = lean(soilN, 1.1);
-    const w = lean(wallN, 1.5);
+    const tip = (t: ShaderNode, k: number): ShaderNode => t.rg.mul(2).sub(1).mul(k);
+    const g = tip(grassN, 0.9);
+    const s = tip(soilN, 1.1);
+    const w = tip(wallN, 1.5);
     const flat = (mix as ShaderNode)(vec3(g.x, 0, g.y.negate()), vec3(s.x.mul(0.6).sub(s.y.mul(0.8)), 0, s.x.mul(-0.8).sub(s.y.mul(0.6))), bare);
-    const upright = mix(vec3(out.y.mul(w.x), w.y, out.x.mul(w.x).negate()), vec3(w.x, 0, w.y.negate()), laid);
-    const near = smoothstep(90, 25, p.sub(cameraPosition).length());
+    const upright = mix(
+      vec3(w.x.mul(share.y.add(share.z)), w.y.mul(share.y.oneMinus()), w.x.mul(share.x).sub(w.y.mul(share.y))),
+      vec3(out.y.mul(w.x), w.y, out.x.mul(w.x).negate()), onWall);
+    const faced = mix(n, vec3(downhill.x, 0.35, downhill.y).normalize(), line);
+    const near = smoothstep(90, 25, p.sub(cameraPosition).length()).mul(painted.oneMinus());
     const wide = shape.xy.mul(2).sub(1);
     const farN = vec3(wide.x, wide.dot(wide).oneMinus().max(0.02).sqrt(), wide.y);
-    m.normalNode = (mix as ShaderNode)(n.add((mix as ShaderNode)(flat, upright, stone).mul(near)), farN, far).normalize().transformDirection(cameraViewMatrix);
-    return m;
+    const bumped = lean ? faced : faced.add((mix as ShaderNode)(flat, upright, stone).mul(near));
+    const normal = (mix as ShaderNode)(bumped, farN, far.mul(onWall.oneMinus()).mul(line.oneMinus())).normalize().transformDirection(cameraViewMatrix);
+    return { colour, normal };
   }
 
   /**
@@ -333,20 +436,40 @@ export class TownLook {
     const grain = (this.landTexture('wood', vec2((positionWorld as ShaderNode).x.add(positionWorld.z), positionWorld.y).mul(vec2(1.4, 0.35))) as ShaderNode).r.mul(1.1).add(0.45);
     const painted = paint.mul(select(isDoor, door, shutter)).mul(grain);
 
-    m.vertexColors = false;
-    m.colorNode = select(glass, cloth.mul(cover).mul(recess), select(isWater, paint.mul(0.55), painted));
-    m.emissiveNode = select(glass, room.mul(cover.oneMinus()).mul(recess), vec3(0));
-    m.roughnessNode = select(glass, float(0.06), select(isWater, float(0.04), float(0.68)));
-    (m as ShaderNode).specularIntensityNode = select(glass.or(isWater), float(1), float(0.25));
-    // no two panes hang quite straight, so each mirrors its own bit of sky
-    const leaf: ShaderNode = select(u.greaterThan(0.5), luck2, luck3);
-    const tilt = side.mul(leaf.sub(0.5).mul(0.09)).add(vec3(0, leaf.mul(5.3).fract().sub(0.5).mul(0.07), 0));
     // small ripples spreading from the middle of the basin, crossed by the breeze
     const pool = (positionWorld as ShaderNode).xz;
     const ring = pool.length();
     const wave = ring.mul(21).sub((time as ShaderNode).mul(5)).sin().mul(0.035).mul(smoothstep(4, 0.6, ring));
     const breeze = vec2(pool.x.mul(9).add(pool.y.mul(5)).add((time as ShaderNode).mul(1.9)).sin(), pool.y.mul(8).sub(pool.x.mul(3.7)).add((time as ShaderNode).mul(1.4)).sin()).mul(0.014);
     const ripple = vec3(pool.x.div(ring.max(0.2)).mul(wave).add(breeze.x), 0, pool.y.div(ring.max(0.2)).mul(wave).add(breeze.y));
+    // through the water: the line of sight, bent at the surface, to the basin's stone floor or its side
+    const high = positionWorld.y.greaterThan(1.5) as ShaderNode; // the bowl on the pillar
+    const basin = (select as ShaderNode)(high, float(1.2), float(3.08));
+    const depth = (select as ShaderNode)(high, float(0.16), float(0.42));
+    const sink = ray.xz.mul(0.75).sub(ripple.xz.mul(0.9)).toVar() as ShaderNode;
+    const fall = sink.dot(sink).min(0.8).oneMinus().sqrt() as ShaderNode;
+    const toFloor = depth.div(fall);
+    const toEdge = basin.sub(pool.mul(sink.sign())).max(0).div(sink.abs().max(0.001)) as ShaderNode;
+    const path = toFloor.min(toEdge.x).min(toEdge.y) as ShaderNode;
+    const bed = pool.add(sink.mul(path)).toVar() as ShaderNode;
+    const onSide = path.lessThan(toFloor.mul(0.999)) as ShaderNode;
+    const silt = (this.landTexture('concrete', bed.div(2.3)) as ShaderNode).r.mul(0.8).add((this.landTexture('ground', bed.div(0.9)) as ShaderNode).r.mul(0.6));
+    // sunlight gathered by the ripples into a net of bright lines
+    const drift = (time as ShaderNode).mul(0.5);
+    const net = (q: ShaderNode, at: ShaderNode): ShaderNode => q.x.mul(5.1).add(q.y.mul(1.9).add(at).sin().mul(1.7)).add(at).sin().add(q.y.mul(5.7).add(q.x.mul(2.3).sub(at).sin().mul(1.6)).sub(at.mul(0.8)).sin()).mul(0.5).abs().oneMinus();
+    const gather = net(bed, drift).mul(net(bed.mul(1.37).add(3.1), drift.mul(-0.83).add(2))).pow(4).mul(0.65).add(0.85) as ShaderNode;
+    const corner = smoothstep(0, 0.5, basin.sub(bed.abs().x.max(bed.abs().y))).mul(0.45).add(0.55) as ShaderNode;
+    const stoneBed = vec3(0.34, 0.33, 0.27).mul(silt).mul((select as ShaderNode)(onSide, float(0.6), gather.mul(corner)));
+    const seen = stoneBed.mul(vec3(1.15, 0.6, 0.68).mul(path.add(depth).negate()).exp()).add(vec3(0.004, 0.014, 0.013));
+
+    m.vertexColors = false;
+    m.colorNode = select(glass, cloth.mul(cover).mul(recess), select(isWater, seen, painted));
+    m.emissiveNode = select(glass, room.mul(cover.oneMinus()).mul(recess), vec3(0));
+    m.roughnessNode = select(glass, float(0.06), select(isWater, float(0.04), float(0.68)));
+    (m as ShaderNode).specularIntensityNode = select(glass.or(isWater), float(1), float(0.25));
+    // no two panes hang quite straight, so each mirrors its own bit of sky
+    const leaf: ShaderNode = select(u.greaterThan(0.5), luck2, luck3);
+    const tilt = side.mul(leaf.sub(0.5).mul(0.09)).add(vec3(0, leaf.mul(5.3).fract().sub(0.5).mul(0.07), 0));
     m.normalNode = n.add(select(glass, tilt, select(isWater, ripple, vec3(0)))).normalize().transformDirection(cameraViewMatrix);
   }
 
@@ -369,6 +492,36 @@ export class TownLook {
     return blotch.mul(streak);
   }
 
+  /**
+   * Old plaster on the outside of houses (see AGED): water has run down it,
+   * the rain has blotched it, and near the ground and here and there higher
+   * up it has come off, down to the grey cement underneath.
+   */
+  private aged(plaster: ShaderNode, tile: number, lean: boolean): ShaderNode {
+    const at = uv().toVar() as ShaderNode;
+    const outside = step(AGED / 2, at.x) as ShaderNode;
+    const up = at.y.mul(tile) as ShaderNode; // metres above the house's floor
+    const p = positionWorld as ShaderNode;
+    const n = normalWorldGeometry as ShaderNode; // (the wall's own direction: the bumps would scramble the picture)
+    const along = p.x.mul(n.z).sub(p.z.mul(n.x)) as ShaderNode; // metres along the wall, whichever way it faces
+    const wear = (w: number, h: number, dx: number): ShaderNode => this.landTexture(WEAR, vec2(along.div(w).add(dx), p.y.div(h))) as ShaderNode;
+    const near = wear(5.3, 5.3, 0).toVar();
+    const wide = wear(23, 17, 0.37).toVar();
+    const fine = lean ? near : (wear(0.9, 0.9, 0.11) as ShaderNode);
+    // (houses differ: some walls were painted lately)
+    const care = wide.b.mul(0.75).add(0.4) as ShaderNode;
+    const damp = smoothstep(1.7, 0, up) as ShaderNode;
+    const run = near.r.mul(care).mul(0.75) as ShaderNode;
+    const blotch = near.b.sub(0.5).mul(0.16).add(wide.g.sub(0.5).mul(0.2)) as ShaderNode;
+    const loose = near.g.mul(0.5).add(wide.g.mul(0.4)).add(fine.g.mul(0.1)).add(damp.mul(0.14)) as ShaderNode;
+    const off = smoothstep(0.83, 0.838, loose) as ShaderNode;
+    const lip = smoothstep(0.815, 0.83, loose).mul(off.oneMinus()) as ShaderNode; // the broken edge casts a thin shadow
+    const dirty = (mix as ShaderNode)(vec3(1), vec3(0.52, 0.45, 0.37), run.add(damp.mul(0.55).mul(near.b)).min(0.85)).mul(blotch.add(1)) as ShaderNode;
+    const cement = plaster.rgb.mul(vec3(0.62, 0.6, 0.57)).mul(near.g.mul(0.35).add(0.7)) as ShaderNode;
+    const old = (mix as ShaderNode)(plaster.rgb.mul(dirty), cement, off).mul(lip.mul(0.3).oneMinus()) as ShaderNode;
+    return (mix as ShaderNode)(plaster.rgb, old, outside);
+  }
+
   /** Draws a surface with its rows shifted (see UNEVEN), its stains, and its bumps on High. */
   private uneven(m: THREE.MeshStandardNodeMaterial, name: string, stains: number): void {
     const at = uv() as ShaderNode;
@@ -381,7 +534,55 @@ export class TownLook {
     };
     const detail = smooth(this.landTexture(name, shifted));
     m.colorNode = detail.rgb.mul(2).mul(this.weathering(stains));
-    m.userData.bumps = normalMap(smooth(this.landTexture(`${name}-n`, shifted)), vec2(0.8, 0.8));
+    let bumps = vec2(0.8, 0.8) as ShaderNode;
+    if (name === 'paving') {
+      const laid = this.squarePaving(m.colorNode as ShaderNode);
+      m.colorNode = laid.colour;
+      bumps = bumps.mul(laid.flags.mul(0.85).oneMinus());
+    }
+    m.userData.bumps = normalMap(smooth(this.landTexture(`${name}-n`, shifted)), bumps);
+  }
+
+  /**
+   * The village square: fields of cobbles framed by bands of dark basalt
+   * flagstones, a ring of them round the fountain, a gutter near the edge,
+   * and the marks of use: polished paths, old stains, dust along the sides.
+   */
+  private squarePaving(cobbles: ShaderNode): { colour: ShaderNode; flags: ShaderNode } {
+    const p = positionWorld as ShaderNode;
+    const q = p.xz as ShaderNode;
+    const edge = max(q.x.abs(), q.y.abs()) as ShaderNode;
+    const inside = step(edge, SQUARE_HALF).mul(step(p.y.abs(), 0.3)) as ShaderNode;
+    const sharp = (fwidth(q.x) as ShaderNode).max(fwidth(q.y)).max(0.004);
+    /** 1 within `half` of zero, with a soft edge one pixel wide. */
+    const line = (d: ShaderNode, half: number): ShaderNode => smoothstep(float(half).add(sharp), float(half).sub(sharp).max(0), d.abs());
+    // the bands: every 7 m or so both ways (one along the edge), and a ring
+    const bay = SQUARE_HALF / 3;
+    const near = (a: ShaderNode): ShaderNode => a.div(bay).add(0.5).fract().sub(0.5).mul(bay);
+    const [gx, gz] = [near(q.x), near(q.y)];
+    const r = q.length() as ShaderNode;
+    const outer = step(6.7, r);
+    const alongZ = line(gx, 0.42).mul(outer) as ShaderNode;
+    const alongX = line(gz, 0.42).mul(outer) as ShaderNode;
+    const ring = line(r.sub(6.3), 0.45) as ShaderNode;
+    const flags = max(max(alongZ, alongX), ring).mul(inside).toVar() as ShaderNode;
+    // single flagstones: joints across the band, each its own shade
+    const angle = q.y.atan(q.x).mul(6.3);
+    const run = (select as ShaderNode)(ring.greaterThan(0.5), angle, (select as ShaderNode)(alongZ.greaterThan(0.5), q.y, q.x)).div(0.8) as ShaderNode;
+    const shade = run.floor().add(gx.sub(q.x).add(gz.sub(q.y)).mul(3.7)).mul(12.9898).sin().mul(437.585).fract() as ShaderNode;
+    const joint = smoothstep(0.018, 0.04, run.fract().sub(0.5).abs().oneMinus().sub(0.5)).mul(0.4).add(0.6);
+    const grain = this.landTexture('concrete', q.div(1.7)).r.mul(1.5).add(0.25);
+    const basalt = vec3(0.30, 0.295, 0.285).mul(shade.mul(0.5).add(0.75)).mul(grain).mul(mix(joint, float(0.9), smoothstep(0.02, 0.08, sharp)));
+    // wear
+    const cloud = (f: number, o: number): ShaderNode => this.landTexture('concrete', q.div(f).add(o)).r.mul(2).sub(1) as ShaderNode;
+    const patches = cloud(23, 0.31).mul(0.55).add(cloud(9.7, 0.77).mul(0.35));
+    const old = smoothstep(0.12, 0.42, cloud(13.1, 0.13)).mul(0.24);
+    const dusty = smoothstep(SQUARE_HALF - 5, SQUARE_HALF, edge.add(patches.mul(4)));
+    const worn = patches.mul(0.3).add(0.8).sub(old);
+    const field = cobbles.mul(worn).mul(mix(vec3(1), vec3(0.86, 0.78, 0.66), dusty));
+    // the tint is multiplied in afterwards, so the basalt is given relative to it
+    const colour = mix(cobbles.mul(0.88), mix(field, basalt.mul(worn.mul(0.5).add(0.6)).mul(2), flags), inside);
+    return { colour, flags };
   }
 
   /** The land's colour at a world position, blurred (for the grass, in its vertex shader). */
@@ -478,8 +679,10 @@ export class TownLook {
       cam.left = cam.bottom = -half;
       cam.right = cam.top = half;
       cam.updateProjectionMatrix();
+      this.village.resize(QUALITY[mode].village);
     }
     if (mode !== this.mode) {
+      if (this.mode === null ? mode === 'low' : (mode === 'low') !== (this.mode === 'low')) for (const swap of this.recipes) swap(mode === 'low');
       this.mode = mode;
       this.pending = this.loadTextures(mode);
     }
@@ -511,7 +714,7 @@ export class TownLook {
       const big = name.startsWith('land-');
       const ground = name.startsWith('ground-');
       if (name.endsWith('-n') && !q.normals) return;
-      const tex = await this.load(big || ground ? `../village/${name}${mode === 'low' ? '-low' : ''}.webp` : name === 'hills' ? '../village/hills.jpg' : `${name}${q.suffix}.webp`);
+      const tex = await this.load(big || ground ? `../village/${name}${mode === 'low' ? '-low' : ''}.webp` : `${name}${q.suffix}.webp`);
       if (this.mode !== mode) return;
       if (tex && big) {
         tex.flipY = false;
@@ -590,7 +793,10 @@ export class TownLook {
       far.updateProjectionMatrix();
     }
     if (this.useAO) {
-      this.aoPipeline(camera).render();
+      const pipeline = this.aoPipeline(camera);
+      this.scene.backgroundNode = this.farPicture;
+      pipeline.render();
+      this.scene.backgroundNode = null;
       return;
     }
     r.autoClearColor = true;
@@ -605,8 +811,8 @@ export class TownLook {
    * A first pass of the near scene records each pixel's depth and which way
    * its surface faces; GTAO (ground-truth ambient occlusion) works out from
    * those how hidden each point is from the sky, and the near scene is then
-   * drawn with its sky light (not the sun) dimmed by that. Where nothing
-   * near was drawn, the far picture shows through.
+   * drawn with its sky light (not the sun) dimmed by that, on top of the far
+   * picture (as the scene's background, so that edges and wires blend with it).
    */
   private aoPipeline(camera: THREE.PerspectiveCamera): THREE.RenderPipeline {
     if (this.pipeline && this.pipelineCamera === camera) return this.pipeline;
@@ -621,10 +827,11 @@ export class TownLook {
     aoPass.scale.value = AO.scale;
     const nearPass = pass(this.scene, camera);
     nearPass.contextNode = builtinAOContext(aoPass.getTextureNode().sample(screenUV).r);
+    this.farPicture = (farPass.getTextureNode() as ShaderNode).sample(screenUV);
     const pipeline = new THREE.RenderPipeline(this.renderer);
     // Apply mild lens falloff and reduce saturation before the filmic curve.
     // Fold it into Ultra's existing composite so no extra pass is needed.
-    const frame = select(isBackgroundDepth(nearPass.getTextureNode('depth').r), farPass, nearPass);
+    const frame = nearPass as ShaderNode;
     const radius = screenUV.sub(0.5);
     const falloff = radius.dot(radius).mul(0.31).oneMinus();
     const luma = frame.r.mul(0.2126).add(frame.g.mul(0.7152)).add(frame.b.mul(0.0722));
@@ -655,6 +862,7 @@ export class TownLook {
     this.sun.target.position.copy(centre);
     this.sun.position.copy(centre).addScaledVector(SUN_DIRECTION, 200);
     this.sun.target.updateMatrixWorld();
+    this.village.follow(centre, this.sun.shadow.camera.right);
   }
 }
 

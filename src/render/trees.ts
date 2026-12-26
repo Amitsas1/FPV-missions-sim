@@ -12,6 +12,7 @@ import {
   mix,
   normalize,
   positionGeometry,
+  positionWorld,
   select,
   sin,
   texture,
@@ -88,6 +89,30 @@ const softened = (n: ShaderNode): ShaderNode => {
   return unit(n.add(vec3(x, y, z).mul(0.42)));
 };
 
+/**
+ * What leaves and grass are made of: dull, almost without a shine (the usual
+ * shine at a grazing angle puts a pale blue veil over cut-outs, which are
+ * always seen edge-on somewhere), and with shadows that fall into the crown a
+ * little, instead of as a hard line across each cut-out.
+ */
+export function foliage(deep: number, roughness = 0.85): THREE.MeshPhysicalNodeMaterial {
+  const m = new THREE.MeshPhysicalNodeMaterial({ roughness, metalness: 0, specularIntensity: 0.3 });
+  const [x, y, z] = SUN_DIRECTION.toArray();
+  if (deep) m.receivedShadowPositionNode = (positionWorld as ShaderNode).add(vec3(x, y, z).mul(deep)) as never;
+  return m;
+}
+
+/** Leaves in a dry summer: less of a vivid green. */
+const dusty = (c: ShaderNode): ShaderNode => (blend as ShaderNode)(vec3(c.dot(vec3(0.3, 0.6, 0.1))), c, 0.78);
+
+/** Sunlight that comes through the leaves: a little everywhere, much more when you look towards the sun through them. */
+const through = (leaf: ShaderNode): ShaderNode => {
+  const [x, y, z] = SUN_DIRECTION.toArray();
+  const look = (positionWorld as ShaderNode).sub(cameraPosition).normalize();
+  const toSun = look.dot(vec3(x, y, z)).max(0).pow(3);
+  return leaf.mul(vec3(1.1, 1.05, 0.7)).mul(toSun.mul(0.5).add(0.2));
+};
+
 /** Cut-outs get thinner as they shrink with distance; this keeps their area: a lower threshold for smaller copies. */
 const cutoff = (uv: ShaderNode, size: number, at: number): ShaderNode => {
   const px = uv.mul(size);
@@ -101,7 +126,7 @@ const cutoff = (uv: ShaderNode, size: number, at: number): ShaderNode => {
 export class Leaves {
   readonly sheet: THREE.TextureNode;
   readonly bark: THREE.TextureNode;
-  readonly material = new THREE.MeshStandardNodeMaterial({ roughness: 0.78, metalness: 0, side: THREE.DoubleSide });
+  readonly material = foliage(0.55, 0.8);
   /** How much the wind moves them, metres at the tips. */
   readonly wind = uniform(0.045);
 
@@ -109,6 +134,7 @@ export class Leaves {
     const blank = new THREE.DataTexture(new Uint8Array([90, 100, 70, 255]), 1, 1);
     blank.needsUpdate = true;
     const m = this.material;
+    m.side = THREE.DoubleSide;
     const uvs = varying(attribute('uv', 'vec2') as ShaderNode) as ShaderNode;
     const tone = varying(attribute('leaf', 'vec4') as ShaderNode) as ShaderNode;
     const shade = varying(attribute('shade', 'vec3') as ShaderNode) as ShaderNode;
@@ -118,9 +144,10 @@ export class Leaves {
     const leaf = (this.sheet as ShaderNode);
     m.colorNode = Fn(() => {
       const bark = (this.bark as ShaderNode).r.mul(1.7).add(0.15);
-      const c = pick(wood, tone.rgb.mul(bark), leaf.rgb.mul(tone.rgb).mul(shade));
+      const c = pick(wood, tone.rgb.mul(bark), dusty(leaf.rgb.mul(tone.rgb).mul(shade)));
       return vec4(c, pick(wood, float(1), leaf.a));
     })();
+    m.emissiveNode = pick(wood, vec3(0), through(leaf.rgb.mul(tone.rgb).mul(shade)));
     m.alphaTestNode = pick(wood, float(0.1), cutoff(uvs, 2048, 0.46));
     smoothCutout(m);
     // both sides of a leaf are lit by the canopy's shape, not by which side we see
@@ -248,7 +275,7 @@ class FarTrees {
     g.setAttribute('spot', this.spot);
     g.setAttribute('look', this.look);
     g.setAttribute('shade', this.tint);
-    const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 });
+    const m = foliage(0);
     const spot = attribute('spot', 'vec4') as ShaderNode;
     const look = attribute('look', 'vec3') as ShaderNode; // sin yaw, cos yaw, shape
     const corner = (positionGeometry as ShaderNode).xy;
@@ -282,7 +309,8 @@ class FarTrees {
     };
     const c = read(colour).toVar();
     const tint = varying(attribute('shade', 'vec3') as ShaderNode) as ShaderNode;
-    m.colorNode = vec4(c.rgb.mul(tint), c.a);
+    m.colorNode = vec4(dusty(c.rgb.mul(tint)), c.a);
+    m.emissiveNode = through(c.rgb.mul(tint));
     m.alphaTestNode = cutoff(inCell, 128, 0.42);
     smoothCutout(m);
     const yaw = varying(look.xy) as ShaderNode;

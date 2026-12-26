@@ -103,10 +103,10 @@ export const ROOF_TERRACOTTA = 0xc05f3c;
 export const ROOF_PALE = 0xd6cbb8;
 /** Colours of the named buildings and props. */
 export const SPECIAL_COLOURS = {
-  church: 0xe9ddc4,
-  tower: 0xd9c4a0,
+  church: 0xd3c6ab,
+  tower: 0xc9b48f,
   garage: 0xaaa69f,
-  fountain: 0xd2c6ae,
+  fountain: 0xc3b69c,
   bridge: 0xe0c9a2,
 };
 

@@ -14,5 +14,5 @@ self.onmessage = (e: MessageEvent) => {
   }
   if (!land) return;
   const d = buildChunk(land, msg.x0, msg.z0, msg.size);
-  (self as unknown as Worker).postMessage({ id: msg.id, ...d }, [d.positions.buffer, d.normals.buffer, d.colours.buffer, d.wall.buffer, d.earth.buffer]);
+  (self as unknown as Worker).postMessage({ id: msg.id, ...d }, [d.positions, d.normals, d.colours, d.ground, d.laid, d.band, ...(d.index ? [d.index] : [])].map((a) => a.buffer));
 };

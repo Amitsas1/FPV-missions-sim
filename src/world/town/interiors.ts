@@ -24,7 +24,7 @@ export const INTERIOR_COLOURS = {
   crate: 0xa88a5c,
   counter: 0xcdbfa6,
   pew: 0x6b4e35,
-  stone: 0xd6cbb6,
+  stone: 0xc6baa3,
   bed: 0xd9d3c7,
   red: 0xa0473c,
   stair: 0xb9ad98,

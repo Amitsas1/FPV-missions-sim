@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { FURNITURE_RANGE, type FurniturePiece, FurnitureView } from '../../render/furniture';
 import { roadGeometry } from '../../render/landscape';
-import { joineryOf, surfaceIndex, surfaceOf } from '../../render/surfaces';
+import { AGED, joineryOf, surfaceIndex, surfaceOf } from '../../render/surfaces';
 import { TerrainView } from '../../render/terrainView';
 import { TREE_DETAIL, TreeView } from '../../render/trees';
 import { shrubs } from '../../render/shrubs';
@@ -40,13 +40,15 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
 
   // the hillside, its roads, and the mountain far behind
   const terrain = new TerrainView(land, look.land, opts.landDetail);
+  // (drawn after the houses, and the trees after both: what is hidden behind them then costs nothing)
+  terrain.group.renderOrder = 1;
   scene.add(terrain.group);
   const roads = new THREE.Mesh(roadGeometry(land.roads), look.road);
   roads.receiveShadow = true;
   scene.add(roads);
 
   // the whole town as one geometry: plain boxes, plus walls drawn as surfaces with real holes;
-  // small decorations (windows, shutters, railings, tanks, panels) in a second, plain one that casts no shadows
+  // small decorations (windows, shutters, railings, tanks, panels) in a second, mostly plain one
   const c = new THREE.Color();
   const rgb = (hex: number): [number, number, number] => {
     c.setHex(hex); // converts to the linear colours the renderer works in
@@ -62,7 +64,15 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
     shade,
   );
   const plain = surfaceIndex('plain');
-  const details = new MeshData(rgb, () => ({ surface: plain, tile: [1, 1] }), shade);
+  // (of the surfaces only cloth, and the shine of solar panels, are worth a draw call of their own there)
+  const details = new MeshData(
+    rgb,
+    (hex) => {
+      const s = surfaceOf(hex);
+      return s.name === 'canvas' || s.name === 'carpaint' ? { surface: surfaceIndex(s.name), tile: s.tile } : { surface: plain, tile: [1, 1] };
+    },
+    shade,
+  );
   // plain boxes standing in for the furniture until its 3D models have loaded
   const standIns = new MeshData(rgb, () => ({ surface: plain, tile: [1, 1] }), shade);
   const furniture: FurniturePiece[] = opts.landDetail >= 1 ? streetProps(layout.buildings, land) : [];
@@ -76,7 +86,8 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
     // no two houses quite the same colour, and every wall a little dirtier near the ground
     data.tint = details.tint = spec && spec.kind === 'block' ? houseTint(spec) : 1;
     data.weather = spec !== null;
-    for (const p of built.parts) if (p.drawn) (p.furniture ? standIns : p.detail ? details : data).box(p.b, p.colour);
+    data.aged = spec?.kind === 'block' ? AGED : 0;
+    for (const p of built.parts) if (p.drawn) (p.furniture ? standIns : p.detail ? details : data).box(p.b, p.colour, p.covered);
     for (const m of built.models) {
       // the model fills its box: across it is its width, along its yaw its depth
       const turned = Math.abs(Math.sin(m.yaw)) > 0.5;
@@ -102,7 +113,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   scene.add(town, frontages(layout.buildings, opts.landDetail >= 1));
   const small = new THREE.Mesh(toGeometry(details), look.materials);
   small.receiveShadow = true;
-  small.castShadow = true;
+  small.castShadow = opts.landDetail >= 1; // (too many tiny triangles to draw twice on a phone)
   scene.add(small);
 
   // the furniture: 3D models, with plain boxes in their place until they have loaded
@@ -110,8 +121,8 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   boxes.receiveShadow = true;
   scene.add(boxes);
   const furnitureView = new FurnitureView(furniture, opts.landDetail < 1 ? FURNITURE_RANGE.low : FURNITURE_RANGE.high);
-  const produce = opts.landDetail >= 1 ? new Produce() : null;
-  if (produce) scene.add(produce.mesh);
+  const produce = new Produce(opts.landDetail < 1 ? 12 : 27);
+  scene.add(produce.mesh);
   const wireGeometry = new THREE.BufferGeometry();
   wireGeometry.setAttribute('position', new THREE.Float32BufferAttribute(wireLines, 3));
   const wires = new THREE.LineSegments(wireGeometry, new THREE.LineBasicNodeMaterial({ color: CLUTTER_COLOURS.wire, transparent: true, opacity: 0.52 }));
@@ -126,10 +137,17 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
 
   // the trees: detailed near the camera (fewer on phones), simple further away
   const treeView = new TreeView([...trees, ...shrubs(land, layout, opts.landDetail < 1 ? 1200 : 4000)], opts.landDetail < 1 ? TREE_DETAIL.low : TREE_DETAIL.high, opts.landDetail < 1);
+  treeView.group.renderOrder = 2;
   scene.add(treeView.group);
+  // the whole village's shadows, seen from far off
+  look.village.cast(town);
+  scene.add(look.village.trees(trees));
   // blades of grass round the camera (not on phones)
   const grass = opts.landDetail >= 1 ? new GrassView(land, layout, (xz) => look.landColour(xz)) : null;
-  if (grass) scene.add(grass.mesh);
+  if (grass) {
+    grass.mesh.renderOrder = 2;
+    scene.add(grass.mesh);
+  }
 
   // solid: the buildings and the tree trunks; soft: the trees' leaves and the wires (townWorld)
 
@@ -159,7 +177,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
       treeView.update(camera);
       grass?.update(camera, land.height(camera.x, camera.z));
       furnitureView.update(camera);
-      produce?.update(camera);
+      produce.update(camera);
       fleet.update(camera);
       scooters.update();
       deliveryView.update();

@@ -244,5 +244,18 @@ export function plantTrees(layout: TownLayout, land: Terrain): Tree[] {
     const a = rand() * Math.PI * 2;
     if (rand() < 0.5) tryPlant('oak', Math.cos(a) * r, Math.sin(a) * r, between(0.5, 0.85));
   }
+  // tall pines are a landmark near the village, not a savanna all round it: further out most are oaks
+  // (changed only now, so the trees among the houses stay where the bots' waypoints expect them)
+  for (const t of trees) if (t.kind === 'pine' && Math.hypot(t.x, t.z) > 250 && (t.yaw * 7.3) % 1 < 0.62) t.kind = 'oak';
+  // scrub: thickets of low, bushy oaks on the slopes nobody farms
+  const scrub = new Noise2D(8086);
+  for (let k = 0; k < 5200; k++) {
+    const r = 260 + (TREE_RANGE - 260) * rand() ** 0.8;
+    const a = rand() * Math.PI * 2;
+    const [x, z] = [Math.cos(a) * r, Math.sin(a) * r];
+    const size = between(0.34, 0.68);
+    if (scrub.fbm(x / 105, z / 105, 3) < 0.2) continue;
+    tryPlant('oak', x, z, size);
+  }
   return trees;
 }

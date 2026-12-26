@@ -44,12 +44,15 @@ export function vehicleMaterial(): THREE.MeshStandardNodeMaterial {
   const dirt = detail.r.mul(grime.x);
   const base = attribute('tint', 'vec3').mul(mix(vec3(1), paint, finish.z));
   m.colorNode = mix(base,vec3(0.21,0.161,0.108),dirt).mul(mix(1,detail.g,grime.y));
-  // Keep sky fill on glazing in shade. The reflected elevation changes
-  // with camera height and the pitch of each pane, including on hills.
-  const ray = reflect(positionWorld.sub(cameraPosition).normalize(),normalWorld);
-  const sky = smoothstep(-0.13,0.47,ray.y);
-  const fill = mix(vec3(0.023,0.028,0.032),vec3(0.093,0.151,0.209),sky);
-  m.emissiveNode = fill.mul(attribute('glazing','float'));
+  // Windows: a dim cabin behind them (lighter low down, where the seats and
+  // the dashboard catch some light), and more of the sky the flatter we look at them.
+  const look = positionWorld.sub(cameraPosition).normalize();
+  const ray = reflect(look,normalWorld);
+  const bend = look.dot(normalWorld).abs().oneMinus().pow(4).mul(0.55).add(0.05);
+  const hills = smoothstep(0.02,0.16,ray.y);
+  const sky = mix(vec3(0.10,0.095,0.08),mix(vec3(0.52,0.58,0.64),vec3(0.16,0.26,0.44),smoothstep(0.1,0.8,ray.y)),hills);
+  const cabin = mix(vec3(0.03,0.027,0.023),vec3(0.008,0.009,0.01),smoothstep(-0.25,0.12,look.y.negate()));
+  m.emissiveNode = cabin.add(sky.mul(bend)).mul(attribute('glazing','float'));
   m.roughnessNode = finish.x.add(dirt.mul(0.28));
   m.metalnessNode = finish.y;
   return m;
@@ -63,7 +66,7 @@ const seal: Surface = [0x15181b,0.66,0];
 const rubber: Surface = [0x383636,0.91,0];
 const trim: Surface = [CAR_TRIM.bumper,0.53,0.12];
 const steel: Surface = [0xbdbbb4,0.31,0.61];
-const glass: Surface = [0x34484f,0.145,0.16];
+const glass: Surface = [0x161a1b,0.09,0];
 const lens: Surface = [0xe6e9e3,0.16,0.37];
 const red: Surface = [0xb72013,0.22,0.19];
 const amber: Surface = [0xed8926,0.27,0.13];
@@ -77,6 +80,8 @@ class Panels {
   private uv: number[] = [];
   private glazing: number[] = [];
   private indices: number[] = [];
+  /** For each corner: its panel's direction times its area, and what it is made of. */
+  private facing: { n: THREE.Vector3; mat: Surface }[] = [];
 
   // Convex panel, with optional occlusion factors along the perimeter.
   face(points: Point[], normal: Point, mat: Surface, light?: number[]) {
@@ -85,7 +90,12 @@ class Panels {
     const p = points.map(a=>new THREE.Vector3().fromArray(a));
     const n = p[1].sub(p[0]).cross(p[2].sub(p[0]));
     const flip = n.dot(new THREE.Vector3().fromArray(normal)) < 0;
+    const whole = new THREE.Vector3();
+    const from = (i: number): THREE.Vector3 => new THREE.Vector3().fromArray(points[i]).sub(new THREE.Vector3().fromArray(points[0]));
+    for (let i=1;i+1<points.length;i++) whole.add(from(i).cross(from(i+1)));
+    if (flip) whole.negate();
     points.forEach((v,i)=>{
+      this.facing.push({ n: whole, mat });
       this.xyz.push(...v);
       const k = light?.[i] ?? 1;
       this.shades.push(c.r*k,c.g*k,c.b*k);
@@ -110,6 +120,25 @@ class Panels {
     }
   }
 
+  /** Panels of the same stuff that meet at less than about 50 degrees shade into each other, like pressed steel. */
+  private rounded(): number[] {
+    const at = new Map<string, number[]>();
+    const key = (i: number): string => [0,1,2].map(k=>Math.round(this.xyz[i*3+k]*500)).join();
+    this.facing.forEach((_,i)=>{ const k=key(i), list=at.get(k); if (list) list.push(i); else at.set(k,[i]); });
+    const out: number[] = [];
+    this.facing.forEach(({n,mat},i)=>{
+      const sum = new THREE.Vector3();
+      const own = n.clone().normalize();
+      for (const j of at.get(key(i))!) {
+        const o = this.facing[j];
+        if (o.mat === mat && o.n.clone().normalize().dot(own) > 0.62) sum.add(o.n);
+      }
+      sum.normalize();
+      out.push(sum.x,sum.y,sum.z);
+    });
+    return out;
+  }
+
   geometry() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position',new THREE.Float32BufferAttribute(this.xyz,3));
@@ -119,7 +148,7 @@ class Panels {
     g.setAttribute('wear',new THREE.Float32BufferAttribute(this.wear,2));
     g.setAttribute('glazing',new THREE.Float32BufferAttribute(this.glazing,1));
     g.setIndex(this.indices);
-    g.computeVertexNormals();
+    g.setAttribute('normal',new THREE.Float32BufferAttribute(this.rounded(),3));
     return g;
   }
 }
@@ -242,8 +271,17 @@ export function bodyGeometry(kind: CarKind, near: boolean): THREE.BufferGeometry
     for(const a of joints) panel(a,a+0.014,low+0.124,h-0.119,0.006,trim);
     for (const win of s.windows) mesh.box(k*(w+0.015),h-0.154,win[2][0]+0.125,0.034,0.037,0.17,steel);
     mesh.box(k*(w+0.013),h+0.049,f-0.32,0.135,0.044,0.06,seal);
-    mesh.box(k*(w+0.118),h+0.101,f-0.32,0.183,0.121,0.1,trim);
-    mesh.box(k*(w+0.118),h+0.104,f-0.374,0.15,0.09,0.01,steel);
+    // The door mirror: a rounded shell, narrower towards the front, with its glass set in at the back.
+    const pod=(t:number,z:number):Point[]=>([[-0.09,-0.03],[-0.06,-0.058],[0.07,-0.058],[0.094,-0.022],[0.086,0.046],[0.05,0.06],[-0.08,0.05]] as const)
+      .map(([x,y])=>[k*(w+0.118+x*t),h+0.101+y*t,f+z]);
+    const [back0,front0]=[pod(1,-0.365),pod(0.6,-0.262)];
+    back0.forEach((q,i)=>{
+      const j=(i+1)%back0.length, m=[(q[0]+back0[j][0])/2-k*(w+0.118),(q[1]+back0[j][1])/2-h-0.101,0.03];
+      mesh.face([q,back0[j],front0[j],front0[i]],m,trim);
+    });
+    mesh.face(front0,[0,0,1],trim);
+    mesh.face(back0,[0,0,-1],trim);
+    mesh.face(pod(0.84,-0.367),[0,0,-1],steel);
     if (van) {
       panel(-1.96,0.45,h-0.16,h-0.112,0.014,trim);
       const cargo=(z:number,y:number)=>[k*(lean(y)+0.009),y,z];

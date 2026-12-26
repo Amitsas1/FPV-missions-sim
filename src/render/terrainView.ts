@@ -1,9 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { TERRAIN, type Terrain } from '../world/terrain';
-import { type ChunkData, buildChunk, chunkIndex } from './terrainChunk';
-
-/** Smallest piece of land: 32 m square with 1 m triangles (exactly what you fly into). */
-const LEAF = 32;
+import { type ChunkData, LEAF, buildChunk, cellsOf, chunkIndex } from './terrainChunk';
 
 /** A position on the map (only x and z are used). */
 type XZ = { readonly x: number; readonly y?: number; readonly z: number };
@@ -28,7 +25,8 @@ export class TerrainView {
   readonly group = new THREE.Group();
   private readonly chunks = new Map<string, Chunk>();
   private readonly middles = new Map<string, number>();
-  private readonly index: THREE.BufferAttribute;
+  /** The triangles shared by all the pieces without walls. */
+  private readonly index = new THREE.BufferAttribute(chunkIndex(cellsOf(LEAF * 2)), 1);
   private worker: Worker | null = null;
   private shown = new Set<Chunk>();
   private frame = 0;
@@ -44,7 +42,6 @@ export class TerrainView {
     private readonly material: THREE.Material,
     public splitFactor = 1,
   ) {
-    this.index = new THREE.BufferAttribute(chunkIndex(), 1);
     try {
       this.worker = new Worker(new URL('./terrainWorker.ts', import.meta.url), { type: 'module' });
       this.worker.postMessage({ type: 'init', seed: land.seed, pads: land.pads, roads: land.roads });
@@ -68,9 +65,10 @@ export class TerrainView {
     g.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
     g.setAttribute('color', new THREE.BufferAttribute(data.colours, 3));
-    g.setAttribute('wall', new THREE.BufferAttribute(data.wall, 1));
-    g.setAttribute('earth', new THREE.BufferAttribute(data.earth, 1));
-    g.setIndex(this.index);
+    g.setAttribute('ground', new THREE.BufferAttribute(data.ground, 2));
+    g.setAttribute('laid', new THREE.BufferAttribute(data.laid, 3));
+    g.setAttribute('band', new THREE.BufferAttribute(data.band, 4));
+    g.setIndex(data.index ? new THREE.BufferAttribute(data.index, 1) : this.index);
     g.computeBoundingSphere();
     const mesh = new THREE.Mesh(g, this.material);
     mesh.receiveShadow = true;

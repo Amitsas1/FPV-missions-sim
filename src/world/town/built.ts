@@ -18,6 +18,8 @@ export interface Part {
   detail?: boolean;
   /** Stands in for a piece of 3D-model furniture: drawn only until the models have loaded. */
   furniture?: boolean;
+  /** Something always lies on it: its top is not drawn (just behind a wall's edge, it would glint through in white dots). */
+  covered?: boolean;
 }
 
 /**

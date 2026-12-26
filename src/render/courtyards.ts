@@ -26,6 +26,25 @@ export function courtyards(yards:Yard[],land:Terrain,props:FurniturePiece[],mate
       const c=0.46+(d-0.46)*j/nz, e=0.46+(d-0.46)*(j+1)/nz-0.018;
       const p=[point(a,c),point(a,e),point(b,e),point(b,c)];
       const shade=base*(0.73+rng()*0.4);
+      // the slab is flat and the dirt is not: lay it high enough that no bump comes through it
+      let lift=0;
+      for(let s=0;s<=4;s++) for(let t=0;t<=4;t++) {
+        const y=point(a+(b-a)*s/4,c+(e-c)*t/4)[1];
+        // (its two triangles share the corners 0 and 2)
+        const flat=t>=s ? p[0][1]+(p[1][1]-p[0][1])*t/4+(p[2][1]-p[1][1])*s/4 : p[0][1]+(p[3][1]-p[0][1])*s/4+(p[2][1]-p[3][1])*t/4;
+        lift=Math.max(lift,y-flat);
+      }
+      if(lift>0.12) continue; // (where the ground is that rough, the slab is long gone)
+      for(const q of p) q[1]+=lift;
+      // its edges, down into the dirt
+      for(let k=0;k<4;k++) {
+        const [q,w]=[p[k],p[(k+1)%4]];
+        for(const [x,y,z] of [q,[q[0],q[1]-0.16,q[2]],w,w,[q[0],q[1]-0.16,q[2]],[w[0],w[1]-0.16,w[2]]]) {
+          xyz.push(x,y,z);
+          uv.push((x+z)*0.46,y*0.46);
+          rgb.push(shade*0.8,shade*0.71,shade*0.6);
+        }
+      }
       for(const k of [0,1,2,0,2,3]) {
         const [x,y,z]=p[k];
         xyz.push(x,y,z);

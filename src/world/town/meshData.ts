@@ -84,6 +84,8 @@ export class MeshData {
   tint = 1;
   /** Weather the walls being added: darker near the ground, where rain splashes dirt up. */
   weather = false;
+  /** Moves the plaster's texture position along by this many tiles (see AGED). */
+  aged = 0;
 
   constructor(
     private readonly rgb: (hex: number) => [number, number, number],
@@ -120,7 +122,7 @@ export class MeshData {
       }
       this.colours.push(r * k, g * k, b * k);
       const [u, v] = curve ? curve.uvs[i] : worldUV(p, n);
-      this.uvs.push(u / tile[0], v / tile[1]);
+      this.uvs.push(u / tile[0] + (upright && !curve ? this.aged : 0), v / tile[1]);
     });
     for (let i = 0; i < corners.length / 3; i++) this.surfaces.push(surface);
   }
@@ -232,12 +234,12 @@ export class MeshData {
   }
 
   /** All six sides of a box. */
-  box(b: AABB, colour: number): void {
+  box(b: AABB, colour: number, covered = false): void {
     const lo = [b.min.x, b.min.y, b.min.z];
     const hi = [b.max.x, b.max.y, b.max.z];
     for (const axis of [0, 1, 2] as Axis[]) {
       this.face(axis, -1, lo[axis], lo, hi, colour);
-      this.face(axis, 1, hi[axis], lo, hi, colour);
+      if (!(covered && axis === 1)) this.face(axis, 1, hi[axis], lo, hi, colour);
     }
   }
 

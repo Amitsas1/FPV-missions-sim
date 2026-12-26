@@ -26,6 +26,12 @@ export const TERRAIN = {
   terraceStep: 2.4,
   /** Part of each terrace (0..1 of the step) that is the steep wall. */
   wallFrac: 0.09,
+  /** The drystone wall's face stands this far (0..1) up that steep part; the raw bank in front of it is its foot. */
+  wallFace: 0.35,
+  /** Steps lower than this have no wall. */
+  leastWall: 0.4,
+  /** A road or plot raised above the land stands on a wall this far outside the middle of its edge, metres. */
+  fill: 0.5,
   /** Terraces fade out between these distances from the village. */
   terraceFade: [800, 1000] as const,
   /** Steepest road, rise per metre. */
@@ -48,6 +54,20 @@ export interface Pad {
   turn?: { x: number; z: number; cos: number; sin: number };
   /** How far past its edge the land stays exactly level with it, metres (default 1.2). */
   core?: number;
+}
+
+/** A wall near a spot: see `Terrain.wallNear`. */
+export interface WallSpot {
+  /** How far behind the wall's face the spot is (negative: in front), metres. */
+  s: number;
+  /** Which way is into the wall (a unit vector). */
+  gx: number;
+  gz: number;
+  top: number;
+  foot: number;
+  back: number;
+  /** It holds up a road or plot (rather than the hill beside one). */
+  fill?: boolean;
 }
 
 /** A point along a road. */
@@ -73,6 +93,9 @@ export interface RoadPath {
 }
 
 type Mod = { kind: 'pad'; pad: Pad } | { kind: 'road'; road: RoadPath; seg: number[] };
+
+/** Where on each terrace step (0..1) the drystone wall's face stands. */
+export const WALL_LINE = 1 - TERRAIN.wallFrac * (1 - TERRAIN.wallFace);
 
 const smoothstep = (a: number, b: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -198,6 +221,80 @@ export class Terrain {
    * carved in. (Use `surface` for the drawn, flown-into ground.)
    */
   height(x: number, z: number): number {
+    const v = this.eased(x, z);
+    const { core, y } = this.level;
+    const t = this.terrace(v, x, z);
+    return t + (y - t) * core;
+  }
+
+  /**
+   * How far (x, z) is outside the edge of the nearest road or plot (negative: on it), metres; Infinity if none is near.
+   * The edge is the middle of the strip where the land changes from level to hillside.
+   * `rim` keeps that road's or plot's own height, and how wide the strip is.
+   */
+  gap(x: number, z: number): number {
+    let best = Infinity;
+    const list = this.index.get(key(Math.floor(x / INDEX_CELL), Math.floor(z / INDEX_CELL)));
+    if (!list) return best;
+    for (const m of list) {
+      let d: number;
+      let flat: number;
+      let y: number;
+      if (m.kind === 'pad') {
+        flat = m.pad.core ?? 1.2;
+        d = padEdge(m.pad, x, z) - flat / 2;
+        y = m.pad.y;
+      } else {
+        const near = nearestOnRoad(m.road, m.seg, x, z);
+        flat = m.road.core ?? 1.2;
+        d = near.d - m.road.halfWidth - m.road.shoulder - ROAD_LEVEL - flat / 2;
+        y = near.y;
+      }
+      if (d >= best) continue;
+      best = d;
+      this.rim.y = y;
+      this.rim.flat = flat;
+    }
+    return best;
+  }
+
+  private readonly rim = { y: 0, flat: 0 };
+
+  /**
+   * The wall that holds up the edge of a road or a plot near (x, z), where
+   * that is cut into the hillside or stands above it. As `wallNear`.
+   */
+  cutNear(x: number, z: number, least = 0, front = 1.2): WallSpot | null {
+    const back = 1.5;
+    const gap = this.gap(x, z);
+    if (gap < -Math.max(front, back, least) || gap > Math.max(front + TERRAIN.fill, back, least)) return null;
+    const { y, flat } = this.rim;
+    const e = 0.25;
+    let ox = this.gap(x + e, z) - this.gap(x - e, z);
+    let oz = this.gap(x, z + e) - this.gap(x, z - e);
+    const l = Math.hypot(ox, oz);
+    if (!(l > 0.1)) return null;
+    ox /= l;
+    oz /= l;
+    // the hillside just outside, clear of the levelled strip
+    const far = Math.max(flat / 2 + 0.08, TERRAIN.fill + 0.1);
+    const land = this.height(x + ox * (far - gap), z + oz * (far - gap));
+    if (Math.abs(land - y) < TERRAIN.leastWall + 0.1) return null;
+    const cut = land > y;
+    const s = cut ? gap : TERRAIN.fill - gap;
+    if (s < -front || s > Math.max(back, least)) return null;
+    if (cut) return { s, gx: ox, gz: oz, top: gap > far ? this.height(x, z) : land, foot: y, back, fill: false };
+    return { s, gx: -ox, gz: -oz, top: y, foot: land, back, fill: true };
+  }
+
+  /** At the last spot asked about in `eased`: how much (0..1) it is levelled by a road or a house, and to what height. */
+  readonly level = { core: 0, y: 0 };
+
+  /**
+   * The hillside before it is cut into terraces, already eased towards the
+   * roads and houses. The terrace walls run where it passes each whole step.
+   */
+  eased(x: number, z: number): number {
     let v = this.shape(x, z);
     let core = 0;
     let coreY = 0;
@@ -231,8 +328,40 @@ export class Terrain {
         }
       }
     }
-    const t = this.terrace(v, x, z);
-    return t + (coreY - t) * core;
+    this.level.core = core;
+    this.level.y = coreY;
+    return v;
+  }
+
+  /** Which way is uphill at (x, z) (a unit vector), and how steep the eased hillside is there. */
+  uphill(x: number, z: number): { gx: number; gz: number; slope: number } {
+    const e = 0.6;
+    const dx = (this.eased(x + e, z) - this.eased(x - e, z)) / (2 * e);
+    const dz = (this.eased(x, z + e) - this.eased(x, z - e)) / (2 * e);
+    const slope = Math.max(1e-4, Math.hypot(dx, dz));
+    return { gx: dx / slope, gz: dz / slope, slope };
+  }
+
+  /**
+   * The terrace wall near (x, z), if there is one within about a metre:
+   * `s` is how far behind its face the spot is (negative: in front), `back`
+   * how far the wall and its ledge stand clear of the bank behind.
+   * Spots further behind than that count only up to `least` metres.
+   */
+  wallNear(x: number, z: number, least = 0): WallSpot | null {
+    const H = TERRAIN.terraceStep;
+    const k = this.eased(x, z) / H - WALL_LINE;
+    const up = (k - Math.round(k)) * H; // height of the eased hillside above the wall's line
+    if (up < -0.2 || up > Math.max(H * TERRAIN.wallFrac, least * 0.6)) return null;
+    const { gx, gz, slope } = this.uphill(x, z);
+    const s = up / slope;
+    if (s < -1.2) return null;
+    const run = (H * TERRAIN.wallFrac) / slope;
+    const back = Math.min(run * (1 - TERRAIN.wallFace) + 0.1, 2.2);
+    if (s > Math.max(back, least)) return null;
+    const top = this.height(x + gx * (back - s), z + gz * (back - s));
+    const foot = this.height(x - gx * (s + run * TERRAIN.wallFace + 0.1), z - gz * (s + run * TERRAIN.wallFace + 0.1));
+    return top - foot < TERRAIN.leastWall ? null : { s, gx, gz, top, foot, back };
   }
 
   /**
@@ -275,6 +404,27 @@ export class Terrain {
    * (the closest point of the ground) and returns how many it wrote.
    */
   contact(p: Vec3, r: number, out: Contact): number {
+    const ground = this.groundContact(p, r, out);
+    // the drystone wall in front of a terrace's bank or round a plot, and the ledge on top of it
+    let depth = ground ? out.depth : 0;
+    let n = ground;
+    for (let k = 0; k < 2; k++) {
+      const wall = k ? this.cutNear(p.x, p.z) : this.wallNear(p.x, p.z);
+      if (!wall || p.y - r > wall.top || p.y < wall.foot - 0.5) continue;
+      const out1 = wall.s + r;
+      const up1 = wall.top - (p.y - r);
+      if (out1 <= 0 || Math.min(out1, up1) <= depth) continue;
+      depth = out.depth = Math.min(out1, up1);
+      out.nx = up1 < out1 ? 0 : -wall.gx;
+      out.ny = up1 < out1 ? 1 : 0;
+      out.nz = up1 < out1 ? 0 : -wall.gz;
+      n = 1;
+    }
+    return n;
+  }
+
+  /** The sphere against the triangles of the ground alone. */
+  private groundContact(p: Vec3, r: number, out: Contact): number {
     const i0 = Math.floor(p.x - r);
     const i1 = Math.floor(p.x + r);
     const j0 = Math.floor(p.z - r);
@@ -376,6 +526,18 @@ function padBounds(p: Pad): { x0: number; z0: number; x1: number; z1: number } {
     }
   }
   return { x0, z0, x1, z1 };
+}
+
+/** Distance from (x, z) to a plot's edge (negative on the plot). */
+function padEdge(p: Pad, x: number, z: number): number {
+  const t = p.turn;
+  const dx = t ? x - t.x : x;
+  const dz = t ? z - t.z : z;
+  const lx = t ? dx * t.cos - dz * t.sin : dx;
+  const lz = t ? dx * t.sin + dz * t.cos : dz;
+  const ex = Math.max(p.x0 - lx, lx - p.x1);
+  const ez = Math.max(p.z0 - lz, lz - p.z1);
+  return ex > 0 && ez > 0 ? Math.hypot(ex, ez) : Math.max(ex, ez);
 }
 
 /** Distance from (x, z) to a plot (0 on it). */

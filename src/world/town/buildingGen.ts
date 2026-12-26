@@ -3,7 +3,7 @@ import { type Built, type Part, addPoly, addWall, lathe, emptyBuilt } from './bu
 import { Frame } from './frame';
 import { garageParts } from './garage';
 import { archHead, stainedGlass } from './arches';
-import { type Face, HOUSE_COLOURS, MINARET, archedWindow, casement, churchDome, houseParts, houseRandom, ledge, minaret, roofClutter, wallFaces } from './houses';
+import { type Face, HOUSE_COLOURS, MINARET, archedWindow, casement, churchDome, hipRoof, houseParts, houseRandom, ledge, minaret, roofClutter, wallFaces } from './houses';
 import { CEILING_PAINT, INTERIOR_PAINTS, buildInterior, planInterior, stairZone } from './interiors';
 import { ROOF_PALE, SPECIAL_COLOURS, type BuildingSpec, type Side, type TownLayout } from './layout';
 import { type Place, placeBox, placeTurn } from './place';
@@ -23,7 +23,7 @@ export const OPENINGS = {
 };
 
 export const SLAB_COLOUR = 0xe2dccf;
-export const STONE = 0xd6cbb6;
+export const STONE = 0xc6baa3;
 /** Wooden landings in the bell tower, the bell, and the floors laid inside hollow buildings. */
 export const LANDING_WOOD = 0x8a6a4a;
 export const BELL = 0x8a6a3a;
@@ -132,7 +132,7 @@ export function interiorPaint(spec: BuildingSpec): number {
  * wall: dressed stone outside, white-painted wood inside (drawn only, so
  * it never narrows the hole you fly through).
  */
-function openingFrame(out: Built, spec: BuildingSpec, side: Side, o: WallOpening, t: number, sill: boolean): void {
+function openingFrame(out: Built, spec: BuildingSpec, side: Side, o: WallOpening, t: number, sill: boolean, shutter = 0): void {
   const face = wallFaces(spec.x0, spec.z0, spec.x1, spec.z1).find((f) => f.side === side) as Face;
   // the face's own s runs from one corner: turn the opening's world position into it
   const s = side === 's' ? o.s - spec.x0 : side === 'n' ? spec.x1 - o.s : side === 'e' ? spec.z1 - o.s : o.s - spec.z0;
@@ -145,6 +145,17 @@ function openingFrame(out: Built, spec: BuildingSpec, side: Side, o: WallOpening
     [s0, s1, o.y1, o.y1 + fw],
   ];
   if (sill) strips.push([s0 - fw, s1 + fw, o.y0 - fw, o.y0]);
+  if (shutter) {
+    // wooden shutters folded back against the wall
+    const w = Math.min(o.w / 2, 0.62);
+    for (const a of [s0 - fw - w, s1 + fw]) {
+      const P = (s: number, y: number, d: number): number[] => face.at(s, y, d);
+      const [b, lo, hi, d] = [a + w, o.y0 + 0.02, o.y1 - 0.02, 0.075];
+      addPoly(out, [P(a, lo, d), P(b, lo, d), P(b, hi, d), P(a, hi, d)], face.out, shutter, true);
+      addPoly(out, [P(a, hi, 0.03), P(b, hi, 0.03), P(b, hi, d), P(a, hi, d)], [0, 1, 0], shutter, true);
+      for (const s of [a, b]) addPoly(out, [P(s, lo, 0.03), P(s, lo, d), P(s, hi, d), P(s, hi, 0.03)], (s === a ? face.at(-1, 0, 0) : face.at(1, 0, 0)).map((v, i) => v - face.at(0, 0, 0)[i]), shutter, true);
+    }
+  }
   const inward = face.out.map((v) => -v);
   for (const [a, b, y0, y1] of strips) {
     addPoly(out, [face.at(a, y0, 0.03), face.at(b, y0, 0.03), face.at(b, y1, 0.03), face.at(a, y1, 0.03)], face.out, HOUSE_COLOURS.dressed, true);
@@ -200,6 +211,7 @@ function shellParts(spec: BuildingSpec, out: Built): void {
   const doorA = frontDoorA(spec);
   const paint = interiorPaint(spec);
   const glassPick = houseRandom(`${spec.id}/glass`);
+  const shutter = HOUSE_COLOURS.shutter[Math.floor(houseRandom(`${spec.id}/shutters`)() * HOUSE_COLOURS.shutter.length)];
 
   for (const side of sides) {
     const [s0, s1] = wallSpan(spec, side, t);
@@ -236,7 +248,7 @@ function shellParts(spec: BuildingSpec, out: Built): void {
         if (o.y0 > 0) stainedGlass(out, aw, o.s - o.w / 2, o.s + o.w / 2, o.y0, o.y1, insideSign(side), glassPick);
       } else {
         // open windows and doors you can fly through, with a frame round them
-        openingFrame(out, spec, side, o, t, o.y0 % fh > 0.01);
+        openingFrame(out, spec, side, o, t, o.y0 % fh > 0.01, o.y0 % fh > 0.01 ? shutter : 0);
       }
     }
   }
@@ -334,10 +346,16 @@ function towerParts(spec: BuildingSpec, out: Built): void {
     const hole = { s0: hx - 1.5, s1: hx + 1.5, t0: hz - 1.5, t1: hz + 1.5 };
     slab(out, spec.x0 + t, spec.z0 + t, spec.x1 - t, spec.z1 - t, l.y - 0.2, l.y, [hole], LANDING_WOOD);
   }
-  // spire and bell
-  parts.push({ b: box(cx - 2, h, cz - 2, cx + 2, h + 2, cz + 2), colour: spec.roof, solid: true, drawn: true });
-  parts.push({ b: box(cx - 1, h + 2, cz - 1, cx + 1, h + 4.5, cz + 1), colour: spec.roof, solid: true, drawn: true });
-  parts.push({ b: box(cx - 0.8, belfry.y0 + 1.6, cz - 0.8, cx + 0.8, belfry.y0 + 3.2, cz + 0.8), colour: BELL, solid: true, drawn: true });
+  // a pointed tile roof with a small stone finial
+  const top = hipRoof(out, spec.x0, spec.z0, spec.x1, spec.z1, h, 0.45, 0.8, spec.roof, STONE);
+  lathe(out, cx, cz, [[0.3, top - 0.32], [0.3, top - 0.1], [0.16, top], [0.12, top + 0.25], [0.24, top + 0.42], [0.24, top + 0.55], [0, top + 0.8]], STONE, 16);
+  // the bell, hanging from a wooden beam; solid as the box it fills
+  const lip = belfry.y0 + 1.6;
+  parts.push({ b: box(cx - 0.8, lip, cz - 0.8, cx + 0.8, lip + 1.6, cz + 0.8), colour: BELL, solid: true, drawn: false });
+  lathe(out, cx, cz, [[0.7, lip + 0.06], [0.8, lip], [0.8, lip + 0.08], [0.66, lip + 0.3], [0.54, lip + 0.6], [0.48, lip + 1], [0.42, lip + 1.25], [0.26, lip + 1.4], [0, lip + 1.44]], BELL, 24);
+  lathe(out, cx, cz, [[0, lip - 0.12], [0.11, lip - 0.06], [0.11, lip + 0.06], [0.03, lip + 0.12], [0.03, lip + 1]], HOUSE_COLOURS.iron, 10);
+  parts.push({ b: box(cx - 0.12, lip + 1.44, cz - 0.12, cx + 0.12, lip + 1.75, cz + 0.12), colour: LANDING_WOOD, solid: false, drawn: true, detail: true });
+  parts.push({ b: box(spec.x0 + t, lip + 1.7, cz - 0.14, spec.x1 - t, lip + 1.98, cz + 0.14), colour: LANDING_WOOD, solid: true, drawn: true });
 }
 
 /**
@@ -488,7 +506,7 @@ function archBand(out: Built, spec: BuildingSpec, side: Side, o: WallOpening, wi
   if (sill) ledge(out, f, mid - r - width - 0.1, mid + r + width + 0.1, o.y0 - 0.2, o.y0, 0.16, HOUSE_COLOURS.dressed);
 }
 
-export const PAVING_COLOURS = { square: 0xbdb098, road: 0x7d7a76, street: 0xb3a892, lane: 0xc2b59c, alley: 0xb9ae99 };
+export const PAVING_COLOURS = { square: 0xb0a288, road: 0x7d7a76, street: 0xb3a892, lane: 0xc2b59c, alley: 0xb9ae99 };
 
 /** How far a building's stone base reaches down into the ground (it shows where the ground falls away). */
 export const PLINTH_DEPTH = 3;
@@ -519,7 +537,7 @@ export function townPieces(layout: TownLayout): TownPiece[] {
   for (const b of layout.buildings) {
     const built = buildBuilding(b);
     // a stone base under it, hidden in the ground except where the hillside falls away
-    built.parts.push({ b: box(b.x0, -PLINTH_DEPTH, b.z0, b.x1, -0.01, b.z1), colour: STONE, solid: true, drawn: true });
+    built.parts.push({ b: box(b.x0, -PLINTH_DEPTH, b.z0, b.x1, -0.01, b.z1), colour: STONE, solid: true, drawn: true, covered: true });
     pieces.push({ built, place: b.place ?? null, spec: b });
   }
   return pieces;

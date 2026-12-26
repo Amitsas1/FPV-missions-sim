@@ -95,7 +95,7 @@ class Out:
 
 def shade(p, kind):
     _, _, cy, rx, ry = SHAPES[kind]; e = ellipsoid(p, cy, rx, ry); up = np.clip((p[1] - cy) / ry * .5 + .5, 0, 1); t = np.clip((e - .30) / .62, 0, 1)
-    return (.30 + .70 * t ** 1.2) * (.66 + .34 * up)
+    return (.42 + .58 * t ** 1.2) * (.74 + .26 * up)
 
 def limbs(o, kind, look, sk, thin, sides):
     P, par, rad = sk; kids = {}
@@ -130,16 +130,16 @@ def leaves(o, kind, look, pts, rng, per, size, keep=1.0):
             elif kind == 'pine': up = unit(d * .75 + [0, .55, 0] + rng.normal(0, .55, 3))
             else: up = unit(d * .9 + [0, .18, 0] + rng.normal(0, .62, 3))
             if look == 'broom': up = unit(up + [0, .9, 0])
-            f = unit(rng.normal(0, 1, 3) + (d * .9 if kind != 'cypress' else d * .5)); side = unit(np.cross(up, f)); L = size * rng.uniform(.78, 1.18); W = L * rng.uniform(.88, 1.05); base = p - up * L * .42 + rng.normal(0, .05, 3)
-            cell = CELLS[look][rng.integers(len(CELLS[look]))]; flip = rng.random() < .5; tone = np.exp(rng.normal(0, .10)); warm = rng.normal(0, .05); pos, nn, cc, uv = [], [], [], []
+            f = unit(rng.normal(0, 1, 3) + (d * .9 if kind != 'cypress' else d * .5)); side = unit(np.cross(up, f)); L = size * rng.uniform(.78, 1.18); W = L * rng.uniform(.88, 1.05); base = p - up * L * .42 + rng.normal(0, .05 if per < 4 else .16 * size + .05, 3)
+            cell = CELLS[look][rng.integers(len(CELLS[look]))]; flip = rng.random() < .5; tone = np.exp(rng.normal(0, .06)); warm = rng.normal(0, .03); pos, nn, cc, uv = [], [], [], []
             for a, b in ((-.5, 0), (.5, 0), (.5, 1), (-.5, 1)):
                 w = base + side * a * W + up * b * L; e = ellipsoid(w, cy, rx, ry)
                 if e > 1.06: w = C + (w - C) * (1.06 + (e - 1.06) * .25) / e
-                w[1] = max(w[1], .02); pos.append(w); nn.append(unit(glob * .55 + unit(w - (p - d * .45)) * .62 + rng.normal(0, .06, 3))); k = shade(w, kind) * tone; cc.append([k * (1 + warm), k, k * (1 - warm), .4 + .6 * b])
+                w[1] = max(w[1], .02); pos.append(w); nn.append(unit(glob * .78 + unit(w - (p - d * .6)) * .42)); k = shade(w, kind) * tone; cc.append([k * (1 + warm), k, k * (1 - warm), .4 + .6 * b])
                 u = a + .5; u = 1 - u if flip else u; uv.append(((cell % 4 + .006 + .988 * u) / 4, (cell // 4 + .996 - .992 * b) / 2))
             k = o.verts(pos, nn, cc, uv); o.i += [k, k + 1, k + 2, k, k + 2, k + 3]
 
-SETUP = {'olive': (4, .95, 7), 'cypress': (2, 1.15, 5), 'pine': (4, 1.30, 7), 'oak': (4, 1.35, 7), 'bush': (3, .78, 4)}
+SETUP = {'olive': (8, .66, 7), 'cypress': (5, .74, 5), 'pine': (8, .92, 7), 'oak': (10, .86, 7), 'bush': (6, .56, 4)}  # sprays at each point, their length, sides of the trunk
 built = []; blob = b''; index = []
 for kind, look, seed in LIST:
     rng = np.random.default_rng(seed); pts = lumps(kind, look, rng); sk = skeleton(kind, pts, rng); per, size, sides = SETUP[kind]
@@ -147,7 +147,7 @@ for kind, look, seed in LIST:
     for name in ('near', 'mid'):
         o = Out(); near = name == 'near'
         if not (kind == 'bush' and not near): limbs(o, kind, look, (sk[0], sk[1], sk[2].copy()), {'olive': .017, 'oak': .02, 'pine': .022, 'cypress': .03, 'bush': .008}[kind] if near else .05, sides if near else 4)
-        nb = len(o.i) // 3; leaves(o, kind, look, pts, np.random.default_rng(seed + 50), per if near else 1 + (kind != 'cypress'), size if near else size * 1.38)
+        nb = len(o.i) // 3; leaves(o, kind, look, pts, np.random.default_rng(seed + 50), per if near else 3, size if near else size * 1.5)
         p = np.array(o.p); n = np.array(o.n); c = np.clip(np.array(o.c), 0, 1); uv = np.array(o.uv); idx = np.array(o.i, np.uint16); assert len(p) < 65536
         q = np.zeros((len(p), 16), np.uint8); q[:, 0:6] = np.round(p / 12 * 32767).astype('<i2').view(np.uint8).reshape(-1, 6); q[:, 6:9] = np.round(n * 127).clip(-127, 127).astype(np.int8).view(np.uint8).reshape(-1, 3)
         q[:, 9:12] = np.round(np.sqrt(c[:, :3]) * 255); q[:, 12:16] = np.round(uv * 3000).clip(0, 65535).astype('<u2').view(np.uint8).reshape(-1, 4)

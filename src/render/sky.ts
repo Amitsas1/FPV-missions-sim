@@ -55,7 +55,7 @@ export const LIGHT = {
   /** The sky as seen and as reflected (times the picture's L). */
   sky: 0.5,
   /** The sun (the photo's own ratio to the sky would be 9.6 times `sky`). */
-  sun: 6.4,
+  sun: 7.6,
   sunColour: 0xfff1dc,
   /** Light coming back up from sunlit ground, as a fraction of `sky`: warm limestone and earth. */
   bounce: [1.02, 0.86, 0.66] as const,
@@ -66,7 +66,21 @@ export const LIGHT = {
  * blue and then pale. It thins out with height: the mountain's foot is
  * hazier than its top.
  */
-const HAZE = { density: 1.05e-4, tint: [0.78, 1.0, 1.28] as const, height: 1500 };
+const HAZE = { density: 7.5e-5, tint: [0.62, 1.0, 1.7] as const, height: 1500 };
+
+/**
+ * The haze's colour all round the compass: the photograph's band just above
+ * the horizon, as a smooth curve (see tools/landscape/sky.py). With w the
+ * angle from the sun: [0] + [1] cos w + [2] sin w + [3] cos 2w + [4] sin 2w.
+ * (Read straight from the picture, each cloud left a vertical band in it.)
+ */
+const HORIZON = [
+  [0.907, 0.96, 1.1],
+  [0.409, 0.444, 0.404],
+  [0.009, 0.003, -0.013],
+  [0.177, 0.157, 0.09],
+  [0.009, 0.016, 0.022],
+] as const;
 
 /** The whole sky's light on level ground (mean 1): bluer than the sun's. */
 export const SKY_GLOW = [0.76, 0.9, 1.34] as const;
@@ -86,26 +100,33 @@ export class Sky {
     // until the picture has loaded: a plain mid-sky
     const blank = new THREE.DataTexture(new Uint8Array([150, 160, 190, 255]), 1, 1);
     blank.needsUpdate = true;
-    this.blank = blank;
+    this.picture = blank;
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(20000, 48, 24), this.domeMaterial(false));
     this.dome.frustumCulled = false;
     this.dome.renderOrder = -10;
   }
-  private readonly blank: THREE.DataTexture;
+  /** The sky photo now in use: materials are built at any time, before or after it loads. */
+  private picture: THREE.Texture;
 
   /** Radiance of the picture in direction `dir`, from mip level `level` (0 sharp). */
   private look(dir: ShaderNode, level: number, minHeight = 0): ShaderNode {
     const u = atan(dir.z, dir.x).sub(SUN_AZIMUTH).div(2 * Math.PI).add(PICTURE.sunU);
     const v = clamp(dir.y, -1, 1).asin().div(Math.PI / 2);
-    const node = texture(this.blank, vec2(u.fract(), max(v, minHeight).mul(0.998).add(0.001))) as unknown as THREE.TextureNode;
+    const node = texture(this.picture, vec2(u.fract(), max(v, minHeight).mul(0.998).add(0.001))) as unknown as THREE.TextureNode;
     this.pictureNodes.push(node);
     return decode((node as ShaderNode).level(float(level)).rgb).mul(this.light);
   }
 
-  /** The haze's colour in direction `dir`: the sky just above the horizon there, blurred. */
+  /** The haze's colour in direction `dir` (see HORIZON). */
   hazeColour(dir: ShaderNode): ShaderNode {
-    const flat = vec3(dir.x, 0.0, dir.z).normalize();
-    return this.look(vec3(flat.x, 0.07, flat.z).normalize(), 5).min(vec3(1.5).mul(this.light));
+    const flat = vec2(dir.x, dir.z).normalize().toVar() as ShaderNode;
+    const [sx, sz] = [Math.cos(SUN_AZIMUTH), Math.sin(SUN_AZIMUTH)];
+    const c = flat.x.mul(sx).add(flat.y.mul(sz)) as ShaderNode;
+    const s = flat.y.mul(sx).sub(flat.x.mul(sz)) as ShaderNode;
+    const waves = [null, c, s, c.mul(c).mul(2).sub(1), s.mul(c).mul(2)];
+    let sum = vec3(...HORIZON[0]) as ShaderNode;
+    for (let i = 1; i < HORIZON.length; i++) sum = sum.add(vec3(...HORIZON[i]).mul(waves[i]));
+    return sum.mul(this.light);
   }
 
   /** The sky as a material; `forLight` adds the sunlit ground below the horizon, to light things from below. */
@@ -150,6 +171,7 @@ export class Sky {
     picture.wrapS = THREE.RepeatWrapping;
     picture.wrapT = THREE.ClampToEdgeWrapping;
     picture.colorSpace = THREE.NoColorSpace;
+    this.picture = picture;
     for (const n of this.pictureNodes) n.value = picture;
     const scene = new THREE.Scene();
     const material = this.domeMaterial(true);

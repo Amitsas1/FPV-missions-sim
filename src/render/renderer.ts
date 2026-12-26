@@ -18,13 +18,15 @@ export const isTouchDevice = (): boolean =>
 
 /**
  * How the camera turns light into a picture: AgX (like film, bright colours
- * go pale instead of garish), then a little more contrast and colour, as an
- * FPV camera adds.
+ * go pale instead of garish), then stretched so sunlit snow and whitewash
+ * are nearly white and deep shade nearly black, with a little more contrast
+ * and colour, as an FPV camera adds.
  */
-const GRADE = { contrast: 1.24, colour: 1.2 };
+const GRADE = { black: 0.012, white: 0.8, contrast: 1.4, colour: 1.14 };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const cameraLook = Fn(([light, exposure]: any[]) => {
-  const film = pow(agxToneMapping(light, exposure) as any, vec3(GRADE.contrast)) as any;
+  const levels = (agxToneMapping(light, exposure) as any).sub(GRADE.black).div(GRADE.white - GRADE.black).clamp(0, 1);
+  const film = pow(levels, vec3(GRADE.contrast)) as any;
   const grey = dot(film, vec3(0.2126, 0.7152, 0.0722)) as any;
   return clamp(mix(vec3(grey), film, GRADE.colour), 0, 1);
 });

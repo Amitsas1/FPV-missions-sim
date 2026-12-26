@@ -1,17 +1,14 @@
 import * as THREE from 'three/webgpu';
-import { inMarket, relief, ShopSigns } from './marketFront';
-import { houseRandom, houseStyle, floorFaces } from '../world/town/houses';
+import { FACING, inMarket, relief, ShopSigns } from './marketFront';
+import { district, houseRandom, houseStyle, houseWallColour, floorFaces } from '../world/town/houses';
 import type { BuildingSpec } from '../world/town/layout';
 import { placePoint } from '../world/town/place';
 
-export function district(b: BuildingSpec): 'market' | 'homes' | 'farm' | null {
-  if (!b.place || b.kind !== 'block') return null; // shells have real openings
-  const { x, z } = b.place;
-  if (Math.abs(x) < 24 && z < -20 && z > -115) return 'market';
-  if (Math.abs(x) < 115 && z < 45 && z > -212) return 'homes';
-  if (x > -225 && x < 50 && z <= -212 && z > -480) return 'farm';
-  return null;
-}
+/** A patch of clean plaster in `facades.jpg` (left, bottom, size) and how bright it is: what the photo's own edges end in. */
+const CLEAN = { u: 0.209, v: 0.4425, w: 0.025, h: 0.007, light: 0.545 };
+
+/** Rows of photos in `facades.jpg` (two to a row). */
+const ROWS = 5;
 
 export function villageMap(file: string): THREE.Texture {
   const map = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}village/${file}`);
@@ -33,6 +30,14 @@ export function frontages(buildings: BuildingSpec[], detailed = true): THREE.Gro
     const style = houseStyle(b);
     const tint = 0.74 + rng() * 0.43;
     const wall = style === 'stone' ? 5 : style === 'bare' ? 6 : rng() < 0.25 ? 7 : 4;
+    // painted like the rest of the house (stone and bare brick keep their own colour)
+    const paint = new THREE.Color(houseWallColour(b));
+    const light = (paint.r + paint.g + paint.b) / 3;
+    const strength = style === 'stone' || style === 'bare' ? 0 : wall === 7 ? 0.5 : 1.4;
+    const [pr, pg, pb] = [paint.r, paint.g, paint.b].map((c) => (c / light) ** strength);
+    const look = houseRandom(b.id + '/shutters');
+    const green = look() < 0.3;
+    const mix = Math.floor(look() * 5);
     const levels = Array.from({ length: b.floors }, (_, floor) => floorFaces(b,floor));
     for (const base of levels[0]) {
       const street = base.side === b.front;
@@ -50,28 +55,38 @@ export function frontages(buildings: BuildingSpec[], detailed = true): THREE.Gro
           if (shops && floor === 0) tile = Math.floor(rng() * 4);
           else if (wall === 7 && (floor !== 1 || i !== 0)) tile = 4;
           if (near && shops && !floor && b.id === 'h222') tile = i ? 1 : 0;
-          const u = (tile % 2) / 2, v = 1 - Math.floor(tile / 2) / 4;
+          // the plain wall comes in three versions, so storeys do not repeat: some houses have green shutters throughout
+          if (tile === 4) tile = green ? 9 : (floor * 3 + i * 2 + base.side.length + mix) % 5 < 2 ? 4 : 8;
+          const u = (tile % 2) / 2, v = 1 - Math.floor(tile / 2) / ROWS;
           const flip = rng() > 0.5;
           const width = face.len / bays;
-          const wrap = near ? 0.245 : 0;
+          const wrap = near ? FACING + 0.011 : 0; // (a centimetre past the corner, so no gap shows there)
           const at = (s: number, h: number, d: number) => {
             const [x, y, z] = face.at(s, h, d);
             return placePoint(b.place, x, y, z);
           };
-          const panel: Parameters<typeof relief>[3] = (points, shade) => {
+          const panel: Parameters<typeof relief>[3] = (points, shade, turn = [0, 0], plain = false) => {
             const k = xyz.length / 3;
             for (const [a, h, d] of points) {
               const s = i + a;
               const edge = s === 0 ? -wrap : s === bays ? wrap : 0;
               xyz.push(...at(width * s + edge, y + h * b.floorHeight, d));
-              uv.push(u + ((flip ? 1 - a : a) * 0.484 + 0.008), v - 0.244 + 0.238 * h);
+              if (plain && strength > 0) {
+                // the sliver of wall round the corner is painted like the bare wall it stands on
+                uv.push(CLEAN.u + CLEAN.w * (d / FACING), CLEAN.v + CLEAN.h * h);
+                colours.push(...[paint.r, paint.g, paint.b].map((c) => (c * shade) / CLEAN.light));
+                continue;
+              }
+              const across = a + (turn[0] * (FACING - d)) / width;
+              const up = h + (turn[1] * (FACING - d)) / b.floorHeight;
+              uv.push(u + ((flip ? 1 - across : across) * 0.484 + 0.008), v + (0.952 * up - 0.976) / ROWS);
               const t = tint * shade * (floor ? 1.01 - h * 0.13 : 0.62 + h * 0.28);
-              colours.push(t, t, t);
+              colours.push(t * pr, t * pg, t * pb);
             }
             index.push(k, k + 1, k + 2, k, k + 2, k + 3);
           };
           if (near) {
-            relief(tile, flip, width, panel);
+            relief(tile, flip, width, panel, [i === 0, i === bays - 1]);
             if (shops && !floor) signs.add(at, width * i, width, b.floorHeight, tile);
           } else {
             panel([[0,0,0.105],[1,0,0.105],[1,1,0.105],[0,1,0.105]], 1);

@@ -49,10 +49,12 @@ export const HOUSE_COLOURS = {
   gold: 0xd4af37,
   rebar: 0x5b3b2b,
   tank: [0x26282a, 0xe6e4de, 0x2f5f8a] as const,
-  solar: 0x1d2a44,
+  // (not the same number as any other colour: it is how the drawing knows a panel, see surfaces.ts)
+  solar: 0x1b2843,
   solarFrame: 0x9aa0a6,
   ac: 0xe9e7e1,
-  awning: [0xb5452f, 0x2f6e9a, 0x3a7a45, 0xc8a13c] as const,
+  awning: [0xa04a38, 0x3a6a8c, 0x426f4a, 0xb8994a] as const,
+  awningPale: 0xddd3bc,
   /** Satellite dishes: the white front and the grey back and arm. */
   dish: 0xdedcd5,
   dishBack: 0xa9a7a1,
@@ -92,6 +94,16 @@ export function houseWallColour(spec: BuildingSpec): number {
   if (style === 'stone') return HOUSE_COLOURS.sandstone[Math.floor(houseRandom(`${spec.id}/stone`)() * 3)];
   if (style === 'bare') return HOUSE_COLOURS.bare;
   return spec.colour;
+}
+
+/** Which part of the village an ordinary house is in, where photos of real walls go over it (null: none). */
+export function district(b: BuildingSpec): 'market' | 'homes' | 'farm' | null {
+  if (!b.place || b.kind !== 'block') return null; // shells have real openings
+  const { x, z } = b.place;
+  if (Math.abs(x) < 24 && z < -20 && z > -115) return 'market';
+  if (Math.abs(x) < 115 && z < 45 && z > -212) return 'homes';
+  if (x > -225 && x < 50 && z <= -212 && z > -480) return 'farm';
+  return null;
 }
 
 // ---------------------------------------------------------------- wall faces
@@ -141,6 +153,47 @@ function rod(out: Built, x: number, z: number, y0: number, y1: number, lean: num
 /** A small box that is only decoration (drawn plain, no shadow), solid if asked. */
 function decorBox(out: Built, b: AABB, colour: number, solid = false): void {
   out.parts.push({ b, colour, solid, drawn: true, detail: true });
+}
+
+/** The outside half of an air conditioner on two brackets: a fan behind a grille, and slots down one side. */
+function cooler(out: Built, f: Face, s: number, y: number, C: typeof HOUSE_COLOURS): void {
+  out.parts.push({ b: wallBox(f, s - 0.4, s + 0.4, y, y + 0.55, 0, 0.32), colour: C.ac, solid: true, drawn: false });
+  decorBox(out, wallBox(f, s - 0.4, s + 0.4, y, y + 0.55, 0.06, 0.32), C.ac);
+  for (const k of [-0.28, 0.28]) decorBox(out, wallBox(f, s + k - 0.02, s + k + 0.02, y - 0.04, y, 0, 0.31), C.iron);
+  const disc = (r: number, d: number, colour: number): void => {
+    const pts = Array.from({ length: 12 }, (_, i) => f.at(s - 0.11 + r * Math.cos((i * Math.PI) / 6), y + 0.28 + r * Math.sin((i * Math.PI) / 6), d));
+    addPoly(out, pts, f.out, colour, true);
+  };
+  disc(0.225, 0.322, C.iron);
+  disc(0.06, 0.324, C.ac);
+  for (let i = 0; i < 5; i++) { // the grille, and the fan's arms behind it
+    const a = (i / 5) * Math.PI * 2 + s;
+    const [c, n] = [Math.cos(a), Math.sin(a)];
+    const at = (r: number, w: number): number[] => f.at(s - 0.11 + c * r - n * w, y + 0.28 + n * r + c * w, 0.323);
+    addPoly(out, [at(0.05, -0.022), at(0.205, -0.05), at(0.205, 0.045), at(0.05, 0.022)], f.out, C.riser, true);
+  }
+  for (let i = -3; i <= 3; i++) wallRect(out, f, s - 0.335, s + 0.115, y + 0.276 + i * 0.062, y + 0.284 + i * 0.062, 0.326, C.ac);
+  for (let i = 0; i < 6; i++) wallRect(out, f, s + 0.2, s + 0.35, y + 0.1 + i * 0.062, y + 0.122 + i * 0.062, 0.322, C.riser);
+}
+
+/** Striped awning cloth on a frame, from height y0 at d0 down to y1 at d1, sagging a little, with a scalloped flap along the low edge. */
+function awningCloth(out: Built, f: Face, s0: number, s1: number, y0: number, d0: number, y1: number, d1: number, colour: number): void {
+  const n = Math.max(4, Math.round((s1 - s0) / 0.42)) | 1;
+  const at = (i: number, v: number): number[] => f.at(s0 + ((s1 - s0) * i) / n, y0 + (y1 - y0) * v - 0.09 * Math.sin(Math.PI * v) - 0.012 * (i % 2), d0 + (d1 - d0) * v);
+  const flap = (i: number, drop: number): number[] => f.at(s0 + ((s1 - s0) * i) / n, y1 - 0.012 * (i % 2) - drop, d1);
+  const back = f.out.map((v) => -v);
+  for (let i = 0; i < n; i++) {
+    const c = i % 2 ? HOUSE_COLOURS.awningPale : colour;
+    for (const [v0, v1] of [[0, 0.5], [0.5, 1]]) {
+      const q = [at(i, v0), at(i + 1, v0), at(i + 1, v1), at(i, v1)];
+      addPoly(out, q, [f.out[0] * 0.4, 1, f.out[2] * 0.4], c, true);
+    }
+    // (the stripes show through from below, but nobody sees the sag there)
+    addPoly(out, [at(i, 1), at(i + 1, 1), at(i + 1, 0), at(i, 0)], [-f.out[0] * 0.4, -1, -f.out[2] * 0.4], c, true);
+    const q = [flap(i + 0.12, 0.17), flap(i + 0.88, 0.17), at(i + 1, 1), at(i, 1)];
+    addPoly(out, q, f.out, c, true);
+    addPoly(out, [...q].reverse(), back, c, true);
+  }
 }
 
 /** A window or door with a round top (the arch springs at y1 - half the width). */
@@ -277,20 +330,44 @@ export function hipRoof(out: Built, x0: number, z0: number, x1: number, z1: numb
 }
 
 /** An upright cylinder (a water tank): drawn with `sides` flat sides and a lid, solid as its box. */
-export function cylinder(out: Built, cx: number, y0: number, cz: number, r: number, h: number, colour: number, sides = 8): void {
+export function cylinder(out: Built, cx: number, y0: number, cz: number, r: number, h: number, colour: number, sides = 8, lid = false): void {
   const pt = (i: number, y: number): number[] => {
     const a = (2 * Math.PI * i) / sides;
     return [cx + r * Math.cos(a), y, cz + r * Math.sin(a)];
   };
   const side = (i: number): number[] => [Math.cos((2 * Math.PI * i) / sides), 0, Math.sin((2 * Math.PI * i) / sides)];
+  // (a tank's side turns over into its top in a sloping shoulder)
+  const rim = y0 + h - (lid ? 0.09 : 0);
+  const inner = (i: number): number[] => {
+    const [x, , z] = pt(i, 0);
+    return [cx + (x - cx) * 0.8, y0 + h, cz + (z - cz) * 0.8];
+  };
   for (let i = 0; i < sides; i++) {
     const a = (2 * Math.PI * (i + 0.5)) / sides;
-    addPoly(out, [pt(i, y0), pt(i + 1, y0), pt(i + 1, y0 + h), pt(i, y0 + h)], [Math.cos(a), 0, Math.sin(a)], colour, true, {
+    if (lid) {
+      const slant = (k: number): number[] => side(k).map((x, j) => (j === 1 ? 0.8 : x * 0.6));
+      addPoly(out, [pt(i, rim), pt(i + 1, rim), inner(i + 1), inner(i)], [Math.cos(a) * 0.6, 0.8, Math.sin(a) * 0.6], colour, true, {
+        normals: [slant(i), slant(i + 1), slant(i + 1), slant(i)],
+        uvs: [[i, h], [i + 1, h], [i + 1, h + 0.2], [i, h + 0.2]],
+      });
+    }
+    addPoly(out, [pt(i, y0), pt(i + 1, y0), pt(i + 1, rim), pt(i, rim)], [Math.cos(a), 0, Math.sin(a)], colour, true, {
       normals: [side(i), side(i + 1), side(i + 1), side(i)],
       uvs: [[i, 0], [i + 1, 0], [i + 1, h], [i, h]],
     });
   }
-  addPoly(out, Array.from({ length: sides }, (_, i) => pt(i, y0 + h)), [0, 1, 0], colour, true);
+  addPoly(out, Array.from({ length: sides }, (_, i) => (lid ? inner(i) : pt(i, y0 + h))), [0, 1, 0], colour, true);
+  if (lid) {
+    // a water tank's screw lid, standing on its top
+    const [R, up] = [r * 0.42, y0 + h + 0.07];
+    const n = 8;
+    const way = (i: number): number[] => [Math.cos((2 * Math.PI * i) / n), 0, Math.sin((2 * Math.PI * i) / n)];
+    const at = (i: number, y: number): number[] => [cx + R * way(i)[0], y, cz + R * way(i)[2]];
+    for (let i = 0; i < n; i++) {
+      addPoly(out, [at(i, y0 + h), at(i + 1, y0 + h), at(i + 1, up), at(i, up)], way(i + 0.5), colour, true, { normals: [way(i), way(i + 1), way(i + 1), way(i)], uvs: [[i, 0], [i + 1, 0], [i + 1, 0.07], [i, 0.07]] });
+    }
+    addPoly(out, Array.from({ length: n }, (_, i) => at(i, up)), [0, 1, 0], colour, true);
+  }
   out.parts.push({ b: box(cx - r, y0, cz - r, cx + r, y0 + h, cz + r), colour, solid: true, drawn: false });
 }
 
@@ -307,11 +384,38 @@ export function solarRow(out: Built, cx: number, cz: number, y: number, a: numbe
   const low = y + 0.35;
   const high = low + 2 * b * Math.tan((25 * Math.PI) / 180);
   const C = HOUSE_COLOURS;
-  addPoly(out, [P(-a, b, low), P(a, b, low), P(a, -b, high), P(-a, -b, high)], [fx, 2, fz], C.solar, true);
-  addPoly(out, [P(-a, -b, y), P(a, -b, y), P(a, -b, high), P(-a, -b, high)], [-fx, 0, -fz], C.solarFrame, true);
-  addPoly(out, [P(-a, b, y), P(a, b, y), P(a, b, low), P(-a, b, low)], [fx, 0, fz], C.solarFrame, true);
-  addPoly(out, [P(a, b, y), P(a, -b, y), P(a, -b, high), P(a, b, low)], [rx, 0, rz], C.solarFrame, true);
-  addPoly(out, [P(-a, b, y), P(-a, -b, y), P(-a, -b, high), P(-a, b, low)], [-rx, 0, -rz], C.solarFrame, true);
+  // the panels side by side: dark glass in thin aluminium frames, each cut into two halves of cells
+  const tilt = (high - low) / (2 * b);
+  const Q = (u: number, v: number, lift: number): number[] => P(u, v, low + (b - v) * tilt + lift);
+  const lean = Math.hypot(tilt, 1);
+  const level = [(fx * tilt) / lean, 1 / lean, (fz * tilt) / lean];
+  const sheet = (u0: number, u1: number, v0: number, v1: number, lift: number, colour: number): void =>
+    // (its texture position counts the cells, six to a panel's width, from 100 on: see TownLook)
+    addPoly(out, [Q(u0, v1, lift), Q(u1, v1, lift), Q(u1, v0, lift), Q(u0, v0, lift)], [fx, 2, fz], colour, true, {
+      normals: Array.from({ length: 4 }, () => level),
+      uvs: [[100, 0], [106, 0], [106, Math.round((v1 - v0) / 0.16)], [100, Math.round((v1 - v0) / 0.16)]],
+    });
+  const n = Math.max(1, Math.round((2 * a) / 1.05));
+  const w = (2 * a) / n;
+  for (let i = 0; i < n; i++) {
+    const u = -a + i * w;
+    sheet(u + 0.012, u + w - 0.012, -b, b, 0, C.solarFrame);
+    for (const [v0, v1] of [[-b + 0.035, -0.012], [0.012, b - 0.035]]) sheet(u + 0.047, u + w - 0.047, v0, v1, 0.006, C.solar);
+  }
+  addPoly(out, [Q(a, b, -0.02), Q(-a, b, -0.02), Q(-a, -b, -0.02), Q(a, -b, -0.02)], [-fx * 0.4, -1, -fz * 0.4], C.riser, true);
+  for (const v of [b, -b]) addPoly(out, [Q(-a, v, -0.04), Q(a, v, -0.04), Q(a, v, 0), Q(-a, v, 0)], [Math.sign(v) * fx, 0, Math.sign(v) * fz], C.solarFrame, true);
+  for (const u of [-a, a]) addPoly(out, [Q(u, b, -0.04), Q(u, -b, -0.04), Q(u, -b, 0), Q(u, b, 0)], [Math.sign(u) * rx, 0, Math.sign(u) * rz], C.solarFrame, true);
+  // the rack: two legs at each end and in between
+  const legs = Math.max(2, Math.round(a / 1.1) + 1);
+  for (let i = 0; i < legs; i++) {
+    const u = -a + 0.15 + ((2 * a - 0.3) * i) / (legs - 1);
+    for (const v of [b - 0.12, -b + 0.12]) {
+      const [x, , z] = P(u, v, 0);
+      const r = 0.02;
+      for (const [dx, dz, nx, nz] of [[1, 0, 0, 1], [0, 1, 1, 0]])
+        addPoly(out, [[x - dx * r, y, z - dz * r], [x + dx * r, y, z + dz * r], [x + dx * r, low + (b - v) * tilt, z + dz * r], [x - dx * r, low + (b - v) * tilt, z - dz * r]], [nx, 0, nz], C.solarFrame, true);
+    }
+  }
   const half = (p: number[], q: number[], h: number): AABB => box(p[0], y, p[2], q[0], h, q[2]);
   out.parts.push({ b: half(P(-a, b, 0), P(a, 0, 0), (low + high) / 2), colour: C.solar, solid: true, drawn: false });
   out.parts.push({ b: half(P(-a, 0, 0), P(a, -b, 0), high), colour: C.solar, solid: true, drawn: false });
@@ -391,7 +495,7 @@ export function roofClutter(out: Built, spec: BuildingSpec, x0: number, z0: numb
     const s = plan.find(2 * r + 0.2, 2 * r + 0.2);
     if (!s) break;
     decorBox(out, box(s.x0 + 0.1, y, s.z0 + 0.1, s.x1 - 0.1, y + 0.25, s.z1 - 0.1), C.solarFrame, true);
-    cylinder(out, (s.x0 + s.x1) / 2, y + 0.25, (s.z0 + s.z1) / 2, r, 1.1 + rand() * 0.4, tankColour);
+    cylinder(out, (s.x0 + s.x1) / 2, y + 0.25, (s.z0 + s.z1) / 2, r, 1.1 + rand() * 0.4, tankColour, 14, true);
   }
   // solar panels, as many rows as fit (most roofs have some)
   if (rand() < 0.9) {
@@ -459,6 +563,55 @@ export function satelliteDish(out: Built, cx: number, cz: number, y: number, r: 
 }
 
 /**
+ * One piece of washing between two pegs p and q: a shirt, trousers, or a
+ * plain cloth (towel, sheet), in folds that deepen towards the hem. Its
+ * shape comes from where it hangs, so no dice are used up.
+ */
+function garment(out: Built, p: number[], q: number[], drop: number, side: number[], colour: number): void {
+  const w = Math.hypot(q[0] - p[0], q[2] - p[2]);
+  const along = [(q[0] - p[0]) / w, 0, (q[2] - p[2]) / w];
+  const luck = Math.abs(Math.sin(p[0] * 12.9 + p[2] * 78.2) * 43758.5) % 1;
+  const [deep, waves, phase] = [0.018 + 0.03 * luck, 5 + 5 * luck, luck * 40];
+  // a point u across (0..1) and v down (0..1), and how it is lit
+  const at = (u: number, v: number): number[] => {
+    const fold = deep * (0.25 + v) * Math.sin(u * waves + phase);
+    const y = p[1] + (q[1] - p[1]) * u - drop * v - 0.02 * Math.sin(Math.PI * u) * (1 - v);
+    return [p[0] + along[0] * w * u + side[0] * fold, y, p[2] + along[2] * w * u + side[2] * fold];
+  };
+  const lit = (u: number, v: number, way: number): number[] => {
+    const slope = (deep * (0.25 + v) * waves * Math.cos(u * waves + phase)) / w;
+    const n = side.map((x, k) => (x - along[k] * slope) * way);
+    const len = Math.hypot(n[0], n[1], n[2]);
+    return n.map((x) => x / len);
+  };
+  // a piece of it, wide from l to r (each at the top and at the bottom), in `n` strips
+  const piece = (l0: number, r0: number, v0: number, l1: number, r1: number, v1: number, n: number): void => {
+    const uv = (i: number, end: number): [number, number] => {
+      const k = i / n;
+      return end ? [l1 + (r1 - l1) * k, v1] : [l0 + (r0 - l0) * k, v0];
+    };
+    for (let i = 0; i < n; i++) {
+      const c = [uv(i, 0), uv(i + 1, 0), uv(i + 1, 1), uv(i, 1)];
+      for (const way of [1, -1]) {
+        addPoly(out, c.map(([u, v]) => at(u, v)), side.map((x) => x * way), colour, true, { normals: c.map(([u, v]) => lit(u, v, way)), uvs: c.map(([u, v]) => [u * w, v * drop]) });
+      }
+    }
+  };
+  if (w < 0.62 && drop < 0.68 && luck < 0.55) {
+    // a shirt, hung by its hem or its shoulders: a body and two short sleeves
+    piece(0.17, 0.83, 0, 0.2, 0.8, 1, 3);
+    piece(0, 0.17, 0.02, 0.05, 0.19, 0.42, 1);
+    piece(0.83, 1, 0.02, 0.81, 0.95, 0.42, 1);
+  } else if (w < 0.6 && drop > 0.55) {
+    // trousers: a waist and two legs
+    piece(0.12, 0.5, 0, 0.1, 0.5, 0.3, 1);
+    piece(0.5, 0.88, 0, 0.5, 0.9, 0.3, 1);
+    piece(0.1, 0.5, 0.3, 0.06, 0.4, 1, 1);
+    piece(0.5, 0.9, 0.3, 0.6, 0.94, 1, 1);
+  } else piece(0, 1, 0, 0.015, 0.985, 1, 4);
+}
+
+/**
  * A washing line between two posts at a and b (on the roof, y up to `h`
  * above them), with clothes hanging on it. The line and the washing are
  * soft, like leaves; the thin posts are solid.
@@ -483,9 +636,7 @@ export function washingLine(out: Built, a: number[], b: number[], h: number, ran
     const p = at(t);
     const q = at(t + w);
     const colour = C.laundry[Math.floor(rand() * C.laundry.length)];
-    const pts = [p, q, [q[0], q[1] - drop, q[2]], [p[0], p[1] - drop, p[2]]];
-    addPoly(out, pts, side, colour, true);
-    addPoly(out, pts, side.map((x) => -x), colour, true);
+    garment(out, p, q, drop, side, colour);
     t += w + 0.03 + rand() * 0.08;
   }
   // the washing is soft too: an unseen line along its middle
@@ -536,11 +687,14 @@ export function floorFaces(b: BuildingSpec, floor: number): Face[] {
 // Draw only exposed faces of a parapet. The collision volume is the full wall.
 // s runs along the outside face, and negative d points into the terrace.
 function parapet(out: Built, f: Face, s0: number, s1: number, y: number, h: number,
-  width: number, wall: number, ends = false): void {
+  width: number, wall: number, ends = false, reach: [number, number] = ends ? [0.015, 0.015] : [width + 0.015, width + 0.015]): void {
   const p = (s: number, v: number, d: number) => f.at(s, y + v, -d);
   const a = p(s0,0,0), b = p(s1,0,0), c = p(s1,h,0), d = p(s0,h,0);
   const e = p(s0,0,width), g = p(s1,0,width), k = p(s1,h,width), l = p(s0,h,width);
-  addPoly(out, [a,b,c,d], f.out, wall);
+  // (the outside runs a little down over the wall: a bare joint there glints white)
+  // (and as far as the corners, which would be open slits)
+  const [o0, o1] = [s0 - reach[0], s1 + reach[1]];
+  addPoly(out, [p(o0,-0.06,-0.015),p(o1,-0.06,-0.015),p(o1,h,-0.015),p(o0,h,-0.015)], f.out, wall);
   addPoly(out, [e,g,k,l], f.out.map(v => -v), wall);
   addPoly(out, [d,c,k,l], [0,1,0], HOUSE_COLOURS.worn);
   if (ends) {
@@ -561,10 +715,11 @@ function addTerrace(out: Built, b: BuildingSpec, top: UpperFloor, wall: number):
   const h = 0.68 + houseRandom(b.id + '/coping')()*0.25;
   const w = 0.15;
   const p = (s: number, d: number) => f.at(s, y + 0.012, -d);
-  addPoly(out, [p(0,0),p(f.len,0),p(f.len,depth),p(0,depth)], [0,1,0], ROOF_PALE);
+  // (kept inside the parapet, as on the roof)
+  addPoly(out, [p(w/2,w/2),p(f.len-w/2,w/2),p(f.len-w/2,depth),p(w/2,depth)], [0,1,0], ROOF_PALE);
   parapet(out, f, 0,f.len,y,h,w,wall,true);
-  parapet(out, left,left.len-depth,left.len-w,y,h,w,wall);
-  parapet(out, right,w,depth,y,h,w,wall);
+  parapet(out, left,left.len-depth,left.len-w,y,h,w,wall,false,[0.03,w+0.015]);
+  parapet(out, right,w,depth,y,h,w,wall,false,[w+0.015,0.03]);
 
   // A few families have shaded just one end of their terrace.
   const rand = houseRandom(b.id + '/shade');
@@ -575,10 +730,7 @@ function addTerrace(out: Built, b: BuildingSpec, top: UpperFloor, wall: number):
   const outer = -0.24;
   const high = y + 2.6, low = y + 2.22;
   const cloth = HOUSE_COLOURS.awning[Math.floor(rand()*HOUSE_COLOURS.awning.length)];
-  const panel = [f.at(start,high,-depth),f.at(end,high,-depth),f.at(end,low,outer),f.at(start,low,outer)];
-  addPoly(out,panel,[0,1,0],cloth);
-  addPoly(out,panel.slice().reverse(),[0,-1,0],cloth);
-  wallRect(out,f,start,end,low-0.12,low,outer,cloth);
+  awningCloth(out, f, start, end, high, -depth, low, outer, cloth);
   for (const s of [start,end-0.05]) {
     decorBox(out,wallBox(f,s,s+0.05,y,low,outer-0.05,outer),HOUSE_COLOURS.iron,true);
   }
@@ -652,12 +804,14 @@ export function houseParts(spec: BuildingSpec, out: Built): void {
   }
   const top = upperFloor(spec);
   const step = top.terrace ? h - fh : h;
-  addBox(out, box(x0,0,z0,x1,step,z1), wall);
+  // (a roof or a terrace lies on each)
+  out.parts.push({ b: box(x0,0,z0,x1,step,z1), colour: wall, solid: true, drawn: true, covered: true });
   if (top.terrace) {
-    addBox(out, box(top.x0,step,top.z0,top.x1,h,top.z1), wall);
+    out.parts.push({ b: box(top.x0,step,top.z0,top.x1,h,top.z1), colour: wall, solid: true, drawn: true, covered: true });
     addTerrace(out,spec,top,wall);
   }
-  if (!stone && style !== 'bare') addBox(out, box(x0 - 0.04, -0.2, z0 - 0.04, x1 + 0.04, 0.55, z1 + 0.04), C.dressed, false);
+  // a band of render round the foot (no top edge drawn: it would glint as a dotted line)
+  if (!stone && style !== 'bare') for (const f of faces) addPoly(out, [f.at(-0.02, -0.2, 0.02), f.at(f.len + 0.02, -0.2, 0.02), f.at(f.len + 0.02, 0.55, 0.02), f.at(-0.02, 0.55, 0.02)], f.out, C.dressed);
   if (stone) {
     // lighter dressed stone up the corners
     const trim = (walls: Face[], lo: number, hi: number) => {
@@ -687,9 +841,7 @@ export function houseParts(spec: BuildingSpec, out: Built): void {
     const a0 = mid - 1.3;
     const a1 = mid + 1.3;
     const top = 2.75;
-    const pts = [front.at(a0, top, 0), front.at(a1, top, 0), front.at(a1, top - 0.45, 1.1), front.at(a0, top - 0.45, 1.1)];
-    addPoly(out, pts, [front.out[0], 2, front.out[2]], aw, true);
-    addPoly(out, [...pts].reverse(), [-front.out[0], -2, -front.out[2]], aw, true);
+    awningCloth(out, front, a0, a1, top, 0.03, top - 0.45, 1.1, aw);
     out.parts.push({ b: wallBox(front, a0, a1, top - 0.5, top, 0, 1.1), colour: aw, solid: true, drawn: false });
   }
 
@@ -737,7 +889,8 @@ export function houseParts(spec: BuildingSpec, out: Built): void {
           wallRect(out, face, s + winW / 2 + 0.04, s + winW / 2 + winW / 2, sill, sill + winH - (stone ? 0.3 : 0), 0.05, shutter);
         }
         // an air conditioner under some windows of the newer houses
-        if (!stone && f > 0 && rand() < 0.12) decorBox(out, wallBox(face, s - 0.4, s + 0.4, sill - 0.75, sill - 0.2, 0, 0.32), C.ac, true);
+        // (not where a photo of a whole wall goes over it, with its own)
+        if (!stone && f > 0 && rand() < 0.12 && ((isFront && style === 'flat') || !district(spec))) cooler(out, face, s, sill - 0.75, C);
       }
     }
   }
@@ -764,7 +917,9 @@ function houseRoof(out: Built, spec: BuildingSpec, p: UpperFloor, rand: () => nu
   }
   // flat roof: a thin skin of roof concrete
   const y = h + 0.02;
-  addPoly(out, [[x0,y,z0],[x1,y,z0],[x1,y,z1],[x0,y,z1]], [0,1,0], ROOF_PALE);
+  // (kept inside the parapet's outer face: its bright rim would glint through)
+  const rim = style === 'bare' ? 0 : 0.1;
+  addPoly(out, [[x0+rim,y,z0+rim],[x1-rim,y,z0+rim],[x1-rim,y,z1-rim],[x0+rim,y,z1-rim]], [0,1,0], ROOF_PALE);
   if (style === 'bare') {
     // columns sticking out of the roof with their steel bars, waiting for the next floor
     const cols: number[][] = [];
@@ -775,7 +930,7 @@ function houseRoof(out: Built, spec: BuildingSpec, p: UpperFloor, rand: () => nu
         rod(out, cx + dx, cz + dz, h + 0.5, h + 1.2 + rand() * 0.3, (rand() - 0.5) * 0.12, C.rebar);
       }
     }
-    if (rand() < 0.6) cylinder(out, (x0 + x1) / 2, h, (z0 + z1) / 2 + 0.6, 0.6, 1.2, C.tank[0]);
+    if (rand() < 0.6) cylinder(out, (x0 + x1) / 2, h, (z0 + z1) / 2 + 0.6, 0.6, 1.2, C.tank[0], 14, true);
     return;
   }
   // a parapet round the roof
@@ -833,14 +988,27 @@ function balcony(out: Built, face: Face, mid: number, base: number, width: numbe
 function railing(out: Built, face: Face, s0: number, s1: number, y: number, depth: number, colour: number, posts: number): void {
   const h = 1.0;
   const r = 0.035;
-  ledge(out, face, s0, s1, y + h - r, y + h, depth, colour);
+  // the handrail: a thin bar at the outside edge
+  wallRect(out, face, s0, s1, y + h - r, y + h, depth, colour);
+  addPoly(out, [face.at(s0, y + h, depth - 0.045), face.at(s1, y + h, depth - 0.045), face.at(s1, y + h, depth), face.at(s0, y + h, depth)], [0, 1, 0], colour, true);
   wallRect(out, face, s0, s1, y + 0.1, y + 0.1 + r, depth, colour);
   for (let i = 0; i <= posts; i++) {
     const s = s0 + ((s1 - s0 - r) * i) / posts;
     wallRect(out, face, s, s + r, y, y + h, depth, colour);
   }
-  // the rail's two short sides, back to the wall
-  for (const s of [s0, s1 - r]) addPoly(out, [face.at(s, y + h, 0), face.at(s + r, y + h, 0), face.at(s + r, y + h, depth), face.at(s, y + h, depth)], [0, 1, 0], colour, true);
+  // the rail's two short sides, back to the wall: the same bars and posts, seen from either side
+  for (const [s, o] of [[s0, -1], [s1, 1]]) {
+    const n = [face.out[2] * o, 0, -face.out[0] * o];
+    const side = (d0: number, d1: number, y0: number, y1: number): void => {
+      const q = [face.at(s, y0, d0), face.at(s, y0, d1), face.at(s, y1, d1), face.at(s, y1, d0)];
+      addPoly(out, q, n, colour, true);
+      addPoly(out, q, n.map((v) => -v), colour, true);
+    };
+    side(0, depth, y + h - r, y + h);
+    side(0, depth, y + 0.1, y + 0.1 + r);
+    side(depth / 2, depth / 2 + r, y, y + h);
+    addPoly(out, [face.at(s - 0.022, y + h, 0), face.at(s + 0.022, y + h, 0), face.at(s + 0.022, y + h, depth), face.at(s - 0.022, y + h, depth)], [0, 1, 0], colour, true);
+  }
   // you bounce off the railing as if it were a thin panel
   out.parts.push({ b: wallBox(face, s0, s1, y, y + h, depth - 0.05, depth), colour, solid: true, drawn: false });
   for (const s of [s0, s1 - 0.05]) out.parts.push({ b: wallBox(face, s, s + 0.05, y, y + h, 0, depth), colour, solid: true, drawn: false });

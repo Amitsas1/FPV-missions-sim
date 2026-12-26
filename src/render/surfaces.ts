@@ -30,7 +30,7 @@ export interface Surface {
 }
 
 export const SURFACES: readonly Surface[] = [
-  { name: 'canvas', texture: 'concrete', tile: [1.9, 1.4], roughness: 1 },
+  { name: 'canvas', texture: 'canvas', tile: [0.7, 0.7], roughness: 1 },
   { name: 'plain', texture: null, tile: [1, 1], roughness: 0.85 },
   { name: 'plaster', texture: 'plaster', tile: [2.5, 2.5], roughness: 0.95 },
   { name: 'stone', texture: 'stone', tile: [2.6, 2.6], roughness: 0.9 },
@@ -44,7 +44,7 @@ export const SURFACES: readonly Surface[] = [
   { name: 'tiles', texture: 'tiles', tile: [0.8, 0.8], roughness: 0.55 },
   // the church's coloured glass, glowing from inside (see TownLook)
   { name: 'glass', texture: null, tile: [1, 1], roughness: 0.3 },
-  // cars' paint and windows: smooth, so they catch the sky
+  // cars' paint and windows, and solar panels (their cells: see TownLook): smooth, so they catch the sky
   { name: 'carpaint', texture: null, tile: [1, 1], roughness: 0.32 },
   // windows (a room or curtains behind glass that mirrors the sky), shutters and doors (see TownLook.joinery)
   { name: 'window', texture: null, tile: [1, 1], roughness: 0.07 },
@@ -116,10 +116,11 @@ export const SURFACE_ENTRIES: [number, SurfaceName][] = [
   [H.gold, 'plain'],
   [H.rebar, 'plain'],
   ...H.tank.map((c) => [c, 'plain'] as [number, SurfaceName]),
-  [H.solar, 'plain'],
+  [H.solar, 'carpaint'],
   [H.solarFrame, 'plain'],
   [H.ac, 'plain'],
-  ...H.awning.map((c) => [c, 'plain'] as [number, SurfaceName]),
+  ...H.awning.map((c) => [c, 'canvas'] as [number, SurfaceName]),
+  [H.awningPale, 'canvas'],
   // flat colours (the bronze bell, fabric, metal, cars)
   [BELL, 'plain'],
   [C.fabric, 'plain'],
@@ -164,6 +165,8 @@ export const SURFACE_ENTRIES: [number, SurfaceName][] = [
   [K.bulb, 'plain'],
   [M.wood, 'wood'],
   [M.crate, 'wood'],
+  [M.old, 'wood'],
+  [M.card, 'plain'],
   ...M.cloth.map((c) => [c, 'canvas'] as [number, SurfaceName]),
   ...M.stripes.flat().map((c) => [c, 'canvas'] as [number, SurfaceName]),
   ...M.fruit.map((c) => [c, 'plain'] as [number, SurfaceName]),
@@ -181,7 +184,13 @@ export function surfaceOf(colour: number): Surface {
 }
 
 /** Textures used only by the land (in public/textures, credited in CREDITS.md). */
-export const LAND_TEXTURES = ['grass', 'drystone', 'rock', 'ground'] as const;
+export const LAND_TEXTURES = ['rock', 'ground'] as const;
+
+/** The rain marks and peeling of old plaster: a picture of amounts, so it has no bump map. */
+export const WEAR = 'wear';
+
+/** The outside plaster of ordinary houses is told apart by its texture position: this many tiles further along (see TownLook.aged). */
+export const AGED = 64;
 
 /** What a colour of the 'window' surface is part of: glass, a shutter, a door, or the fountain's water. */
 export function joineryOf(colour: number): Fit | undefined {

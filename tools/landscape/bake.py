@@ -196,12 +196,14 @@ ci = np.minimum((hs * 8).astype(int), 7)
 C += (crops[ci] * (0.9 + 0.25 * n14)[..., None] - C) * (farm * 0.72 * smooth(0, 3, edge))[..., None]
 rows = 0.5 + 0.5 * np.sin((PX * np.cos(hs * 3.1) + PZ * np.sin(hs * 3.1)) * 2 * np.pi / 7.5)
 C *= (1 - 0.10 * rows * farm * (ci % 2) * (mpp[None, :] < 3) * (mpp[:, None] < 3))[..., None]
+# rough grazing round the village: patches of straw and dry weeds in the green, not a lawn
+mixin(C, lin(0x8f8656), inside * 0.42 * smooth(-0.25, 0.45, 0.9 * n14 + 0.6 * n70 + 0.4 * n5))
 # garrigue and oak scrub: dark, clumpy, thick in the gullies and on the north sides
 north = np.clip(sz * 2.0, -0.4, 0.5)
 forest = 0.95 * n260 + 0.55 * n900 + 0.35 * n70 + 0.35 * wetp + 0.35 * north + 0.42 * smooth(0.18, 0.6, steep) + 0.10
-forest -= 0.9 * smooth(700, 1050, h + 160 * n260) + 0.5 * farm + 0.55 * inside * smooth(1.2, 0, PR / 800)
-fz = smooth(0.12, 0.34, forest + 0.30 * n14 + 0.18 * n5)
-hedge = farm * smooth(4.0, 1.2, edge) * (hs > 0.35) * smooth(-0.15, 0.1, n70)
+forest -= 0.9 * smooth(700, 1050, h + 160 * n260) + 0.5 * farm + 0.34 * inside * smooth(1.2, 0, PR / 480)
+fz = smooth(0.10, 0.36, forest + 0.26 * n14 + 0.08 * n5)
+hedge = farm * smooth(4.0, 1.2, edge) * (hs > 0.35) * smooth(-0.15, 0.1, n70) * (1 - inside)   # (near the village a painted hedge is only a blur)
 fz = np.maximum(fz, hedge * 0.9)
 crownsz = noise(PX, PZ, 9, 160, 2)
 tone = (0.80 + 0.55 * crownsz + 0.30 * n70)
@@ -230,9 +232,16 @@ wall = np.exp(-((f - 0.5) / (0.10 + 0.35 * wpx)) ** 2) * (1 - smooth(0.22, 0.5, 
 C *= (1 - 0.42 * ter * wall)[..., None]
 # snow on top: smooth fields, broken by ledges and blown-clear ribs, longest in the gullies
 line = 1010 + 170 * n900 + 90 * n260 - 170 * np.clip(wetp, 0, 1.2) - 60 * np.clip(sz, -1, 1) + 1.6 * np.clip(relief, -40, 60)
-snow = smooth(0, 170, h - line + 110 * n70 + 60 * n14) * (1 - 0.9 * smooth(0.86, 1.30, steep + 0.16 * band + 0.15 * n70))
+# (wind and small slides draw it out into streaks down the slope)
+streak = noise(PX, PZ * 0.16, 26, 190, 3)
+snow = smooth(0, 190, h - line + 55 * n70 + 130 * streak) * (1 - 0.9 * smooth(0.86, 1.30, steep + 0.16 * band + 0.15 * n70))
 snowc = lin(0xeef1f5)[None, None] * (0.97 + 0.05 * n70)[..., None]
 C += (snowc - C) * (snow * 0.96)[..., None]
+# lying snow fills the small hollows: light it as a smoother surface than the rock under it
+soft = blurm(H.astype(np.float32), 26)
+fill = snow * 0.85 * (1 - 0.7 * smooth(0.75, 1.1, steep))
+sx += (np.gradient(soft, axis=1) / mpp[None, :] - sx) * fill; sz += (np.gradient(soft, axis=0) / mpp[:, None] - sz) * fill
+ny = 1 / np.sqrt(1 + sx**2 + sz**2)
 # bare trodden earth and road edges round the village
 d = pick_near(dust) * inside
 mixin(C, lin(0x9a8262), d * 0.62)

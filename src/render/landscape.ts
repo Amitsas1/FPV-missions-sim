@@ -130,7 +130,6 @@ export function farLandGeometry(h: Float32Array, error: number): THREE.BufferGeo
 
 const ASPHALT = 0x565455;
 const WORN = 0x8d877c;
-const GRAVEL = 0xb5a88c;
 
 /**
  * The roads out of the village as ribbons lying on the carved land:
@@ -143,10 +142,11 @@ export function roadGeometry(roads: readonly RoadPath[]): THREE.BufferGeometry {
   const normals: number[] = [];
   const colours: number[] = [];
   const uvs: number[] = [];
+  /** How far past the asphalt's edge, metres (negative: on it): the material breaks the edge up there. */
+  const edge: number[] = [];
   const idx: number[] = [];
   const asphalt = lin(ASPHALT);
   const worn = lin(WORN);
-  const gravel = lin(GRAVEL);
   for (const road of roads) {
     const pts = road.points;
     let s = 0;
@@ -161,6 +161,7 @@ export function roadGeometry(roads: readonly RoadPath[]): THREE.BufferGeometry {
       const l = Math.hypot(tx, tz) || 1;
       tx /= l;
       tz /= l;
+      const close = roads.filter((o) => o !== road && o.points.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 14));
       // sideways (to the right of the direction of travel)
       const sx = -tz;
       const sz = tx;
@@ -168,20 +169,34 @@ export function roadGeometry(roads: readonly RoadPath[]): THREE.BufferGeometry {
       const outer = road.halfWidth + road.shoulder * (0.75 + 0.35 * noise.get(s / 5, 7));
       const wear = Math.max(0, noise.get(s / 14, 3)) * 0.8;
       const mid = mixc(asphalt, worn, wear);
+      // (the photo of the asphalt wanders sideways, or its long crack would run down the middle of every road)
+      const drift = 1.1 * noise.get(s / 38, 11) + 0.25 * noise.get(s / 9, 13);
       const row: [number, number, [number, number, number]][] = [
-        [-outer, 0.04, gravel],
+        [-outer, 0.04, mid],
         [-hw, 0.06, mid],
         [-hw * 0.57, 0.06, mixc(mid, asphalt, 0.6)],
         [0, 0.06, mixc(mid, worn, 0.18)],
         [hw * 0.57, 0.06, mixc(mid, asphalt, 0.6)],
         [hw, 0.06, mid],
-        [outer, 0.04, gravel],
+        [outer, 0.04, mid],
       ];
       for (const [off, dy, col] of row) {
         positions.push(p.x + sx * off, p.y + dy, p.z + sz * off);
         normals.push(0, 1, 0);
         colours.push(col[0], col[1], col[2]);
-        uvs.push(off / 3, s / 3);
+        uvs.push(off / 3 + drift, s / 3);
+        // (where another road runs through, there is no edge)
+        let past = Math.abs(off) - hw;
+        for (const other of close) {
+          for (let j = 0; j + 1 < other.points.length; j++) {
+            const [c, d] = [other.points[j], other.points[j + 1]];
+            const [vx, vz, wx, wz] = [d.x - c.x, d.z - c.z, positions[positions.length - 3] - c.x, positions[positions.length - 1] - c.z];
+            const u = Math.max(0, Math.min(1, (vx * wx + vz * wz) / (vx * vx + vz * vz || 1)));
+            past = Math.min(past, Math.hypot(wx - vx * u, wz - vz * u) - other.halfWidth);
+          }
+        }
+        // (the ribbon's own end is past every bite, or its straight cut would show)
+        edge.push(past > 0 && Math.abs(off) === outer ? Math.max(past, 1.15) : past);
       }
       if (i > 0) {
         const r0 = base + (i - 1) * row.length;
@@ -195,6 +210,7 @@ export function roadGeometry(roads: readonly RoadPath[]): THREE.BufferGeometry {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setAttribute('edge', new THREE.Float32BufferAttribute(edge, 1));
   g.setIndex(idx);
   g.computeBoundingSphere();
   return g;
