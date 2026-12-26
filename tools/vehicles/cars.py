@@ -92,7 +92,7 @@ class Build:
     def both_sides(b, on=True): b.m.mirror = on
     def skin(b, sheet, a, mat='paint', part=0, **k):
         b.m.part(part); k.setdefault('gap', (.12, .07)); b.m.panel(sheet, a, mat, **k); b.m.part(0)
-    def flanks(b, a, mat='paint', part=0, **k): b.skin(b.flank, a.difference(b.arch), mat, part, creases=b.folds, **k)
+    def flanks(b, a, mat='paint', part=0, **k): b.skin(b.flank, a.difference(b.arch), mat, part, creases=b.folds, **{**({'gap': (.068, .055)} if b.m.small else {}), **k})
 
     def cabin(b, base, front, back, top, header, windows, front_glass, rear_glass, gutter='black', doors=None, seal='rubber', rear_mat='paint', bright=None):
         """Roof, pillars and glass. base: the height the cabin starts at; front(y), back(y): the side's edges; top(z): where side meets roof;
@@ -136,14 +136,14 @@ class Build:
         floor = sbox(-c.hw + .09, zr - .06, c.hw - .09, zf + .06).difference(unary_union([sbox(s_ * (c.hw - .33) if s_ > 0 else -c.hw, a - c.arch, c.hw if s_ > 0 else -(c.hw - .33), a + c.arch) for a in c.axles for s_ in (1, -1)]))
         m.panel(Patch(lambda p: c.floor - p[..., 1], lambda uv: (np.stack([uv[:, 0], 0 * uv[:, 0] - 1, uv[:, 1]], 1), np.repeat([[0, 1.0, 0]], len(uv), 0))), floor, 'under', (.5, .5), 0, 0, 0)
 
-    def cap(b, end, x0, z0, y0):
+    def cap(b, end, x0, z0, y0, pillar=False):
         """The top corner of a wing, where three sheets meet: carved from the body itself. x0, z0: the seams beside it; it tucks in under the panel that ends at y0."""
-        c, m = b.c, b.m; k = 1 if end > 0 else -1; tip = (c.nose if k > 0 else c.tail); far = max(k * q[1] for q in tip) + .04; f = lambda p: c.lower(p) + .0008; b.both_sides(); m.part(4 if end > 0 else 0)
-        lo, hi = np.array([x0 + .0022, y0 - .012, k * z0 + .0022]), np.array([c.hw + .08, c.top_at(z0) + .05, far]); m.solid(f, (lo[0], lo[1], min(k * lo[2], k * hi[2])) if k > 0 else (lo[0], lo[1], -hi[2]), hi if k > 0 else (hi[0], hi[1], -lo[2]), .022, 'paint', clip=True); m.part(0); b.both_sides(False)
+        c, m = b.c, b.m; k = 1 if end > 0 else -1; tip = (c.nose if k > 0 else c.tail); far = max(k * q[1] for q in tip) + .04; f = (lambda p: rmin(c.lower(p), c.house(p), .07) + .0008) if pillar else (lambda p: c.lower(p) + .0008); b.both_sides(); m.part(4 if end > 0 else 0)
+        lo, hi = np.array([x0 + .0022, y0 - .012, k * z0 + .0022]), np.array([c.hw + .08, c.top_at(z0) + (.12 if pillar else .05), far]); m.solid(f, (lo[0], lo[1], min(k * lo[2], k * hi[2])) if k > 0 else (lo[0], lo[1], -hi[2]), hi if k > 0 else (hi[0], hi[1], -lo[2]), .022, 'paint', clip=True); m.part(0); b.both_sides(False)
 
     def shoulders(b, R_, low, w, er, y1, top):
         """The back of a car with a tall tailgate `w` half wide: up to `top` in the middle, up to y1 beside it, with a carved corner over that."""
-        b.cap(-1, w, R_, b.back(np.array([(x, y1) for x in span(w, er)]))[0][:, 1].min()); return area([(-er, low), (er, low), (er, y1), (w, y1), (w, top), (-w, top), (-w, y1), (-er, y1)])
+        b.cap(-1, w, R_, b.back(np.array([(x, y1) for x in span(w, er)]))[0][:, 1].min(), True); return area([(-er, low), (er, low), (er, y1), (w, y1), (w, top), (-w, top), (-w, y1), (-er, y1)])
 
     def lamp(b, sheet, a, kind='head', depth=.055, flutes=True, part=2):
         """A lamp set into a hole `a`: dark sides, a mirror bowl with a bulb, and a clear or coloured lens."""
@@ -151,8 +151,8 @@ class Build:
         m = b.m; m.part(part); x, y = a.centroid.coords[0]; w, h = a.bounds[2] - a.bounds[0], a.bounds[3] - a.bounds[1]
         if kind == 'head':
             if m.small:
-                m.trim(sheet, a, [(-.003, .003), (.004, .004), (.007, 0), (.012, -depth * .6), (.03, -depth)], 'reflector', gap=(.05, .05), sharp=.5); m.panel(sheet, a.buffer(-.028), 'reflector', (.05, .05), 0, 0, 0, -depth)
-                p, n = sheet([(x, y)], -depth); m.lathe([(0, .016), (.028, .016), (.036, .010), (.038, 0)], 'bulb', 12, p[0], n[0])
+                m.trim(sheet, a, [(-.003, .003), (.004, .004), (.007, 0), (.012, -depth * .6), (.03, -depth)], 'bowl', gap=(.05, .05), sharp=.5); m.panel(sheet, a.buffer(-.028), 'bowl', (.05, .05), 0, 0, 0, -depth)
+                p, n = sheet([(x, y)], -depth); m.lathe([(0, .013), (.018, .013), (.022, .010), (.023, 0)], 'chrome', 12, p[0], n[0])
             else: m.panel(sheet, a, 'reflector', (.1, .1), 0, 0, 0, -.01)
             m.panel(sheet, a.buffer(-.002), 'lens', (.07, .07), 0, .006 if m.small else 0, .008, .001, uv=lambda q: np.stack([(q[:, 0] - x) / max(w, h) + .5, (q[:, 1] - y) / max(w, h) + .5], 1) * .98 + .01)
         else: m.panel(sheet, a, kind, (.06, .06), 0, .005, .012, .003, uv=lambda q: np.stack([np.clip((q[:, 0] - x) / max(w, h) + .5, 0, 1), np.clip((q[:, 1] - y) / max(w, h) + .5, 0, 1)], 1))
@@ -198,7 +198,7 @@ def front_end(b, F, xb, lip, bow, lamps, grille, low, cowl, valance='paint'):
     """Nose, bonnet and cowl. F: where the wing ends and the nose begins; xb: half the bonnet's width; lip: how low its front edge comes."""
     b.lip = lip; c, m, o = b.c, b.m, c_over(b.c); ec = c.corner(1, F); end = c.nose[-1][1]
     zz = span(F, end - .045, 6); f1 = b.front.find(b.bonnet(np.stack([0 * zz + xb, zz], 1))[0], (xb - .25, .4, c.hw + .2, 1.3)); cut = b.front.find(b.bonnet(np.array([[xb, c.fold(1, lip)]]))[0], (xb - .25, .4, c.hw + .2, 1.3))[0]
-    y1 = max(a.bounds[3] for a, _ in lamps if a.bounds[2] > xb - .1) + .016; edge = cut[0]; nose_ = area([(-ec, low), (ec, low), (ec, y1), (edge, y1), (edge, max(cut[1], y1)), (-edge, max(cut[1], y1)), (-edge, y1), (-ec, y1)]); b.cap(1, xb, F, b.front(np.array([(x, y1) for x in span(edge, ec)]))[0][:, 1].min())
+    y1 = max(a.bounds[3] for a, _ in lamps if a.bounds[2] > xb - .1) + .016; edge = cut[0]; xs = span(xb, 0, 9); up_ = [b.front.find(b.bonnet(np.array([[x, c.fold(1, lip)]]))[0], (x - .15, .4, x + .2, 1.3))[0] for x in xs]; up_ = [(max(q[0], 0), max(q[1], y1)) for q in up_]; up_[-1] = (0, up_[-1][1]); nose_ = area([(-ec, low), (ec, low), (ec, y1), (edge, y1)], up_, [(-x, y) for x, y in up_[-2::-1]], [(-edge, y1), (-ec, y1)]); b.cap(1, xb, F, b.front(np.array([(x, y1) for x in span(edge, ec)]))[0][:, 1].min())
     b.skin(b.front, nose_.difference(unary_union([mir(a, k) for a, _ in lamps for k in (1, -1)] + [grille])), gap=(.07, .06)); ya = c.top_at(end - .05) - .07
     xs = span(-xb, xb, 11); b.skin(b.bonnet, area(path(xs, bow(xs)), [(xb, end - .1), (xb, c.fold(1, lip)), (-xb, c.fold(1, lip)), (-xb, end - .1)]), part=7, gap=(.12, .10), creases=[[(-.95, c.fold(1, ya) - .078 * k), (.95, c.fold(1, ya) - .078 * k)] for k in (0, .33, .66, 1)])
     w = c.hw - .11; xs = span(-w, w, 13); b.skin(b.bonnet, area(path(xs, bow(xs) + .012), path(xs[::-1], cowl - .1 * np.abs(xs / w) ** 2)), 'plastic', lift=-.012, deep=0, cut=0)
@@ -213,10 +213,19 @@ def c_over(c): return lambda z, x: c.over(z, x)
 
 def grille_bars(b, g, rows, frame='chrome', bars='chrome', thick=.004, post=True):
     m = b.m; x0, y0, x1, y1 = g.bounds
-    if not m.small: return
+    if not m.small:   # from far off: the bars run together
+        m.panel(b.front, g, 'steel' if bars == 'chrome' else 'black', (.2, .2), 0, 0, 0, .001); return
     m.trim(b.front, g, [(-.012, 0), (-.012, .010), (-.006, .014), (.004, .014), (.008, .008), (.008, -.028)], frame, gap=(.08, .08), sharp=.6)
     for y in np.linspace(y0 + .02, y1 - .02, rows): m.trim(b.front, [(x0 + .008, y), (x1 - .008, y)], [(-thick, -.026), (-thick, -.004), (thick, -.004), (thick, -.026)], bars, False, (.1, .1), .3)
     if post: bar(m, b.front, (0, y0 + .006), (0, y1 - .006), .022, .012, frame)
+
+GLYPHS = {'C': [[(1, .82), (.8, 1), (.2, 1), (0, .8), (0, .2), (.2, 0), (.8, 0), (1, .18)]], 'E': [[(1, 1), (0, 1), (0, 0), (1, 0)], [(0, .5), (.8, .5)]], 'D': [[(0, 0), (0, 1), (.6, 1), (1, .7), (1, .3), (.6, 0), (0, 0)]], 'A': [[(0, 0), (.5, 1), (1, 0)], [(.2, .36), (.8, .36)]], 'R': [[(0, 0), (0, 1), (.75, 1), (1, .8), (1, .6), (.75, .46), (0, .46)], [(.5, .46), (1, 0)]],
+    '1': [[(.2, .8), (.55, 1), (.55, 0)]], '2': [[(0, .8), (.2, 1), (.8, 1), (1, .8), (1, .6), (0, 0), (1, 0)]], '0': [[(.2, 0), (0, .2), (0, .8), (.2, 1), (.8, 1), (1, .8), (1, .2), (.8, 0), (.2, 0)]], '4': [[(.8, 0), (.8, 1), (0, .3), (1, .3)]], ' ': []}
+def letters(b, sheet, text, at, high, thick, mat, end=1, wide=.72, up=None):
+    """Raised letters on a sheet, at their middle; `end` -1: read from behind."""
+    step_ = high * wide * 1.42; x0 = -(len(text) * step_ - step_ + high * wide) / 2; up = up or (-1 if sheet in (b.boot, b.bonnet) else 1)
+    for i, ch in enumerate(text):
+        for g in GLYPHS[ch]: b.m.trim(sheet, [(at[0] + end * (x0 + i * step_ + x * high * wide), at[1] + up * (y - .5) * high) for x, y in g], [(-thick, -.001), (-thick * .8, thick * .9), (thick * .8, thick * .9), (thick, -.001)], mat, False, (.03, .03), .5, True)
 
 def arches(b, mat):
     for a in b.c.axles:
@@ -246,7 +255,7 @@ def sedan(detail=1.0, small=True):
     fl(area([(B_, .30)], path(span(B_, D - .05), o(span(B_, D - .05), .715)), [(D - .03, .80), (-1.05, .62), (-1.025, .30)]), part=6)
     fl(area([(-1.025, .30), (-1.05, .62), (D - .03, .80)], path(span(D - .05, R_), o(span(D - .05, R_), xt)), [(R_, .235), (-1.7, .21), (-1.4, .205), (-1.05, .205), (-1.05, .30)]))
     fl(area([(1.0, .205), (-1.05, .205), (-1.05, .30), (1.0, .30)]), roll=.003); b.both_sides(False); ec = c.corner(1, F)
-    head, turn, grille = rect(.565, .645, .285, .165, .022), poly([(.722, .5625), (ec - .004, .5625), (ec - .004, .7275), (.722, .7275)], .012), rect(0, .628, .80, .166, .012); lip = .742
+    head, turn, grille = rect(.565, .645, .285, .165, .022), poly([(.722, .5625), (ec - .004, .5625), (ec - .004, .7275), (.722, .7275)], .012), rect(0, .634, .80, .178, .012); lip = .751
     front_end(b, F, xb, lip, lambda x: .87 - .10 * (np.abs(x) / xb) ** 2, [(head, 'head'), (turn, 'amber')], grille, .36, .645)
     # the tail: boot lid between the lamps
     er = c.corner(-1, R_); sh, sill = .800, .585; ly = lambda y: c.fold(-1, y); zz = span(-R_, 2.0, 6); r1 = b.back.find(b.boot(np.stack([0 * zz + xt, zz], 1))[0], (.4, .5, 1.0, 1.2)); low = b.back.find(b.boot(np.array([[xt, ly(sh)]]))[0], (.4, .5, 1.0, 1.0))[0]
@@ -261,7 +270,7 @@ def sedan(detail=1.0, small=True):
     screen = area(both([(0, .925), (.655, .925), (.70, .945), (.565, 1.325), (.50, 1.345), (0, 1.355)])); rear = area(both([(0, .965), (.60, .965), (.645, .985), (.545, 1.315), (.48, 1.335), (0, 1.342)]))
     b.cabin(base, front, back, gut, (1.378, 1.378), [w1, w2, w3], screen.buffer(-.05, 8).buffer(.05, 8), rear.buffer(-.05, 8).buffer(.05, 8), 'chrome', [[(B_, .8), (B_, 1.5)]], bright=[w1.buffer(.016), w2.union(w3).buffer(.026).buffer(-.010)]); b.hull(.70, .74, .60)
     if small:
-        grille_bars(b, grille, 7); bar(m, b.front, (-.43, lip + .006), (.43, lip + .006), .012, .010, 'chrome')
+        grille_bars(b, grille, 7); bar(m, b.front, (-.413, .732), (.413, .732), .026, .017, 'chrome'); letters(b, b.boot, 'CEDAR', (.50, c.fold(-1, .845)), .024, .0035, 'chrome', -1); letters(b, b.boot, '200 E', (-.40, c.fold(-1, .845)), .022, .0035, 'chrome', -1)
         for s_ in (1, -1): m.trim(b.front, mir(head, s_), [(-.010, 0), (-.009, .008), (-.002, .009), (.002, .002)], 'chrome', gap=(.05, .05)); m.trim(b.back, mir(allr, s_), [(-.008, 0), (-.007, .006), (0, .006), (.002, -.002)], 'chrome', gap=(.05, .05))
     fb = b.bumper(1, .435, .125, .072, .13); b.bumper(-1, .455, .125, .072, .17); b.plate(fb, 0, .435, end=1, lift=.092); b.plate(b.back, 0, .690, end=-1, lift=.010)
     if small:
@@ -293,7 +302,7 @@ def hatchback(detail=1.0, small=True):
     w1 = poly([(.415, .93), (-.13, 1.345), (-.18, 1.36), (B_ + .04, 1.36), (B_ + .04, .93)], [.03, .05, 0, .02, .015]); w2 = poly([(B_ - .04, .93), (B_ - .04, 1.36), (-.98, 1.36), (-1.01, .93)], [.015, .02, .03, .02]); w3 = poly([(-1.08, .94), (-1.05, 1.355), (-1.27, 1.34), (-1.50, .96), (-1.48, .94)], [.02, .03, .05, .03, 0])
     screen = area(both([(0, .915), (.63, .915), (.675, .935), (.545, 1.34), (.48, 1.362), (0, 1.372)])); rear = area(both([(0, .975), (.58, .975), (.615, .995), (.54, 1.325), (.48, 1.345), (0, 1.352)])); gl = lambda a: a.buffer(-.05, 8).buffer(.05, 8)
     b.cabin(base, front, back, gut, (1.392, 1.385), [w1, w2, w3], gl(screen), gl(rear), 'black', [[(B_, .8), (B_, 1.5)], [(-1.045, .8), (-1.03, 1.5)]]); b.hull(.68, .84, .62)
-    if small: [groove(b, b.rear, [(s_ * .665, .92), (s_ * .60, 1.33), (s_ * .55, 1.372)]) for s_ in (1, -1)]; bar(m, b.rear, (-.0, .972), (-.16, .962), .016, .02, 'plastic'); bar(m, b.rear, (-.03, .985), (.34, 1.02), .010, .013, 'rubber')
+    if small: [groove(b, b.rear, [(s_ * .665, .92), (s_ * .60, 1.33), (s_ * .55, 1.372)]) for s_ in (1, -1)]; letters(b, b.back, 'CEDAR', (.40, .765), .026, .0035, 'chrome', -1); letters(b, b.back, '1.3', (-.42, .765), .024, .0035, 'chrome', -1) if 0 else None; bar(m, b.rear, (-.0, .972), (-.16, .962), .016, .02, 'plastic'); bar(m, b.rear, (-.03, .985), (.34, 1.02), .010, .013, 'rubber')
     fb = b.bumper(1, .415, .175, .075, .13, 'plastic', False); b.bumper(-1, .405, .185, .075, .13, 'plastic', False); b.plate(fb, 0, .415, end=1, lift=.082); b.plate(b.back, 0, .640, end=-1, lift=.010)
     if small:
         for k in (1, -1): b.lamp(fb, rect(k * .56, .425, .17, .05, .008), 'amber') if 0 else None
@@ -326,7 +335,7 @@ def pickup(detail=1.0, small=True):
     if small: [m.trim(b.front, mir(head, s_), [(-.016, 0), (-.013, .012), (-.004, .014), (.002, .002)], 'chrome', gap=(.05, .05)) for s_ in (1, -1)]
     # the bed: tailgate, walls inside, floor with ribs, wheel boxes, a load
     yt = o(np.array([R_]), .80)[0]; gw = .70; gate = area([(-gw, .56), (gw, .56), (gw, yt), (-gw, yt)]); lamp_ = poly([(gw + .025, .70), (er - .025, .70), (er - .025, .92), (gw + .025, .92)], .01)
-    b.skin(b.back, area([(-er, .46), (er, .46), (er, yt), (-er, yt)]).difference(gate).difference(unary_union([mir(lamp_, k) for k in (1, -1)])), gap=(.07, .06)); emb = rect(0, .80, 1.12, .20, .02); b.skin(b.back, gate.difference(emb), part=8, gap=(.10, .06)); b.skin(b.back, emb, gap=(.2, .1), part=8, lift=-.008)
+    b.skin(b.back, area([(-er, .46), (er, .46), (er, yt), (-er, yt)]).difference(gate).difference(unary_union([mir(lamp_, k) for k in (1, -1)])), gap=(.07, .06)); emb = rect(0, .80, 1.12, .20, .02); b.skin(b.back, gate.difference(emb), part=8, gap=(.10, .06)); b.skin(b.back, emb, gap=(.2, .1), part=8, lift=-.008); small and (letters(b, b.back, 'CEDAR', (0, .795), .098, .010, 'paint', -1, .95), m.block(b.back([(0, .955)])[0][0] - [0, 0, .006], (.19, .042, .018), 'plastic', .006), m.block(b.back([(0, .950)])[0][0] - [0, 0, .016], (.13, .018, .010), 'black', .004))
     for k, ya, yb in (('amber', .85, .92), ('red', .765, .847), ('white lens', .70, .762)): [b.lamp(b.back, mir(sbox(gw, ya, 1, yb).intersection(lamp_), s_), k, part=9 if k == 'red' else 2) for s_ in (1, -1)]
     z0, z1, fy, xw = -2.315, C2 - .02, .66, .775; b.both_sides(); m.slab((xw + .012, (fy + 1.0) / 2 + .005, (z0 + z1) / 2), (.02, 1.0 - fy + .02, z1 - z0), 'inner paint', faces=('-x', '+y')); m.block((.665, fy + .10, c.axles[0]), (.23, .22, .78), 'inner paint', .03); b.both_sides(False)
     m.slab((0, fy - .01, (z0 + z1) / 2), (2 * xw, .02, z1 - z0), 'inner paint', faces=('+y',)); m.slab((0, (fy + 1.0) / 2 + .005, z0 - .008), (2 * xw, 1.0 - fy + .02, .02), 'inner paint', faces=('+y', '+z')); m.slab((0, (fy + 1.02) / 2, z1 + .006), (2 * xw + .06, 1.04 - fy, .02), 'inner paint', faces=('+y', '-z', '+z'))
@@ -371,6 +380,10 @@ def van(detail=1.0, small=True):
         for x in (-.70, .70): m.tube([(x, 2.10, .85), (x, 2.10, -1.75)], .010, 'steel', 6); [m.tube([(x, 2.02, z), (x, 2.10, z)], .009, 'steel', 6) for z in (.85, -.05, -.9, -1.75)]
         for z in (.85, -1.75): m.tube([(-.70, 2.10, z), (.70, 2.10, z)], .010, 'steel', 6)
         roll = lambda p: np.hypot(p[..., 1] - 2.125, p[..., 2] + 1.30 - .02 * np.sin(p[..., 0] * 5)) - .085 - .008 * np.sin(p[..., 0] * 23 + 3 * np.arctan2(p[..., 1] - 2.125, p[..., 2] + 1.3)) + .022 * np.exp(-((np.abs(p[..., 0]) - .33) / .02) ** 2); m.solid(lambda p: np.maximum(roll(p), np.abs(p[..., 0]) - .60), (-.63, 2.0, -1.45), (.63, 2.25, -1.15), .026, 'canvas', .5); [m.tube(np.stack([0 * t + x, 2.125 + .083 * np.sin(t), -1.30 + .083 * np.cos(t)], 1), .006, 'belt', 5, True, up=(1, 0, 0)) for x in (.33, -.33) for t in (np.linspace(0, 6.28, 16, endpoint=False),)]
+    else:   # the rack, plainly
+        for x in (-.70, 0, .70): m.block((x, 2.06, -.45), (.03, .05, 2.6), 'steel', 0)
+        for z in (.85, -.45, -1.75): m.block((0, 2.05, z), (1.4, .04, .03), 'steel', 0)
+        m.block((0, 2.125, -1.30), (1.2, .15, .16), 'canvas', 0); b.both_sides(); [bar(m, b.flank, p, q, .05, .013, 'plastic', gap=(1, .2)) for p, q in (((1.09, .60), (-1.09, .60)),)]; b.both_sides(False)
     fittings(b, [(B_ + .10, .87), (C_ + .12, .87)], (1.50, 1.02), ((-.52, .10), .60, .85, 1.045), hmat='plastic', aerial=False); under(b, 0, -2.15)
     inside(b, base, front_z=1.02, rear_z=.10, bench=True, dash=(1.52, 1.02), left=.42, floor=.42, shelf=None, wide=.78, end=-2.0, rows=(-.95,)); return m
 

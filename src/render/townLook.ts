@@ -730,8 +730,8 @@ export class TownLook {
         this.road.normalScale.setScalar(1);
         return apply(this.road, 'asphalt');
       }
-      const [map, normal, rough] = await Promise.all(['asphalt', 'asphalt-normal', 'asphalt-rough']
-        .map(file => this.load('../village/' + file + '.jpg')));
+      const [map, normal, rough] = await Promise.all(['asphalt.jpg', 'asphalt-normal.webp', 'asphalt-rough.jpg']
+        .map(file => this.load('../village/' + file)));
       if (this.mode !== mode) return;
       if (!map || !normal || !rough) return apply(this.road, 'asphalt');
       // Source albedo is a brightness multiplier on the lane's own tint.

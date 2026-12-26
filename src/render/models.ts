@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { atan, attribute, cameraPosition, float, floor, fract, fwidth, max, mix, normalWorld, output, positionGeometry, positionWorld, premultiplyAlpha, sin, smoothstep, step, texture, time, varying, vec2, vec3, vec4 } from 'three/tsl';
+import { atan, attribute, cameraPosition, cross, dFdx, dFdy, float, floor, fract, fwidth, max, mix, normalView, normalWorld, output, positionGeometry, positionView, positionWorld, premultiplyAlpha, sin, smoothstep, step, texture, time, varying, vec2, vec3, vec4 } from 'three/tsl';
 
 /**
  * The vehicles' and drones' models: made by tools/vehicles (Blender's Python),
@@ -45,7 +45,7 @@ interface Entry {
 export type Models = Map<string, THREE.BufferGeometry>;
 
 /** Parts with a job (tools/vehicles/cars.py). */
-export const PART = { brakeLight: 9, glow: 10, port: 11, starboard: 12, strobe: 13 } as const;
+export const PART = { lamp: 2, brakeLight: 9, glow: 10, port: 11, starboard: 12, strobe: 13 } as const;
 
 /** Geometries from an unsqueezed models file. */
 export function readModels(buffer: ArrayBuffer): Models {
@@ -331,6 +331,17 @@ function labels(c: CanvasRenderingContext2D): void {
   bars(360, 830, 110, 130, 977);
 }
 
+/** The surface's direction with small ridges on it, given how steeply they climb along the model's x and y. */
+function ridged(p: ShaderNode, alongX: ShaderNode, alongY: ShaderNode): ShaderNode {
+  const n = normalView as ShaderNode;
+  const [sx, sy] = [dFdx(positionView as ShaderNode) as ShaderNode, dFdy(positionView as ShaderNode) as ShaderNode];
+  const [a, b] = [cross(sy, n) as ShaderNode, cross(n, sx) as ShaderNode];
+  const det = sx.dot(a);
+  const climb = (d: (v: ShaderNode) => ShaderNode): ShaderNode => alongX.mul(d(p.x)).add(alongY.mul(d(p.y)));
+  const slope = a.mul(climb((v) => dFdx(v))).add(b.mul(climb((v) => dFdy(v)))).mul(det.sign());
+  return n.mul(det.abs()).sub(slope).normalize();
+}
+
 /** Road dust hereabouts: dry limestone and earth. */
 const DUST = [0.36, 0.29, 0.21] as const;
 
@@ -387,11 +398,17 @@ export function bodyMaterial(low = false): THREE.MeshStandardNodeMaterial {
     m.clearcoatNode = shiny.mul(dirt.mul(1.6).oneMinus().max(0)).mul(rust.oneMinus()).mul(sky).mul(paint.a.mul(0.35).oneMinus());
     m.clearcoatRoughnessNode = paint.a.mul(g.r).mul(0.12).add(0.04);
   }
+  if (!low) {
+    // tail lamps and indicators: ribs in the plastic
+    const lampPart = step(kind.sub(PART.lamp).abs(), 0.5).add(step(kind.sub(PART.brakeLight).abs(), 0.5)).mul(step(finish.x, 0.2)).mul(step(finish.y, 0.5));
+    const rib = p.y.mul(95);
+    m.normalNode = ridged(p, float(0), fract(rib).sub(0.5).mul(1.3).mul(lampPart).mul(smoothstep(0.12, 0.45, fwidth(rib)).oneMinus()));
+  }
   // lamps that are lit: brakes, a drone's tail light and its navigation lights (a white flash every second or so)
   const is = (k: number): ShaderNode => step(kind.sub(k).abs(), 0.5);
   const flash = step(0.93, fract(time.mul(0.85).add(own.x.mul(0.37))));
   m.emissiveNode = (varying as ShaderNode)(
-    vec3(0.75, 0.012, 0.008).mul(is(PART.brakeLight).mul(own.z))
+    vec3(0.42, 0.007, 0.005).mul(is(PART.brakeLight).mul(own.z))
       .add(paint.rgb.mul(is(PART.glow).mul(1.6)))
       .add(vec3(1.5, 0.02, 0.015).mul(is(PART.port)))
       .add(vec3(0.02, 1.2, 0.12).mul(is(PART.starboard)))
@@ -409,12 +426,17 @@ export function glassMaterial(): THREE.MeshStandardNodeMaterial {
   const p = positionGeometry as ShaderNode;
   const g = texture(grain(), vec2(p.z.add(p.x), p.y).mul(0.9)) as ShaderNode;
   const look = (cameraPosition as ShaderNode).sub(positionWorld).normalize();
-  const bend = max(look.dot(normalWorld), 0).oneMinus().pow(5).mul(0.93).add(0.07);
+  const bend = max(look.dot(normalWorld), 0).oneMinus().pow(5).mul(0.9).add(0.1);
   // lamp glasses are clear, windows a little green and dark
   const lamp = step(0.5, tint.r);
   const film = finish.z.mul(0.5).add(0.05).mul(paint.a).mul(g.r.mul(1.3)).clamp(0, 0.5);
-  const through = mix(float(0.74), float(0.94), lamp).mul(bend.oneMinus()).mul(film.oneMinus());
-  m.colorNode = vec3(...DUST).mul(film);
+  const through = mix(float(0.66), float(0.62), lamp).mul(bend.oneMinus()).mul(film.oneMinus());
+  // lamp glasses are pressed in upright flutes with bands across, until these are too fine to see
+  const flute = fract(p.x.mul(70)).sub(0.5);
+  const band = fract(p.y.mul(22)).sub(0.5);
+  const near = smoothstep(0.12, 0.45, fwidth(p.x.mul(70)).max(fwidth(p.y.mul(22)))).oneMinus().mul(lamp);
+  m.normalNode = ridged(p, flute.mul(1.5).mul(near), step(0.42, band.abs()).mul(band.sign()).mul(0.9).mul(near));
+  m.colorNode = mix(vec3(...DUST).mul(film), vec3(0.62, 0.64, 0.64).mul(flute.abs().mul(1.2).add(0.35)), lamp.mul(0.55));
   m.roughnessNode = float(0.045);
   m.metalnessNode = float(0);
   const o = output as ShaderNode;
@@ -540,10 +562,28 @@ export function plainBox(w: number, h: number, l: number, y: number): THREE.Buff
   return g;
 }
 
+/** The part of a model closer than `radius` to its upright axis. */
+function within(g: THREE.BufferGeometry, radius: number): THREE.BufferGeometry {
+  const at = g.getAttribute('position');
+  const index = g.getIndex()!;
+  const near = (i: number): boolean => Math.hypot(at.getX(i), at.getZ(i)) < radius;
+  const kept: number[] = [];
+  for (let k = 0; k < index.count; k += 3) {
+    const t = [index.getX(k), index.getX(k + 1), index.getX(k + 2)];
+    if (t.every(near)) kept.push(...t);
+  }
+  const part = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(g.attributes)) part.setAttribute(name, a);
+  part.setIndex(kept);
+  return part;
+}
+
 /** Turning propellers: the blades while they are slow, a streaky see-through disc once they are a blur. */
 export class Rotors {
   readonly group = new THREE.Group();
   private blades?: Copies;
+  /** The nuts in the middle, which never blur. */
+  private hubs?: Copies;
   private readonly discs: Copies;
   private readonly m = new THREE.Matrix4();
   private readonly t = new THREE.Matrix4();
@@ -552,19 +592,17 @@ export class Rotors {
   constructor(private readonly name: string, private readonly room: number, private readonly radius: number, blades: number, solid: number) {
     const disc = new THREE.RingGeometry(0.07, 1, 40, 1).rotateX(-Math.PI / 2);
     disc.deleteAttribute('uv');
-    const m = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    const m = new THREE.MeshLambertNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide }); // (dull: a shiny disc mirrors the sky and vanishes against pale stone)
     const colour = attribute('lacquer', 'vec4') as ShaderNode;
     const own = attribute('own', 'vec4') as ShaderNode;
     const p = positionGeometry as ShaderNode;
     const r = p.xz.length();
     // thin near the tips, denser towards the hub, a dark ring where the blades end
-    const wide = smoothstep(0.05, 0.3, r).mul(mix(1.25, 0.55, r)).mul(smoothstep(1, 0.96, r)).add(smoothstep(0.93, 0.98, r).mul(smoothstep(1, 0.98, r)).mul(0.35));
+    const wide = smoothstep(0.05, 0.3, r).mul(mix(1.15, 0.6, r)).mul(smoothstep(1, 0.96, r)).add(smoothstep(0.93, 0.98, r).mul(smoothstep(1, 0.98, r)).mul(0.35));
     const turn = (atan as ShaderNode)(p.z, p.x).mul(blades).add(own.x);
-    const streak = sin(turn).mul(0.5).add(0.5).pow(3).mul(0.55).add(0.72);
+    const streak = sin(turn).mul(0.5).add(0.5).pow(5).mul(1.5).add(0.5);
     m.colorNode = colour.rgb;
     m.opacityNode = wide.mul(streak).mul(solid).mul(colour.a);
-    m.roughnessNode = float(0.42);
-    m.metalnessNode = float(0);
     this.discs = new Copies(disc, m, room, false);
     this.discs.mesh.renderOrder = 3;
     this.group.add(this.discs.mesh);
@@ -574,20 +612,24 @@ export class Rotors {
     const g = models.get(`${this.name} near`);
     if (g && !this.blades) {
       this.blades = new Copies(g, vehicleMaterials().solid, this.room);
-      this.group.add(this.blades.mesh);
+      this.hubs = new Copies(within(g, this.radius * 0.1), vehicleMaterials().solid, this.room, false);
+      this.group.add(this.blades.mesh, this.hubs.mesh);
     }
     return this;
   }
 
   start(): void {
     this.blades?.start();
+    this.hubs?.start();
     this.discs.start();
   }
 
   /** One propeller at `matrix`, turned by `angle`; `blur` 0 (standing still) to 1 (full speed). */
   add(matrix: THREE.Matrix4, look: Look, angle: number, blur: number): void {
     this.t.makeRotationY(angle);
-    if (blur < 0.7) this.blades?.add(this.m.multiplyMatrices(matrix, this.t), look);
+    this.m.multiplyMatrices(matrix, this.t);
+    if (blur < 0.7) this.blades?.add(this.m, look);
+    else this.hubs?.add(this.m, look);
     if (blur < 0.02) return;
     this.t.makeScale(this.radius, 1, this.radius);
     this.discs.add(this.m.multiplyMatrices(matrix, this.t), { ...look, age: Math.min(1, blur), plate: angle * 0.21 });
@@ -595,11 +637,13 @@ export class Rotors {
 
   done(): void {
     this.blades?.done();
+    this.hubs?.done();
     this.discs.done();
   }
 
   dispose(): void {
     this.blades?.mesh.dispose();
+    this.hubs?.mesh.dispose();
     this.discs.mesh.dispose();
     this.discs.mesh.geometry.dispose();
     (this.discs.mesh.material as THREE.Material).dispose();

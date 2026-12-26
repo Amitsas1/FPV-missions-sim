@@ -26,7 +26,7 @@ def fewer(a, S, share):
     for m in np.unique(M):
         t = T[M[T[:, 0]] == m]; used, t = np.unique(t, return_inverse=True); t = t.reshape(-1, 3); p = P[used]
         weld, back = np.unique(np.round(p * 2000), axis=0, return_inverse=True); q = np.zeros((len(weld), 3)); q[back.reshape(-1)] = p; t = back.reshape(-1)[t]; t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
-        if len(t) > 24: q, t = thin(q, t, share)
+        if len(t) > 24: q, t = thin(q, t, max(share * (1.6 if NAMES[m] == 'paint' else .75), 20 / len(t)))   # (paint tears if it gets too coarse)
         if not len(t): continue
         # every triangle gets its own corners: the direction nearest to its own
         c = q[t]; fn = kit.unit(np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0])); d, i = cKDTree(p).query(c.reshape(-1, 3), k=min(6, len(p))); i = i.reshape(len(c) * 3, -1); f = np.repeat(fn, 3, 0); score = (N[used][i] * f[:, None]).sum(-1) - .5 * (d.reshape(i.shape) / .05); best = i[np.arange(len(i)), score.argmax(1)]; n = N[used][best]; bad = (n * f).sum(1) < .2; n[bad] = f[bad]
@@ -40,6 +40,10 @@ def wheels_at(c, W):
         for s in (1, -1): F.append(T + len(P) * len(F)); V.append(P * [s, 1, 1] + [s * (c.hw - W / 2 - .02), c.R, z])
     return np.concatenate(V), np.concatenate(F)
 
+def far_wheel(c, W, metal):
+    """Twelve sides, a tread, a side wall and a hub: enough from 80 m away."""
+    m = Model(MATERIALS, .1, False); m.lathe([(-W / 2, c.R), (W / 2, c.R)], 'tyre', 12); m.lathe([(W / 2, c.R), (W / 2, c.R * .62)], 'tyre', 12); m.lathe([(W * .4, c.R * .62), (W * .3, 0)], metal, 12); return m.arrays()
+
 def make_car(k):
     c = getattr(cars, k.upper()); W = .215 if k == 'pickup' else .185; out = {}; round_ = [wheels_at(c, W)]
     for name, d, small in (('close', .62, True), ('near', .33, True), ('mid', .30, False)):
@@ -47,11 +51,12 @@ def make_car(k):
         if small: out[f'{k} {name}'] = split(a, S, False); out[f'{k} {name} glass'] = split(a, S, True)
         else:
             w = Model(MATERIALS, .16, False); parts.wheel(w, k, c.R, W); wp, wn, wm, wu, wg, wt = w.arrays()
-            a = list(a); a[2] = np.where(np.isin(a[2], SEE), NAMES.index('dark glass'), a[2]); keep = ~np.isin(a[2], [NAMES.index(n) for n in ('seat', 'carpet', 'dash', 'card', 'headliner', 'reflector')]); a[5] = a[5][keep[a[5][:, 0]]]; used, t = np.unique(a[5], return_inverse=True); a = [x[used] for x in a[:5]] + [t.reshape(-1, 3)]; S = S[used]
+            a = list(a); a[2] = np.where(a[2] == NAMES.index('glass'), NAMES.index('dark glass'), np.where(a[2] == NAMES.index('lens'), NAMES.index('far lamp'), a[2])); keep = ~np.isin(a[2], [NAMES.index(n) for n in ('seat', 'carpet', 'dash', 'card', 'headliner', 'reflector')]); a[5] = a[5][keep[a[5][:, 0]]]; used, t = np.unique(a[5], return_inverse=True); a = [x[used] for x in a[:5]] + [t.reshape(-1, 3)]; S = S[used]
             out[f'{k} mid'] = tuple(a) + (S,)
+            a = fewer(a, S, .22 if k == 'van' else .27); S = a[6]; a = a[:6]; wp, wn, wm, wu, wg, wt = far_wheel(c, W, 'alloy' if k == 'hatchback' else 'steel')
             for z in c.axles:   # far away the wheels are part of the body
-                for s in (1, -1): f = np.array([s, 1, s]); n = len(a[0]); add = (wp * f * c.R + [s * (c.hw - W / 2 - .01), c.R, z], wn * f, wm, wu, wg); a = [np.concatenate(x) for x in zip(a[:5], add)] + [np.concatenate([a[5], wt + n])]; S = np.concatenate([S, np.full(len(wp), .5)])
-            out[f'{k} far'] = fewer(a, S, .13)
+                for s in (1, -1): f = np.array([s, 1, s]); n = len(a[0]); add = (wp * f + [s * (c.hw - W / 2 - .01), c.R, z], wn * f, wm, wu, wg); a = [np.concatenate(x) for x in zip(a[:5], add)] + [np.concatenate([a[5], wt + n])]; S = np.concatenate([S, np.full(len(wp), .5)])
+            out[f'{k} far'] = tuple(a) + (S,)
     for name, d, small in (('close', .62, True), ('near', .42, False), ('mid', .12, False)):
         m = Model(MATERIALS, d, small); parts.wheel(m, k, c.R, W); a = m.arrays(); S = shade(a[0] * c.R, a[1], a[5], reach=.12, rays=24) * .85; out[f'{k} wheel {name}'] = a + (S,)
     return out
@@ -71,7 +76,9 @@ def whole(out, name, a):
 def make_scooter():
     out = {}; g = (.2, 0, -.8, .75); L = lambda a: (a[0], a[1], np.where(np.isin(a[2], SEE), NAMES.index('reflector'), a[2])) + tuple(a[3:])
     for name, d in (('close', .75), ('near', .36)): whole(out, f'scooter {name}', one(people.scooter(d, True), .35, ground=g))
-    a = L(one(people.scooter(.2, False), .35, ground=g)); out['scooter mid'] = a; out['scooter far'] = fewer(a[:6], a[6], .22)
+    a = L(one(people.scooter(.36, True), .35, ground=g, hide=('rubber', 'steel', 'black'))); out['scooter mid'] = fewer(a[:6], a[6], .34); w = people.scooter_wheel(.15, False).arrays()
+    for z in (people.FRONT, people.BACK): n = len(a[0]); add = (w[0] * people.R + [0, people.R, z],) + tuple(w[1:5]) + (w[5] + n, np.full(len(w[0]), .5)); a = tuple(np.concatenate(x) for x in zip(a, add))
+    out['scooter far'] = fewer(a[:6], a[6], .12)
     for name, d, small in (('close', .7, True), ('near', .35, True), ('mid', .15, False)): m = people.scooter_wheel(d, small); a = m.arrays(); out[f'scooter wheel {name}'] = a + (shade(a[0] * people.R, a[1], a[5], reach=.1, rays=24) * .85,)
     return out
 

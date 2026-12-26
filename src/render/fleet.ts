@@ -78,7 +78,7 @@ export class Fleet {
       car.last = { yaw: driver.yaw, v: 0, s: driver.s };
     });
     for (const car of this.cars) this.place(car, 0);
-    this.shade = new GroundShade(this.cars.map(({ kind, pose }): Standing => ({ at: pose.matrix, width: SHAPES[kind].W, length: SHAPES[kind].L })), land);
+    this.shade = new GroundShade(this.cars.map(({ kind, pose }): Standing => ({ at: pose.matrix, width: SHAPES[kind].W, length: SHAPES[kind].L, tyres: { x: (SHAPES[kind].W - TYRE[kind]) / 2, z: SHAPES[kind].axles } })), land);
     this.group.add(this.shade.mesh);
     const range = low ? CAR_RANGE.low : CAR_RANGE.high;
     for (const kind of CAR_KINDS) {

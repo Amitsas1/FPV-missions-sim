@@ -8,7 +8,7 @@ MATERIALS = {
     'paint': mat(0xffffff, .27, .0, 1, 1, 1), 'inner paint': mat(0xb8b8b8, .55, 0, 1, .2, .8), 'black': mat(0x0b0b0c, .9, dirt=.3), 'under': mat(0x17150f, .95, dirt=1),
     'plastic': mat(0x1b1c1e, .62, dirt=.8), 'rubber': mat(0x101011, .78, dirt=.35), 'tyre': mat(0x1a1a1b, .88, dirt=1), 'tread': mat(0x161616, .95, dirt=1.4),
     'chrome': mat(0xd9dbdc, .10, 1, dirt=.3), 'steel': mat(0x9a9c9e, .38, 1, dirt=.7), 'alloy': mat(0xb4b7ba, .34, 1, dirt=.8), 'cast': mat(0x4c4842, .7, .8, dirt=.8), 'white steel': mat(0xd8d6cf, .4, 0, 0, .5, 1),
-    'led': mat(0xf4f6ff, .3, dirt=0), 'reflector': mat(0xeceae2, .22, .55, dirt=0), 'lens': mat(0xe9eef0, .05, 0, dirt=.15), 'bulb': mat(0xfff3d6, .2, dirt=0), 'amber': mat(0xd9630c, .14, 0, 0, 1, .2), 'red': mat(0x9c0a08, .14, 0, 0, 1, .2), 'white lens': mat(0xdedcd6, .16, 0, 0, 1, .2),
+    'led': mat(0xf4f6ff, .3, dirt=0), 'far lamp': mat(0xb9bdc0, .25, .3, dirt=.1), 'reflector': mat(0xeceae2, .22, .55, dirt=0), 'bowl': mat(0xa4a8ab, .13, 1, dirt=0), 'lens': mat(0xe9eef0, .05, 0, dirt=.15), 'bulb': mat(0xfff3d6, .2, dirt=0), 'amber': mat(0xa94a08, .14, 0, 0, 1, .2), 'red': mat(0x6e0705, .14, 0, 0, 1, .2), 'white lens': mat(0xdedcd6, .16, 0, 0, 1, .2),
     'headliner': mat(0x8f897c, .95, dirt=0), 'card': mat(0x4a4238, .85, dirt=0), 'dash': mat(0x232120, .7, dirt=0), 'seat': mat(0x5c4f41, .92, dirt=0, cloth=1), 'carpet': mat(0x2a2622, 1, dirt=0), 'belt': mat(0x141414, .8, dirt=0),
     'plate': mat(0xffffff, .38, dirt=.35, picture=1), 'printed': mat(0xffffff, .55, dirt=.2, picture=2), 'brass': mat(0xb58a3c, .3, 1, dirt=.1), 'wood': mat(0x94795a, .8, dirt=.4), 'blue': mat(0x1f4f86, .55, dirt=.6), 'canvas': mat(0x5d6148, .95, dirt=.6, cloth=1),
     'carbon': mat(0x1d1f22, .34, .1, dirt=.15, picture=3), 'copper': mat(0xb0602c, .35, .9, dirt=0), 'board': mat(0x14281f, .5, dirt=0), 'chip': mat(0x0c0c0e, .4, dirt=0), 'gold': mat(0xd2a24a, .3, 1, dirt=0),
@@ -30,15 +30,16 @@ def wheel(m, kind, R, W):
         tread = [tread[0]] + g + [tread[1]]
     m.lathe(tread, 'tread', 56); m.lathe(side, 'tyre', 56); m.lathe([(-x, r) for x, r in side][::-1], 'tyre', 56 if m.small else 24)
     if m.small:
-        n = 44
+        n, high, long_ = (44, .028, .062) if kind == 'pickup' else (64, .013, .050)   # (coarse for the hills, fine for the road)
         for i in range(n):  # tread blocks cut across the shoulder
             b = 2 * math.pi * i / n
-            for k in (1, -1): R3 = np.array([[1, 0, 0], [0, math.cos(b), -math.sin(b)], [0, math.sin(b), math.cos(b)]]); m.block(R3 @ [k * h * .87, .985, 0], (h * .24, .028, .062), 'tyre', 0, R3, ('+x', '+y', '-x', '+z', '-z'))
+            for k in (1, -1): R3 = np.array([[1, 0, 0], [0, math.cos(b), -math.sin(b)], [0, math.sin(b), math.cos(b)]]); m.block(R3 @ [k * h * .87, .985, 0], (h * .24, high, long_), 'tyre', 0, R3, ('+x', '+y', '-x', '+z', '-z'))
         for r_ in (.80, .885): m.lathe([(h * (1.10 if r_ < .85 else 1.075) - .004, r_ + .008), (h * (1.10 if r_ < .85 else 1.075) + .006, r_), (h * (1.10 if r_ < .85 else 1.075) - .004, r_ - .008)], 'tyre', 56)
     metal = {'sedan': 'steel', 'hatchback': 'alloy', 'pickup': 'white steel', 'van': 'steel'}[kind]
     lip = [(h * .84, rim + .012), (h * .93, rim + .02), (h * .97, rim), (h * .93, rim - .03), (h * .55, rim - .05), (h * .50, rim - .075)]
     m.lathe(lip, metal, 48)
     if m.detail > .6: m.lathe([(h * .5, rim - .075), (-h * .9, rim - .06)], 'under', 32); m.lathe([(h * .02, 0), (h * .02, rim * .84), (-h * .05, rim * .84)], 'cast', 40); m.lathe([(h * .16, 0), (h * .16, rim * .42), (h * .02, rim * .42)], 'cast', 24)
+    m.lathe([(-h * .3, 0), (-h * .3, rim - .07), (-h * .95, rim)], 'under', 24)   # the back, seen from under the car
     # the disc of the wheel, drawn flat and pressed into shape
     def form(profile): p = curve(profile); return lambda q: (q[..., 0] - p(np.hypot(q[..., 1], q[..., 2]))) * .8
     def sheet(f): return Patch(f, lambda uv: (np.stack([0 * uv[:, 0] + h * 2.2, uv[:, 1], -uv[:, 0]], 1), np.repeat([[-1.0, 0, 0]], len(uv), 0)))

@@ -6,7 +6,7 @@ import { GroundShade, drawnGround } from './groundShade';
 import { Herd, type Look, type Models, PLATES, plainBox, vehicleModels } from './models';
 
 /** The scooter's wheels: radius and where the axles are (tools/vehicles/people.py). */
-const WHEEL = { r: 0.24, axles: [-0.6, 0.62] };
+const WHEEL = { r: 0.215, axles: [-0.6, 0.62] };
 const RANGE = { high: [7, 24, 60], low: [0, 10, 32] };
 /** How far a scooter may lean into a bend, radians: no further than its solid box is wide. */
 const LEAN = 0.13;
@@ -44,7 +44,7 @@ export class Scooters {
     this.bodies = new Herd('scooter', this.bikes.length, range);
     this.wheels = new Herd('scooter wheel', 2 * this.bikes.length, range);
     for (const b of this.bikes) this.stand(b);
-    this.shade = new GroundShade(this.bikes.map(({ at }) => ({ at, width: 0.55, length: 1.7 })), land, 0.6);
+    this.shade = new GroundShade(this.bikes.map(({ at }) => ({ at, width: 0.55, length: 1.7, tyres: { x: 0, z: WHEEL.axles } })), land, 0.6);
     this.group.add(this.bodies.group, this.wheels.group, this.shade.mesh);
     const build = (from: Models): void => {
       this.bodies.build(from);
