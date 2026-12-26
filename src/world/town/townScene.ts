@@ -9,7 +9,7 @@ import { Fleet } from '../../render/fleet';
 import { courtyards } from '../../render/courtyards';
 import { Scooters } from '../../render/trafficView';
 import { Produce, streetProps } from '../../render/marketFront';
-import { frontages, verges } from '../../render/village';
+import { frontages } from '../../render/village';
 import type { TownLook } from '../../render/townLook';
 import type { Level } from '../level';
 import { faceShade, interiorZones } from '../zones';
@@ -123,9 +123,8 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   });
 
   // the trees: detailed near the camera (fewer on phones), simple further away
-  const treeView = new TreeView(trees, look.trees, opts.landDetail < 1 ? TREE_DETAIL.low : TREE_DETAIL.high);
+  const treeView = new TreeView(trees, opts.landDetail < 1 ? TREE_DETAIL.low : TREE_DETAIL.high, opts.landDetail < 1);
   scene.add(treeView.group);
-  if (opts.landDetail >= 1) scene.add(verges(land, treeView.leaves));
 
   // solid: the buildings and the tree trunks; soft: the trees' leaves and the wires (townWorld)
 

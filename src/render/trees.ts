@@ -1,272 +1,394 @@
 import * as THREE from 'three/webgpu';
-import { crown, villageMap } from './village';
-import { TREE_KINDS, TREE_SHAPES, type Tree, type TreeKind } from '../world/town/trees';
+import {
+  Fn,
+  attribute,
+  cameraPosition,
+  cameraViewMatrix,
+  dFdx,
+  dFdy,
+  float,
+  floor,
+  fract,
+  mix,
+  normalize,
+  positionGeometry,
+  select,
+  sin,
+  texture,
+  time,
+  uniform,
+  varying,
+  vec2,
+  vec3,
+  vec4,
+} from 'three/tsl';
+import { SUN_DIRECTION } from './sky';
+import { TREE_KINDS, type Tree, type TreeKind } from '../world/town/trees';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type ShaderNode = any;
+const loose = <T>(f: T): ((...a: ShaderNode[]) => ShaderNode) => f as never;
+const [pick, unit, blend] = [loose(select), loose(normalize), loose(mix)];
 
 /**
- * Draws the village's trees. Use crossed cutouts and tapered cypress crowns. Each kind is instanced: every
- * olive tree in one draw call, turned, sized and shaded differently.
- *
- * Trees near the camera use the detailed shape (and cast shadows); the rest
- * use a simple one. Which trees are near is worked out again whenever the
- * camera has moved a few metres.
+ * Draws the village's trees. The shapes are grown offline (tools/trees/)
+ * to fill exactly the canopies the drone collides with, and come in three
+ * versions:
+ *  - near: trunk, limbs and a few hundred leafy twigs, casting shadows
+ *  - mid: the same tree with fewer, bigger twigs and only its main limbs
+ *  - far: one flat picture turned to the camera, photographed from the near
+ *    version (8 sides at 3 heights), with each pixel's direction stored too,
+ *    so the sun lights it the same way
+ * Which tree uses which is worked out again when the camera has moved a few metres.
  */
 
-/** Leaf and bark colours per kind (before each tree's own shade). */
-const COLOURS: Record<TreeKind, { leaf: number; bark: number }> = {
-  olive: { leaf: 0x7d8a5c, bark: 0x6b6357 },
-  cypress: { leaf: 0x34502e, bark: 0x5b4a3a },
-  pine: { leaf: 0x4d6a35, bark: 0x6a4e3a },
-  oak: { leaf: 0x557a37, bark: 0x5a4838 },
-  bush: { leaf: 0x5d7d3c, bark: 0x5a4838 },
+/** Trees nearer than `near`/`mid` metres use those versions; within `shadow` they cast shadows. */
+export const TREE_DETAIL = {
+  high: { near: 62, mid: 150, shadow: 70 },
+  low: { near: 26, mid: 80, shadow: 45 },
 };
 
-/** Plain arrays for a geometry with positions, normals and colours. */
-class Shape {
-  readonly p: number[] = [];
-  readonly n: number[] = [];
-  readonly c: number[] = [];
+interface Version { v: number; i: number; at: number; ix: number }
+interface ShapeInfo { kind: TreeKind; near: Version; mid: Version; centre: number; half: number }
+interface TreeFile { shapes: ShapeInfo[]; cols: number; rows: number; elevations: number[] }
 
-  tri(a: number[], b: number[], c: number[], na: number[], nb: number[], nc: number[], ca: number[], cb: number[], cc: number[]): void {
-    this.p.push(...a, ...b, ...c);
-    this.n.push(...na, ...nb, ...nc);
-    this.c.push(...ca, ...cb, ...cc);
-  }
+const AROUND = 8;
 
-  geometry(): THREE.BufferGeometry {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
-    g.computeBoundingSphere();
-    return g;
-  }
-}
-
-function random(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-const linear = (hex: number): number[] => {
-  const c = new THREE.Color(hex);
-  return [c.r, c.g, c.b];
-};
-
-/** The canopy as a whole, for its rounded shading. */
-interface Crown {
-  cy: number;
-  rx: number;
-  ry: number;
-}
-
-/**
- * A lumpy blob of leaves: an icosahedron with its corners pushed in and out.
- * Its normals lean towards the whole canopy's, so the tree is shaded as one
- * rounded mass with bumps, and it is darker underneath (leaves shade leaves).
- */
-function blob(out: Shape, cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, crown: Crown, leaf: number[], rand: () => number, detail: number): void {
-  // detail -1: an octahedron (8 triangles), for trees far away
-  const ico = detail < 0 ? new THREE.OctahedronGeometry(1, 0) : new THREE.IcosahedronGeometry(1, detail);
-  const pos = ico.getAttribute('position');
-  const bump = new Map<string, number>();
-  const corner = (i: number): { p: number[]; n: number[]; c: number[] } => {
-    const v = [pos.getX(i), pos.getY(i), pos.getZ(i)];
-    const key = v.map((x) => x.toFixed(3)).join();
-    let k = bump.get(key);
-    if (k === undefined) bump.set(key, (k = 0.8 + rand() * 0.4));
-    const p = [cx + v[0] * sx * k, cy + v[1] * sy * k, cz + v[2] * sz * k];
-    // the canopy's own normal (an ellipsoid round its centre), mixed with the blob's
-    const e = [p[0] / (crown.rx * crown.rx), (p[1] - crown.cy) / (crown.ry * crown.ry), p[2] / (crown.rx * crown.rx)];
-    const el = Math.hypot(e[0], e[1], e[2]) || 1;
-    const n = [0.55 * (e[0] / el) + 0.45 * v[0], 0.55 * (e[1] / el) + 0.45 * v[1], 0.55 * (e[2] / el) + 0.45 * v[2]];
-    const nl = Math.hypot(n[0], n[1], n[2]);
-    const up = Math.min(1, Math.max(0, (p[1] - (crown.cy - crown.ry)) / (2 * crown.ry)));
-    const light = (0.62 + 0.5 * up) * (0.54 + rand() * 0.8);
-    return { p, n: n.map((x) => x / nl), c: leaf.map((x) => x * light) };
-  };
-  for (let i = 0; i < pos.count; i += 3) {
-    const a = corner(i);
-    const b = corner(i + 1);
-    const c = corner(i + 2);
-    out.tri(a.p, b.p, c.p, a.n, b.n, c.n, a.c, b.c, c.c);
-  }
-  ico.dispose();
-}
-
-/** A tapering trunk with `sides` flat sides, leaning a little. */
-function trunk(out: Shape, h: number, r: number, sides: number, lean: number[], bark: number[]): void {
-  for (let i = 0; i < sides; i++) {
-    const a0 = (2 * Math.PI * i) / sides;
-    const a1 = (2 * Math.PI * (i + 1)) / sides;
-    const b0 = [r * Math.cos(a0), -0.4, r * Math.sin(a0)];
-    const b1 = [r * Math.cos(a1), -0.4, r * Math.sin(a1)];
-    const t0 = [0.55 * r * Math.cos(a0) + lean[0], h, 0.55 * r * Math.sin(a0) + lean[1]];
-    const t1 = [0.55 * r * Math.cos(a1) + lean[0], h, 0.55 * r * Math.sin(a1) + lean[1]];
-    const n0 = [Math.cos(a0), 0.2, Math.sin(a0)];
-    const n1 = [Math.cos(a1), 0.2, Math.sin(a1)];
-    const dark = bark.map((x) => x * 0.75);
-    out.tri(b0, t1, b1, n0, n1, n1, dark, bark, dark);
-    out.tri(b0, t0, t1, n0, n0, n1, dark, bark, bark);
-  }
-}
-
-/** The detailed shape of one kind of tree, at scale 1, standing at the origin. */
-export function treeShape(kind: TreeKind): THREE.BufferGeometry {
-  const s = TREE_SHAPES[kind];
-  const col = COLOURS[kind];
-  const leaf = linear(col.leaf);
-  const bark = linear(col.bark);
-  const rand = random(kind.length * 977 + kind.charCodeAt(0));
-  const out = new Shape();
-  const crown: Crown = { cy: s.cy, rx: s.rx, ry: s.ry };
-  if (kind === 'cypress') {
-    // tall and narrow: a pointed column of leaves
-    trunk(out, s.trunkH + 0.5, s.trunkR, 5, [0, 0], bark);
-    const rings = 17;
-    const sides = 9;
-    const bottom = s.cy - s.ry;
-    const ring = (k: number): number[][] => {
-      const t = k / rings;
-      const r = k === rings ? 0.02 : s.rx * Math.pow(Math.sin(Math.PI * Math.min(0.92, 0.12 + t * 0.95)), 0.8) * (0.9 + rand() * 0.2);
-      return Array.from({ length: sides }, (_, i) => {
-        const a = (2 * Math.PI * (i + k * 0.37)) / sides;
-        const tuft = r * (0.8 + rand() * 0.4);
-        return [tuft * Math.cos(a), bottom + t * 2 * s.ry + rand() * 0.19, tuft * Math.sin(a)];
-      });
-    };
-    const rs = Array.from({ length: rings + 1 }, (_, k) => ring(k));
-    const shade = (p: number[]): number[] => {
-      const up = (p[1] - bottom) / (2 * s.ry);
-      return leaf.map((x) => x * (0.6 + 0.5 * up) * (0.92 + rand() * 0.16));
-    };
-    const norm = (p: number[]): number[] => {
-      const l = Math.hypot(p[0], 0.35, p[2]);
-      return [p[0] / l, 0.35 / l, p[2] / l];
-    };
-    for (let k = 0; k < rings; k++) {
-      for (let i = 0; i < sides; i++) {
-        const j = (i + 1) % sides;
-        const a = rs[k][i];
-        const b = rs[k][j];
-        const c = rs[k + 1][j];
-        const d = rs[k + 1][i];
-        out.tri(a, c, b, norm(a), norm(c), norm(b), shade(a), shade(c), shade(b));
-        out.tri(a, d, c, norm(a), norm(d), norm(c), shade(a), shade(d), shade(c));
-      }
+function readShape(buffer: ArrayBuffer, base: number, s: Version): THREE.BufferGeometry {
+  const at = base + s.at;
+  const raw = new DataView(buffer, at, s.v * 17);
+  const position = new Float32Array(s.v * 3);
+  const normal = new Float32Array(s.v * 3);
+  const colour = new Float32Array(s.v * 4);
+  const uv = new Float32Array(s.v * 2);
+  for (let k = 0; k < s.v; k++) {
+    const o = k * 16;
+    for (let q = 0; q < 3; q++) {
+      position[k * 3 + q] = (raw.getInt16(o + q * 2, true) / 32767) * 12;
+      normal[k * 3 + q] = raw.getInt8(o + 6 + q) / 127;
+      colour[k * 4 + q] = (raw.getUint8(o + 9 + q) / 255) ** 2;
     }
-    // closed underneath
-    const base = rs[0];
-    for (let i = 1; i + 1 < sides; i++) out.tri(base[0], base[i], base[i + 1], [0, -1, 0], [0, -1, 0], [0, -1, 0], leaf.map((x) => x * 0.5), leaf.map((x) => x * 0.5), leaf.map((x) => x * 0.5));
-    return out.geometry();
+    colour[k * 4 + 3] = raw.getUint8(s.v * 16 + k) / 255; // how much it moves in the wind
+    uv[k * 2] = raw.getUint16(o + 12, true) / 3000;
+    uv[k * 2 + 1] = raw.getUint16(o + 14, true) / 3000;
   }
-  if (s.trunkH > 0) trunk(out, s.cy, s.trunkR, kind === 'olive' ? 5 : 6, kind === 'olive' ? [0.35, -0.2] : [0.1, 0.05], bark);
-  // a few overlapping blobs filling the canopy
-  const blobs = kind === 'bush' ? 3 : kind === 'olive' ? 5 : 6;
-  for (let i = 0; i < blobs; i++) {
-    const a = (2 * Math.PI * i) / blobs + rand() * 0.6;
-    const out_ = i === 0 ? 0 : 0.45 + rand() * 0.2;
-    const r = kind === 'pine' ? 0.5 : 0.6;
-    const bx = Math.cos(a) * s.rx * out_ * 0.6;
-    const bz = Math.sin(a) * s.rx * out_ * 0.6;
-    const by = s.cy + (rand() - 0.4) * s.ry * (kind === 'pine' ? 0.4 : 0.5);
-    blob(out, bx, by, bz, s.rx * r * 1.1, s.ry * (kind === 'pine' ? 0.75 : 0.7), s.rx * r * 1.1, crown, leaf, rand, 0);
-  }
-  return out.geometry();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  g.setAttribute('leaf', new THREE.BufferAttribute(colour, 4));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(new THREE.BufferAttribute(new Uint16Array(buffer.slice(base + s.ix, base + s.ix + s.i * 2)), 1));
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 5, 0), 12);
+  return g;
 }
 
-/** The simple far-away shape: a rough ball of leaves (and a stick of a trunk). */
-export function farTreeShape(kind: TreeKind): THREE.BufferGeometry {
-  const s = TREE_SHAPES[kind];
-  const col = COLOURS[kind];
-  const out = new Shape();
-  const crown: Crown = { cy: s.cy, rx: s.rx, ry: s.ry };
-  // only trees with a tall bare trunk show it from far away
-  if (s.trunkH > 3) trunk(out, s.cy, s.trunkR * 1.3, 3, [0, 0], linear(col.bark));
-  blob(out, 0, s.cy, 0, s.rx, s.ry, s.rx, crown, linear(col.leaf), random(5), -1);
-  return out.geometry();
+/** Leaves let some sun through and scatter it, so their dark side isn't as dark as a wall's: lean the normal to the sun. */
+const softened = (n: ShaderNode): ShaderNode => {
+  const [x, y, z] = SUN_DIRECTION.toArray();
+  return unit(n.add(vec3(x, y, z).mul(0.42)));
+};
+
+/** Cut-outs get thinner as they shrink with distance; this keeps their area: a lower threshold for smaller copies. */
+const cutoff = (uv: ShaderNode, size: number, at: number): ShaderNode => {
+  const px = uv.mul(size);
+  const dx = dFdx(px) as ShaderNode;
+  const dy = dFdy(px) as ShaderNode;
+  const lod = dx.dot(dx).max(dy.dot(dy)).max(1).log2().mul(0.5);
+  return float(at).div(lod.mul(0.28).add(1));
+};
+
+/** Everything the leafy materials share: the twig sheet and the bark. */
+export class Leaves {
+  readonly sheet: THREE.TextureNode;
+  readonly bark: THREE.TextureNode;
+  readonly material = new THREE.MeshStandardNodeMaterial({ roughness: 0.78, metalness: 0, side: THREE.DoubleSide });
+  /** How much the wind moves them, metres at the tips. */
+  readonly wind = uniform(0.045);
+
+  constructor() {
+    const blank = new THREE.DataTexture(new Uint8Array([90, 100, 70, 255]), 1, 1);
+    blank.needsUpdate = true;
+    const m = this.material;
+    const uvs = varying(attribute('uv', 'vec2') as ShaderNode) as ShaderNode;
+    const tone = varying(attribute('leaf', 'vec4') as ShaderNode) as ShaderNode;
+    const shade = varying(attribute('shade', 'vec3') as ShaderNode) as ShaderNode;
+    this.sheet = texture(blank, uvs);
+    this.bark = texture(blank, uvs.mul(vec2(1, 0.9)));
+    const wood = uvs.x.greaterThan(1.5);
+    const leaf = (this.sheet as ShaderNode);
+    m.colorNode = Fn(() => {
+      const bark = (this.bark as ShaderNode).r.mul(1.7).add(0.15);
+      const c = pick(wood, tone.rgb.mul(bark), leaf.rgb.mul(tone.rgb).mul(shade));
+      return vec4(c, pick(wood, float(1), leaf.a));
+    })();
+    m.alphaTestNode = pick(wood, float(0.1), cutoff(uvs, 2048, 0.46));
+    smoothCutout(m);
+    // both sides of a leaf are lit by the canopy's shape, not by which side we see
+    const n = varying(attribute('normal', 'vec3') as ShaderNode) as ShaderNode;
+    const turn = varying(attribute('turn', 'vec2') as ShaderNode) as ShaderNode;
+    const world = vec3(n.x.mul(turn.y).add(n.z.mul(turn.x)), n.y, n.z.mul(turn.y).sub(n.x.mul(turn.x)));
+    m.normalNode = toView(pick(wood, unit(world), softened(world)));
+    const flex = (attribute('leaf', 'vec4') as ShaderNode).w;
+    const spot = (attribute('spot', 'vec4') as ShaderNode);
+    m.positionNode = Fn(() => {
+      const t = attribute('turn', 'vec2') as ShaderNode;
+      const p = positionGeometry as ShaderNode;
+      const world = vec3(p.x.mul(t.y).add(p.z.mul(t.x)), p.y, p.z.mul(t.y).sub(p.x.mul(t.x))).mul(spot.w).add(spot.xyz);
+      // gusts roll over the hillside; leaves tremble a little on top
+      const gust = sin((time as ShaderNode).mul(1.1).add(world.x.mul(0.09)).add(world.z.mul(0.06))).mul(0.6).add(0.7);
+      const sway = sin((time as ShaderNode).mul(2.3).add(world.x.mul(1.3)).add(world.y.mul(0.8)));
+      const flutter = sin((time as ShaderNode).mul(5.1).add(world.z.mul(3.7)).add(world.y.mul(2.9)));
+      return world.add(vec3(sway.mul(0.8).add(gust), flutter.mul(0.35), sway.mul(0.5).add(flutter.mul(0.3))).mul(flex.mul(flex)).mul(this.wind));
+    })();
+  }
+
+  async load(low: boolean, anisotropy: number): Promise<void> {
+    const [leaves, bark] = await Promise.all([picture(`tree-leaves${low ? '-low' : ''}`, true, anisotropy), picture('bark', false, anisotropy)]);
+    if (leaves) this.sheet.value = leaves;
+    if (bark) {
+      bark.wrapS = bark.wrapT = THREE.RepeatWrapping;
+      this.bark.value = bark;
+    }
+    this.material.needsUpdate = true;
+  }
+}
+
+const toView = (n: ShaderNode): ShaderNode => n.transformDirection(cameraViewMatrix);
+
+export async function picture(name: string, colour: boolean, anisotropy = 4): Promise<THREE.Texture | null> {
+  try {
+    const t = await new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}village/${name}.webp`);
+    t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.anisotropy = anisotropy;
+    t.flipY = false;
+    return t;
+  } catch (err) {
+    console.warn(`Picture ${name} did not load.`, err);
+    return null;
+  }
 }
 
 /**
- * Trees nearer than `detail` get the detailed shape, metres; those within
- * `shadow` of it also cast shadows (the sun's shadows only reach about 60 m).
+ * Leaf edges are drawn partly covered, for smooth outlines (alpha to
+ * coverage). The picture on the page must stay solid there, or the page
+ * shows through as a pale fringe: so write the colour, never the coverage.
  */
-export const TREE_DETAIL = { high: { detail: 150, shadow: 70 }, low: { detail: 100, shadow: 45 } };
+export function smoothCutout(m: THREE.Material): void {
+  m.alphaToCoverage = true;
+  m.blending = THREE.CustomBlending;
+  m.blendSrc = THREE.OneFactor;
+  m.blendDst = THREE.ZeroFactor;
+  m.blendSrcAlpha = THREE.ZeroFactor;
+  m.blendDstAlpha = THREE.OneFactor;
+}
 
-/** The three ways a tree is drawn: detailed with a shadow, detailed, simple. */
-const BANDS = 3;
+/** Many copies of one shape, each with its own place, turn and tint. */
+class Copies {
+  readonly mesh: THREE.Mesh;
+  private readonly spot: THREE.InstancedBufferAttribute;
+  private readonly turn: THREE.InstancedBufferAttribute;
+  private readonly shade: THREE.InstancedBufferAttribute;
+  private readonly geometry = new THREE.InstancedBufferGeometry();
+  count = 0;
+
+  constructor(shape: THREE.BufferGeometry, material: THREE.Material, max: number) {
+    const g = this.geometry;
+    for (const [name, a] of Object.entries(shape.attributes)) g.setAttribute(name, a);
+    g.setIndex(shape.index);
+    this.spot = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4);
+    this.turn = new THREE.InstancedBufferAttribute(new Float32Array(max * 2), 2);
+    this.shade = new THREE.InstancedBufferAttribute(new Float32Array(max * 3).fill(1), 3);
+    for (const a of [this.spot, this.turn, this.shade]) a.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('spot', this.spot);
+    g.setAttribute('turn', this.turn);
+    g.setAttribute('shade', this.shade);
+    g.instanceCount = 0;
+    this.mesh = new THREE.Mesh(g, material);
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+  }
+
+  start(): void {
+    this.count = 0;
+  }
+
+  add(t: Placed): void {
+    const k = this.count++;
+    this.spot.setXYZW(k, t.x, t.y, t.z, t.scale);
+    this.turn.setXY(k, t.sin, t.cos);
+    this.shade.setXYZ(k, t.tint[0], t.tint[1], t.tint[2]);
+  }
+
+  done(): void {
+    this.geometry.instanceCount = this.count;
+    this.mesh.visible = this.count > 0;
+    for (const a of [this.spot, this.turn, this.shade]) a.needsUpdate = true;
+  }
+}
+
+interface Placed { x: number; y: number; z: number; scale: number; sin: number; cos: number; tint: [number, number, number] }
+
+/** The far trees: pictures that turn to the camera. */
+class FarTrees {
+  readonly mesh: THREE.Mesh;
+  private readonly spot: THREE.InstancedBufferAttribute;
+  private readonly look: THREE.InstancedBufferAttribute;
+  private readonly tint: THREE.InstancedBufferAttribute;
+  private readonly geometry = new THREE.InstancedBufferGeometry();
+  private count = 0;
+
+  constructor(max: number, file: TreeFile, colour: THREE.Texture, facing: THREE.Texture) {
+    const g = this.geometry;
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    this.spot = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4);
+    this.look = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
+    this.tint = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
+    g.setAttribute('spot', this.spot);
+    g.setAttribute('look', this.look);
+    g.setAttribute('shade', this.tint);
+    const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 });
+    const spot = attribute('spot', 'vec4') as ShaderNode;
+    const look = attribute('look', 'vec3') as ShaderNode; // sin yaw, cos yaw, shape
+    const corner = (positionGeometry as ShaderNode).xy;
+    const eye = unit((cameraPosition as ShaderNode).sub(spot.xyz));
+    const right = unit(vec3(eye.z, 0, eye.x.negate()));
+    const up = eye.cross(right);
+    m.positionNode = spot.xyz.add(right.mul(corner.x).add(up.mul(corner.y)).mul(spot.w));
+    // which of the photographs: the way we see it, in the tree's own directions
+    const side = vec2(eye.x.mul(look.y).sub(eye.z.mul(look.x)), eye.z.mul(look.y).add(eye.x.mul(look.x)));
+    const turn = varying(side.x.atan(side.y).div(2 * Math.PI).add(1).fract().mul(AROUND)) as ShaderNode;
+    const [e0, e1, e2] = file.elevations;
+    const height = eye.y.asin().mul(180 / Math.PI);
+    const row = varying(pick(height.lessThan(e1), height.sub(e0).div(e1 - e0).max(0), height.sub(e1).div(e2 - e1).min(1).add(1))) as ShaderNode;
+    const inCell = varying(corner.mul(vec2(0.5, -0.5)).add(0.5)) as ShaderNode;
+    const shape = varying(look.z) as ShaderNode;
+    const cell = (a: ShaderNode, e: ShaderNode): ShaderNode => {
+      const n = floor(shape.add(0.5)).mul(3).add(e).mul(AROUND).add(a.mod(AROUND));
+      const col = n.mod(file.cols);
+      return vec2(col, floor(n.div(file.cols).add(0.001))).add(inCell.mul(0.984).add(0.008)).div(vec2(file.cols, file.rows));
+    };
+    const grads = [dFdx(inCell).div(vec2(file.cols, file.rows)), dFdy(inCell).div(vec2(file.cols, file.rows))];
+    // the two nearest sides, and the two nearest heights, blended
+    const read = (map: THREE.Texture): ShaderNode => {
+      const at = (a: ShaderNode, e: ShaderNode): ShaderNode => (texture(map, cell(a, e)) as ShaderNode).grad(grads[0], grads[1]);
+      const a = floor(turn);
+      const e = floor(row).min(1);
+      const sharp = (k: ShaderNode): ShaderNode => k.sub(0.5).mul(1.7).add(0.5).clamp(0, 1);
+      const fa = sharp(fract(turn));
+      const fe = sharp(row.sub(e));
+      return blend(blend(at(a, e), at(a.add(1), e), fa), blend(at(a, e.add(1)), at(a.add(1), e.add(1)), fa), fe);
+    };
+    const c = read(colour).toVar();
+    const tint = varying(attribute('shade', 'vec3') as ShaderNode) as ShaderNode;
+    m.colorNode = vec4(c.rgb.mul(tint), c.a);
+    m.alphaTestNode = cutoff(inCell, 128, 0.42);
+    smoothCutout(m);
+    const yaw = varying(look.xy) as ShaderNode;
+    const n = read(facing).xyz.mul(2).sub(1);
+    m.normalNode = toView(softened(unit(vec3(n.x.mul(yaw.y).add(n.z.mul(yaw.x)), n.y, n.z.mul(yaw.y).sub(n.x.mul(yaw.x))))));
+    this.mesh = new THREE.Mesh(g, m);
+    this.mesh.frustumCulled = false;
+  }
+
+  start(): void {
+    this.count = 0;
+  }
+
+  add(t: Placed, shape: number, info: ShapeInfo): void {
+    const k = this.count++;
+    this.spot.setXYZW(k, t.x, t.y + info.centre * t.scale, t.z, info.half * 1.03 * t.scale);
+    this.look.setXYZ(k, t.sin, t.cos, shape);
+    this.tint.setXYZ(k, t.tint[0], t.tint[1], t.tint[2]);
+  }
+
+  done(): void {
+    this.geometry.instanceCount = this.count;
+    for (const a of [this.spot, this.look, this.tint]) a.needsUpdate = true;
+  }
+}
+
+/** The colour of one tree: its shade, a touch greener or drier than its neighbours. */
+function tintOf(t: Tree): [number, number, number] {
+  const k = Math.sin(t.x * 12.9898 + t.z * 78.233) * 43758.5453;
+  const dry = (k - Math.floor(k)) * 2 - 1;
+  return [t.shade * (1 + 0.10 * dry), t.shade, t.shade * (1 - 0.10 * dry)];
+}
 
 export class TreeView {
   readonly group = new THREE.Group();
-  readonly leaves = new THREE.MeshBasicNodeMaterial({
-    map: villageMap('grove.png'), alphaTest: 0.42, side: THREE.DoubleSide, color: 0xd4d3c7,
-  });
-  /** Per kind: [detailed with shadows, detailed, simple]. */
-  private readonly meshes: THREE.InstancedMesh[][] = [];
-  private readonly byKind: { trees: Tree[]; matrices: THREE.Matrix4[]; colours: THREE.Color[] }[] = [];
+  readonly leaves = new Leaves();
+  /** Resolves when the trees can be drawn. */
+  readonly ready: Promise<void>;
+  private file: TreeFile | null = null;
+  /** Per shape: near with shadows, mid. */
+  private readonly copies: Copies[][] = [];
+  private far: FarTrees | null = null;
+  private readonly placed: { t: Placed; shape: number }[] = [];
   private readonly last = new THREE.Vector3(Infinity, 0, 0);
   /** How many trees are drawn detailed right now (for tests). */
   nearCount = 0;
 
-  constructor(
-    trees: Tree[],
-    _material: THREE.Material,
-    private readonly range: { detail: number; shadow: number },
-  ) {
-    const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
-    for (const kind of TREE_KINDS) {
-      const list = trees.filter((t) => t.kind === kind);
-      const matrices = list.map((t) => new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), q.setFromAxisAngle(up, t.yaw), new THREE.Vector3(t.scale, t.scale, t.scale)));
-      const colours = list.map((t) => kind === 'cypress' ? new THREE.Color(0.36, 0.5, 0.39).multiplyScalar(t.shade) : new THREE.Color(t.shade, t.shade, t.shade));
-      this.byKind.push({ trees: list, matrices, colours });
-      const n = Math.max(1, list.length);
-      const detailed = crown(kind, true);
-      const simple = crown(kind, false);
-      const bands = [detailed, detailed, simple].map((g) => new THREE.InstancedMesh(g, this.leaves, n));
-      for (const m of bands) {
-        m.count = 0;
-        m.frustumCulled = false; // the set of trees changes as you fly
-        m.receiveShadow = true;
-        m.setColorAt(0, new THREE.Color(1, 1, 1)); // makes its colour buffer
-        this.group.add(m);
+  constructor(trees: Tree[], private readonly range: { near: number; mid: number; shadow: number }, private readonly low: boolean) {
+    this.ready = this.load(trees).catch((err: unknown) => console.warn('The trees did not load.', err));
+  }
+
+  private async load(trees: Tree[]): Promise<void> {
+    const end = this.low ? '-low' : '';
+    const [buffer, colour, facing] = await Promise.all([
+      fetch(`${import.meta.env.BASE_URL}village/trees.bin`).then((r) => r.arrayBuffer()),
+      picture(`tree-far${end}`, true),
+      picture(`tree-far-n${end}`, false),
+      this.leaves.load(this.low, 8),
+    ]);
+    const headSize = new DataView(buffer).getUint32(0, true);
+    const file = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, headSize))) as TreeFile;
+    const byKind = new Map(TREE_KINDS.map((k) => [k, file.shapes.flatMap((s, i) => (s.kind === k ? [i] : []))]));
+    const counts = file.shapes.map(() => 0);
+    trees.forEach((t, i) => {
+      const shapes = byKind.get(t.kind)!;
+      const shape = shapes[Math.floor(Math.abs(Math.sin(i * 91.7) * 1000)) % shapes.length];
+      counts[shape]++;
+      this.placed.push({ shape, t: { x: t.x, y: t.y, z: t.z, scale: t.scale, sin: Math.sin(t.yaw), cos: Math.cos(t.yaw), tint: tintOf(t) } });
+    });
+    file.shapes.forEach((s, i) => {
+      const versions = [s.near, s.mid].map((v) => new Copies(readShape(buffer, 4 + headSize, v), this.leaves.material, Math.max(1, counts[i])));
+      for (const v of versions) {
+        v.mesh.receiveShadow = true;
+        this.group.add(v.mesh);
       }
-      bands[0].castShadow = true;
-      this.meshes.push(bands);
+      versions[0].mesh.castShadow = true;
+      versions[1].mesh.castShadow = this.low;
+      this.copies.push(versions);
+    });
+    if (colour && facing) {
+      this.far = new FarTrees(trees.length, file, colour, facing);
+      this.group.add(this.far.mesh);
     }
+    this.file = file;
+    this.last.set(Infinity, 0, 0);
   }
 
   /** Re-sort trees by distance when the camera has moved more than a few metres. */
   update(camera: THREE.Vector3): void {
-    if (this.last.distanceToSquared(camera) < 25) return;
+    if (!this.file || this.last.distanceToSquared(camera) < 16) return;
     this.last.copy(camera);
-    const limits = [this.range.shadow ** 2, this.range.detail ** 2];
+    const near = this.range.near ** 2;
+    const mid = this.range.mid ** 2;
     this.nearCount = 0;
-    this.byKind.forEach((k, i) => {
-      const bands = this.meshes[i];
-      const counts = new Array<number>(BANDS).fill(0);
-      k.trees.forEach((t, j) => {
-        const dx = t.x - camera.x;
-        const dy = t.y - camera.y;
-        const dz = t.z - camera.z;
-        const d2 = dx * dx + dy * dy + dz * dz;
-        const band = d2 < limits[0] ? 0 : d2 < limits[1] ? 1 : 2;
-        const m = bands[band];
-        m.setMatrixAt(counts[band], k.matrices[j]);
-        m.setColorAt(counts[band], k.colours[j]);
-        counts[band]++;
-      });
-      bands.forEach((m, b) => {
-        m.count = counts[b];
-        m.instanceMatrix.needsUpdate = true;
-        if (m.instanceColor) m.instanceColor.needsUpdate = true;
-      });
-      this.nearCount += counts[0] + counts[1];
-    });
+    for (const v of this.copies) for (const c of v) c.start();
+    this.far?.start();
+    for (const { t, shape } of this.placed) {
+      // bigger trees keep their detail for longer
+      const size = Math.max(0.5, this.file.shapes[shape].half * t.scale / 4.2);
+      const d2 = ((t.x - camera.x) ** 2 + (t.y - camera.y) ** 2 + (t.z - camera.z) ** 2) / (size * size);
+      if (d2 < near) this.copies[shape][0].add(t);
+      else if (d2 < mid) this.copies[shape][1].add(t);
+      else this.far?.add(t, shape, this.file.shapes[shape]);
+      if (d2 < mid) this.nearCount++;
+    }
+    for (const v of this.copies) for (const c of v) c.done();
+    this.far?.done();
   }
 }

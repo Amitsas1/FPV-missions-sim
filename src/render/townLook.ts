@@ -83,8 +83,6 @@ export class TownLook {
   readonly road: THREE.MeshStandardNodeMaterial;
   /** The mountain and the far hills. */
   readonly farLand: THREE.MeshBasicNodeMaterial;
-  /** Trees: leaves and bark (colours come from the tree shapes). */
-  readonly trees: THREE.MeshStandardNodeMaterial;
   readonly sun: THREE.DirectionalLight;
   private readonly sky = new Sky();
   private skyLoaded = false;
@@ -128,7 +126,6 @@ export class TownLook {
       .mul(dirt.mul(0.96).add(0.52)).mul(dust.mul(1.16).add(0.45));
     this.land = this.makeLandMaterial();
     this.farLand = this.makeFarMaterial();
-    this.trees = this.makeTreeMaterial();
     SURFACES.forEach((s, i) => {
       const k = WEATHERED[s.name];
       if (k) this.materials[i].colorNode = materialColor.mul(this.weathering(k));
@@ -221,21 +218,6 @@ export class TownLook {
     const blotch: ShaderNode = this.landTexture('concrete', blotchUV).r.mul(2).sub(1).mul(0.57 * strength).add(1);
     const streak: ShaderNode = this.landTexture('concrete', streakUV).r.mul(2).sub(1).mul(0.51 * strength).add(1);
     return blotch.mul(streak);
-  }
-
-  /**
-   * Trees: the leaf and bark colours of their shapes, broken up by the grass
-   * photo laid on small, so a canopy reads as many leaves rather than a
-   * smooth ball.
-   */
-  private makeTreeMaterial(): THREE.MeshStandardNodeMaterial {
-    const m = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-    const p = positionWorld;
-    const side: ShaderNode = vec2(p.x.add(p.z), p.y).div(1.1);
-    const leaves: ShaderNode = this.landTexture('grass', side).r.mul(2).sub(1).mul(0.55).add(1);
-    const clumps: ShaderNode = this.landTexture('grass', p.xz.div(2.7)).r.mul(2).sub(1).mul(0.3).add(1);
-    m.colorNode = color(0xffffff).mul(leaves).mul(clumps);
-    return m;
   }
 
   /** Position on the pictures of the whole land (see LAND_WARP in landscape.ts). */
