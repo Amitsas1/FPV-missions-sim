@@ -35,8 +35,25 @@ def shot(out, view, scale=1.0, views=VIEWS):
     from mathutils import Vector
     cam.data.angle = math.radians(fov); cam.data.clip_start = .005; e, t = Vector(A(eye)), Vector(A(at)); cam.location = e; cam.rotation_euler = (t - e).to_track_quat('-Z', 'Y').to_euler(); s.camera = cam; s.render.filepath = out; bpy.ops.render.render(write_still=True)
 
+SMALL = {'q': ((2.2, 1.1, 3.4), (0, 0, 0), 34), 'r': ((-2.2, 1.2, -3.4), (0, 0, 0), 34), 's': ((4.2, .3, 0), (0, 0, 0), 32), 'f': ((0, .3, 4.2), (0, 0, 0), 32), 'b': ((0, .3, -4.2), (0, 0, 0), 32), 't': ((.01, 4.2, 0), (0, 0, 0), 32), 'u': ((1.6, -2.4, 3), (0, 0, 0), 32), 'c': ((1.0, .6, 1.7), (0, .12, .45), 34), 'e': ((-1.0, .7, -1.7), (0, .12, -.45), 34)}   # around the middle, in half-lengths
+def pieces_of(what, d):
+    """What to draw for the smaller models: [(arrays, move, turn, size)], the middle, the half-length."""
+    import people, drones
+    small = d > .5; A = lambda m: m.arrays(); W = lambda: A(people.scooter_wheel(d, small))
+    if what in ('scooter', 'bike'): return [(A(people.scooter(d, small, what == 'scooter')), (0, 0, 0), 1)] + [(W(), (0, people.R, z), people.R) for z in (people.FRONT, people.BACK)], (0, .85, 0), 1.0
+    if what == 'driver': return [(A(people.driver('sedan', d, small)), (0, 0, 0), 1)], (.37, .85, -.1), .6
+    back = lambda a: (a[0] * [-1, 1, -1], a[1] * [-1, 1, -1]) + tuple(a[2:])   # drones face the other way
+    if what == 'quad': p = A(drones.quad_prop(d, small)); return [(back(A(drones.quad(d, small))), (0, 0, 0), 1)] + [(p, (x * .08, .0225, z * .08), 1) for x in (1, -1) for z in (1, -1)], (0, .025, 0), .125
+    p = A(drones.delivery_prop(d, small)); return [(back(A(drones.delivery(d, small))), (0, 0, 0), 1), (back(A(drones.parcel(d, small))), (0, 0, 0), 1)] + [(p, (x * .4, .098, z * .4), 1) for x in (1, -1) for z in (1, -1)], (0, -.12, 0), .75
+
 if __name__ == '__main__':
     out, what = sys.argv[1:3]; views = (sys.argv[3] if len(sys.argv) > 3 else 'q,r,s,f').split(','); detail = float(sys.argv[4]) if len(sys.argv) > 4 else 1; w = int(sys.argv[5]) if len(sys.argv) > 5 else 900
+    if what not in ('sedan', 'hatchback', 'pickup', 'van'):
+        P_, mid, half = pieces_of(what, detail); setup(w, int(w * .75), 32); hue = {'scooter': 0x7e1b17, 'bike': 0x7e1b17, 'quad': 0xe06a10, 'delivery': 0xf07818, 'driver': 0x35506e}[what]; n = 0
+        for a, at, size in P_: put('x', a[0] * size + at, a[1], a[2], a[5], hue, ground=what in ('scooter', 'bike')); n += len(a[5])
+        print(what, n, 'triangles'); files = []; vs = {k: (np.array(e) * half + mid, np.array(t) * half + mid, f) for k, (e, t, f) in SMALL.items()}
+        for v in views: f = f'{out[:-4]}-{v}.jpg'; shot(f, v, 1, vs); files.append(f)
+        import cv2; im = [cv2.imread(f) for f in files]; k = 2 if len(im) > 1 else 1; im += [np.zeros_like(im[0])] * (-len(im) % k); cv2.imwrite(out, np.vstack([np.hstack(im[i:i + k]) for i in range(0, len(im), k)]), [1, 90]); sys.exit()
     import cars; t = time.time(); m = cars.CARS[what](detail, detail > .5); a = m.arrays(); P, N, M, U, G, T = a; print(what, len(T), 'triangles', round(time.time() - t, 1), 's'); names = list(parts.MATERIALS); c = np.bincount(M[T[:, 0]], minlength=len(names)); print({names[i]: int(c[i]) for i in np.argsort(-c)[:14]}, P.min(0).round(2), P.max(0).round(2))
     setup(w, int(w * .62)); put(what, P, N, M, T); car = getattr(cars, what.upper(), None)
     if car:

@@ -8,7 +8,7 @@ zlib; src/render/models.ts reads them.
 """
 import sys, os, glob, zlib, time
 import numpy as np
-import kit, parts, cars
+import kit, parts, cars, people, drones
 from kit import Model, File, shade, thin
 from parts import MATERIALS
 NAMES = list(MATERIALS); SEE = [NAMES.index(n) for n in ('glass', 'lens')]; THIN = SEE + [NAMES.index(n) for n in ('rubber', 'chrome', 'steel')]   # (seals and mouldings are too thin to shade what they sit on)
@@ -32,7 +32,7 @@ def fewer(a, S, share):
         c = q[t]; fn = kit.unit(np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0])); d, i = cKDTree(p).query(c.reshape(-1, 3), k=min(6, len(p))); i = i.reshape(len(c) * 3, -1); f = np.repeat(fn, 3, 0); score = (N[used][i] * f[:, None]).sum(-1) - .5 * (d.reshape(i.shape) / .05); best = i[np.arange(len(i)), score.argmax(1)]; n = N[used][best]; bad = (n * f).sum(1) < .2; n[bad] = f[bad]
         out.append((c.reshape(-1, 3), n, np.full(len(n), m), U[used][best], G[used][best], np.arange(len(n)).reshape(-1, 3) + k, S[used][best])); k += len(n)
     a = [np.concatenate(x) for x in zip(*out)]
-    key = np.round(np.c_[a[0] * 1e4, a[1] * 20, a[2], a[4]]).astype(np.int64); _, first, back = np.unique(key, axis=0, return_index=True, return_inverse=True); return tuple(x[first] for x in a[:5]) + (back.reshape(-1)[a[5]], a[6][first])
+    a[0] = np.clip(a[0], P.min(0), P.max(0)); key = np.round(np.c_[a[0] * 1e4, a[1] * 20, a[2], a[4]]).astype(np.int64); _, first, back = np.unique(key, axis=0, return_index=True, return_inverse=True); return tuple(x[first] for x in a[:5]) + (back.reshape(-1)[a[5]], a[6][first])
 
 def wheels_at(c, W):
     m = Model(MATERIALS, .2, False); parts.wheel(m, c.name, c.R, W); P, _, _, _, _, T = m.arrays(); P = P * c.R * .98; V, F = [], []
@@ -56,8 +56,38 @@ def make_car(k):
         m = Model(MATERIALS, d, small); parts.wheel(m, k, c.R, W); a = m.arrays(); S = shade(a[0] * c.R, a[1], a[5], reach=.12, rays=24) * .85; out[f'{k} wheel {name}'] = a + (S,)
     return out
 
+def one(m, reach, rays=36, ground=None, keep=None, hide=()):
+    """A model with its shade; `hide`: materials left out."""
+    a = list(m.arrays())
+    if hide:
+        a[5] = a[5][~np.isin(a[2][a[5][:, 0]], [NAMES.index(n) for n in hide])]; used, t = np.unique(a[5], return_inverse=True); a = [x[used] for x in a[:5]] + [t.reshape(-1, 3)]
+    S = shade(a[0], a[1], a[5], np.isin(a[2], THIN), reach=reach, rays=rays, ground=ground); S = np.where(np.isin(a[2], [NAMES.index(n) for n in ('reflector', 'bulb', 'led')]), np.maximum(S, .9), S); return fewer(a, S, keep) if keep else tuple(a) + (S,)
+
+def whole(out, name, a):
+    """Lamp glasses apart from the rest, as they are see-through; far off they are simply dark."""
+    P, N, M, U, G, T, S = a; out[name] = split((P, N, M, U, G, T), S, False); g = split((P, N, M, U, G, T), S, True)
+    if g: out[name + ' glass'] = g
+
+def make_scooter():
+    out = {}; g = (.2, 0, -.8, .75); L = lambda a: (a[0], a[1], np.where(np.isin(a[2], SEE), NAMES.index('reflector'), a[2])) + tuple(a[3:])
+    for name, d in (('close', .75), ('near', .36)): whole(out, f'scooter {name}', one(people.scooter(d, True), .35, ground=g))
+    a = L(one(people.scooter(.2, False), .35, ground=g)); out['scooter mid'] = a; out['scooter far'] = fewer(a[:6], a[6], .22)
+    for name, d, small in (('close', .7, True), ('near', .35, True), ('mid', .15, False)): m = people.scooter_wheel(d, small); a = m.arrays(); out[f'scooter wheel {name}'] = a + (shade(a[0] * people.R, a[1], a[5], reach=.1, rays=24) * .85,)
+    return out
+
+def make_driver(): return {f'driver {name}': one(people.driver('sedan', d, True), .4) for name, d in (('close', .6), ('near', .25))}
+
+def make_quad():
+    out = {f'quad {name}': one(drones.quad(d, small), .035) for name, d, small in (('close', .9, True), ('near', .25, True))}; out['quad mid'] = one(drones.quad(.10, False), .035, keep=.5); out['quad prop near'] = one(drones.quad_prop(.8, True), .02); return out
+
+def make_delivery():
+    out = {f'delivery {name}': one(drones.delivery(d, small), .22) for name, d, small in (('close', .85, True), ('near', .32, True))}; out['delivery mid'] = one(drones.delivery(.14, False), .22, keep=.5)
+    for name, d in (('near', .7), ('mid', .1)): out[f'parcel {name}'] = one(drones.parcel(d, name == 'near'), .1)
+    out['delivery prop near'] = one(drones.delivery_prop(.8, True), .05); return out
+
+MAKE = {'scooter': make_scooter, 'driver': make_driver, 'quad': make_quad, 'delivery': make_delivery}
 def make(name, work):
-    t = time.time(); out = make_car(name); np.savez(os.path.join(work, name + '.npz'), **{f'{k}|{i}': v for k, a in out.items() if a for i, v in enumerate(a)}); print(name, {k: len(a[5]) for k, a in out.items() if a}, round(time.time() - t), 's')
+    t = time.time(); out = MAKE[name]() if name in MAKE else make_car(name); np.savez(os.path.join(work, name + '.npz'), **{f'{k}|{i}': v for k, a in out.items() if a for i, v in enumerate(a)}); print(name, {k: len(a[5]) for k, a in out.items() if a}, round(time.time() - t), 's')
 
 def pack(work, out):
     shapes = {}

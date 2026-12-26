@@ -4,7 +4,8 @@ import type { TownPiece } from '../world/town/buildingGen';
 import { CAR_KINDS, type CarKind, SHAPES } from '../world/town/cars';
 import { placePoint } from '../world/town/place';
 import type { Traffic, Vehicle } from '../world/town/traffic';
-import { Copies, type Look, type Models, PLATES, bodyMaterial, glassMaterial, loadModels } from './models';
+import { GroundShade, drawnGround, type Standing } from './groundShade';
+import { Herd, type Look, type Models, PLATES, plainBox, vehicleModels } from './models';
 
 interface Car {
   kind: CarKind;
@@ -19,32 +20,20 @@ interface Car {
   lean: { roll: number; pitch: number };
 }
 
-/** Levels of detail, and how far away each is used, metres. */
-const LEVELS = ['close', 'near', 'mid', 'far'] as const;
+/** How far away each level of detail is used, metres. */
 export const CAR_RANGE = { high: [9, 27, 80], low: [0, 11, 42] };
 /** Tyre widths, metres: the wheels stand just inside the wings. */
 const TYRE: Record<CarKind, number> = { hatchback: 0.185, sedan: 0.185, pickup: 0.215, van: 0.185 };
 
-/** Soft shade on the ground under a car, `n` by `n` corners laid on the ground, darkest between the wheels. */
-const SHADE = 9;
+/** Where the driver sits in each car: across, the cushion's top, its front edge (tools/vehicles/people.py). */
+const SEAT: Record<CarKind, [number, number, number]> = { sedan: [0.37, 0.57, -0.04], hatchback: [0.35, 0.58, -0.14], pickup: [0.38, 0.73, 0.2], van: [0.42, 0.69, 1.08] };
+const SHIRTS = [0xd8d4c8, 0x35506e, 0x7a2f2a, 0x3d4a3c, 0x8d8f92, 0x22252b];
 
 /** A number from 0 to 1 that belongs to a place, the same every time. */
 const chance = (x: number, z: number, k: number): number => {
   const v = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453;
   return v - Math.floor(v);
 };
-
-/** A box in place of a model that did not load. */
-function plainBox(kind: CarKind): THREE.BufferGeometry {
-  const s = SHAPES[kind];
-  const g = new THREE.BoxGeometry(s.W, 0.75, s.L).translate(0, 0.65, 0);
-  const n = g.getAttribute('position').count;
-  const fill = (v: number[]): THREE.BufferAttribute => new THREE.BufferAttribute(new Uint8Array(Array.from({ length: n }, () => v).flat()), 4, true);
-  g.setAttribute('tint', fill([255, 255, 255, 255]));
-  g.setAttribute('finish', fill([120, 0, 60, 255]));
-  g.setAttribute('mark', fill([0, 0, 0, 0]));
-  return g;
-}
 
 /**
  * Every car: parked ones and the traffic, drawn alike. Close to the camera a
@@ -55,12 +44,10 @@ export class Fleet {
   /** Resolves when the models are in. */
   readonly ready: Promise<void>;
   private readonly cars: Car[] = [];
-  private readonly bodies = new Map<string, Copies>();
-  private readonly shade: THREE.Mesh;
+  private readonly herds = new Map<string, Herd>();
+  private readonly shade: GroundShade;
   private readonly t = new THREE.Object3D();
   private readonly m = new THREE.Matrix4();
-  private readonly solid = bodyMaterial();
-  private readonly clear = glassMaterial();
   private time = 0;
 
   constructor(pieces: TownPiece[], traffic: Traffic, private readonly land: Terrain, private readonly low: boolean, models?: Models) {
@@ -74,7 +61,7 @@ export class Fleet {
         if (!spec) {
           // Garage decks stay level. At the kerb, stand on the axles.
           const [a, b] = SHAPES[car.kind].axles;
-          const ground = (u: number): number => land.surface(x + Math.sin(yaw) * u, z + Math.cos(yaw) * u);
+          const ground = (u: number): number => drawnGround(land, x + Math.sin(yaw) * u, z + Math.cos(yaw) * u);
           const slope = (ground(b) - ground(a)) / (b - a);
           pose.rotation.x = -Math.atan(slope);
           pose.position.y = ground(a) - a * slope;
@@ -87,11 +74,21 @@ export class Fleet {
       if (kind === 'moped') return;
       const car = this.add(kind, paint, new THREE.Object3D(), 0.25 + 0.5 * chance(i, 5, 1), (i * 5 + 3) % PLATES, 0.5);
       car.driver = driver;
+      car.look.second = SHIRTS[i % SHIRTS.length];
       car.last = { yaw: driver.yaw, v: 0, s: driver.s };
     });
     for (const car of this.cars) this.place(car, 0);
-    this.shade = this.groundShade();
-    this.group.add(this.shade);
+    this.shade = new GroundShade(this.cars.map(({ kind, pose }): Standing => ({ at: pose.matrix, width: SHAPES[kind].W, length: SHAPES[kind].L })), land);
+    this.group.add(this.shade.mesh);
+    const range = low ? CAR_RANGE.low : CAR_RANGE.high;
+    for (const kind of CAR_KINDS) {
+      const n = this.cars.filter((c) => c.kind === kind).length;
+      if (!n) continue;
+      this.herds.set(kind, new Herd(kind, n, range));
+      this.herds.set(`${kind} wheel`, new Herd(`${kind} wheel`, 4 * n, range));
+    }
+    this.herds.set('driver', new Herd('driver', traffic.vehicles.length, range));
+    for (const h of this.herds.values()) this.group.add(h.group);
     if (models) {
       this.build(models);
       this.ready = Promise.resolve();
@@ -108,37 +105,22 @@ export class Fleet {
   }
 
   private async load(): Promise<void> {
-    const plain: Models = new Map(CAR_KINDS.map((k) => [`${k} far`, plainBox(k)]));
-    this.build(await loadModels('models').catch((err: unknown) => {
-      console.warn('The cars did not load.', err);
-      return plain;
-    }));
-    // the closest look can come later: until then the next best is used
-    if (!this.low) this.build(await loadModels('models-close').catch(() => new Map()));
+    const { first, close } = vehicleModels(this.low);
+    const models = await first;
+    this.build(models.size ? models : new Map(CAR_KINDS.map((k) => [`${k} far`, plainBox(SHAPES[k].W, 0.75, SHAPES[k].L, 0.65)])));
+    // the closest look comes later: until then the next best is used
+    this.build(await close);
   }
 
   private build(models: Models): void {
-    for (const kind of CAR_KINDS) {
-      const n = this.cars.filter((c) => c.kind === kind).length;
-      if (!n) continue;
-      for (const level of LEVELS) {
-        for (const part of ['', ' glass', ' wheel']) {
-          const name = part === ' wheel' ? `${kind} wheel ${level}` : `${kind} ${level}${part}`;
-          const g = models.get(name);
-          if (!g) continue;
-          const c = new Copies(g, part === ' glass' ? this.clear : this.solid, part === ' wheel' ? 4 * n : n, part !== ' glass');
-          this.bodies.set(name, c);
-          this.group.add(c.mesh);
-        }
-      }
-    }
+    for (const h of this.herds.values()) h.build(models);
   }
 
   /** Works out where a car is, and how its body leans on the springs. */
   private place(car: Car, dt: number): void {
     const { driver, pose, lean, last } = car;
     if (driver) {
-      pose.position.set(driver.x, driver.y, driver.z);
+      pose.position.set(driver.x, driver.y + drawnGround(this.land, driver.x, driver.z) - this.land.surface(driver.x, driver.z), driver.z);
       pose.rotation.set(-driver.pitch, driver.yaw, 0, 'YXZ');
       if (dt > 0) {
         const [back, front] = SHAPES[car.kind].axles;
@@ -149,8 +131,9 @@ export class Fleet {
         car.steer += (Math.max(-0.6, Math.min(0.6, aim)) - car.steer) * ease;
         lean.roll += (Math.max(-0.05, Math.min(0.05, turn * driver.v * 0.011)) - lean.roll) * ease;
         lean.pitch += (Math.max(-0.03, Math.min(0.03, -push * 0.0085)) - lean.pitch) * ease;
+        const lit = car.look.brake ?? 0;
         const braking = push < -0.5 || driver.v < 0.05 ? 1 : 0;
-        car.look.brake += (braking - car.look.brake) * (1 - Math.exp(-dt * 18));
+        car.look.brake = lit + (braking - lit) * (1 - Math.exp(-dt * 18));
         last.yaw = driver.yaw;
         last.v = driver.v;
       }
@@ -169,25 +152,28 @@ export class Fleet {
   update(camera: THREE.Vector3, now = performance.now() / 1000): void {
     const dt = Math.min(0.1, Math.max(0, now - this.time));
     this.time = now;
-    for (const b of this.bodies.values()) b.start();
+    for (const h of this.herds.values()) h.start();
     const range = this.low ? CAR_RANGE.low : CAR_RANGE.high;
     const { t, m } = this;
-    let moved = false;
     this.cars.forEach((car, at) => {
       const { driver, kind, look, pose } = car;
       if (driver) {
         this.place(car, dt);
-        this.layShade(at);
-        moved = true;
+        this.shade.lay(at);
       }
       const d = pose.position.distanceTo(camera);
-      let level = d < range[0] ? 0 : d < range[1] ? 1 : d < range[2] ? 2 : 3;
-      while (level < 3 && !this.bodies.has(`${kind} ${LEVELS[level]}`)) level++;
-      const name = LEVELS[level];
-      this.bodies.get(`${kind} ${name}`)?.add(car.body, look);
-      this.bodies.get(`${kind} ${name} glass`)?.add(car.body, look);
-      const wheels = this.bodies.get(`${kind} wheel ${name}`);
-      if (!wheels) return;
+      this.herds.get(kind)!.add(car.body, look, d);
+      if (driver && d < range[1]) {
+        const [x, y, z] = SEAT[kind];
+        t.scale.setScalar(1);
+        t.rotation.set(0, 0, 0);
+        t.position.set(x - SEAT.sedan[0], y - SEAT.sedan[1], z - SEAT.sedan[2]);
+        t.updateMatrix();
+        this.herds.get('driver')!.add(m.multiplyMatrices(car.body, t.matrix), look, d);
+      }
+      // the furthest models have their wheels built in
+      if (d > range[2]) return;
+      const wheels = this.herds.get(`${kind} wheel`)!;
       const { W, axles, wheelR: r } = SHAPES[kind];
       const angle = driver ? driver.s / r : at * 1.7;
       t.scale.setScalar(r);
@@ -197,57 +183,10 @@ export class Fleet {
           // turned to face outwards, steered, then rolled about its own axle
           t.rotation.set(side < 0 ? -angle : angle, (side < 0 ? Math.PI : 0) + (z > 0 ? car.steer : 0), 0, 'YXZ');
           t.updateMatrix();
-          wheels.add(m.multiplyMatrices(pose.matrix, t.matrix), look);
+          wheels.add(m.multiplyMatrices(pose.matrix, t.matrix), look, d);
         }
       }
     });
-    if (moved) this.shade.geometry.getAttribute('position').needsUpdate = true;
-    for (const b of this.bodies.values()) b.done();
-  }
-
-  /** The soft shade under all cars: one mesh that lies on the ground. */
-  private groundShade(): THREE.Mesh {
-    const n = SHADE;
-    const count = this.cars.length * n * n;
-    const colour = new Float32Array(count * 4);
-    const index: number[] = [];
-    this.cars.forEach((_, c) => {
-      for (let i = 0; i < n; i++) {
-        for (let j = 0; j < n; j++) {
-          const at = c * n * n + i * n + j;
-          const [u, v] = [(2 * i) / (n - 1) - 1, (2 * j) / (n - 1) - 1];
-          const dark = Math.max(0, 1 - Math.abs(u) ** 3) * Math.max(0, 1 - Math.abs(v) ** 6);
-          colour.set([0.012, 0.011, 0.012, 0.8 * dark], at * 4);
-          if (i < n - 1 && j < n - 1) index.push(at, at + 1, at + n, at + n, at + 1, at + n + 1);
-        }
-      }
-    });
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
-    g.setAttribute('color', new THREE.BufferAttribute(colour, 4));
-    g.setIndex(index);
-    const material = new THREE.MeshBasicNodeMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    const mesh = new THREE.Mesh(g, material);
-    mesh.frustumCulled = false;
-    this.cars.forEach((_, c) => this.layShade(c, mesh));
-    return mesh;
-  }
-
-  /** Lays one car's shade on the ground where it stands. */
-  private layShade(c: number, mesh = this.shade): void {
-    const { kind, pose } = this.cars[c];
-    const { W, L } = SHAPES[kind];
-    const a = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const p = new THREE.Vector3();
-    const n = SHADE;
-    for (let i = 0; i < n; i++) {
-      for (let j = 0; j < n; j++) {
-        p.set(((2 * i) / (n - 1) - 1) * W * 0.66, 0.015, ((2 * j) / (n - 1) - 1) * L * 0.54).applyMatrix4(pose.matrix);
-        // on the road's own bumps, but not down off a garage deck
-        const ground = this.land.surface(p.x, p.z);
-        if (Math.abs(ground - p.y) < 0.3) p.y = ground + 0.012;
-        a.setXYZ(c * n * n + i * n + j, p.x, p.y, p.z);
-      }
-    }
+    for (const h of this.herds.values()) h.done();
   }
 }

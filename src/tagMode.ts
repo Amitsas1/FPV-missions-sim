@@ -73,6 +73,8 @@ export class TagMode {
     private readonly spawn: V & { yaw: number },
     /** Called after the quad has been put on the start (reset the sticks and physics). */
     private readonly onPlaced: () => void,
+    /** Simpler models (phones). */
+    private readonly low = false,
   ) {}
 
   get active(): boolean {
@@ -154,7 +156,7 @@ export class TagMode {
     this.pos = [this.drone.state.p, ...this.bots.map((b) => b.drone.state.p)];
     this.vel = [this.drone.state.v, ...this.bots.map((b) => b.drone.state.v)];
     this.brain = game instanceof PassRing ? new PassBrain(game, this.bots, nav) : new TagBrain(game, this.bots, nav);
-    this.view = new TagView(this.count);
+    this.view = new TagView(this.count, this.low);
     this.scene.add(this.view.group);
     this.game = game;
     this.results = '';

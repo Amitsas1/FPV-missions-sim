@@ -236,6 +236,19 @@ class Model:
                 if rs[e] < 1e-5: continue
                 k = np.arange(1, sides - 1); self.add(P[e], np.repeat((t[e] * s)[None], sides, 0), np.stack([0 * k, k, k + 1], 1), mat)
 
+    def plate(self, area, y0, y1, mat, bevel=.0004, edge=None, gap=(.06, .06), turn=None, at=(0, 0, 0)):
+        """A cut sheet lying flat: an outline (x, z) between two heights, its edges chamfered. turn: a 3x3 matrix, about 0, before moving to `at`."""
+        R = np.eye(3) if turn is None else np.array(turn, float); at = np.array(at, float); b = bevel if self.small else 0
+        for a in pieces(area):
+            loops = [ring(np.array(c.coords) if c.is_ccw else np.array(c.coords)[::-1], np.array(gap) / self.detail) for c in [a.exterior] + list(a.interiors)]; ins = [r + inward(r) * b * (1 if i == 0 else -1) for i, r in enumerate(loops)]
+            q, t = fill(ins[0], ins[1:], np.array(gap) * 3)
+            put = lambda p, n, tri, m: self.add(np.asarray(p) @ R.T + at, np.asarray(n) @ R.T, tri, m)
+            for y, s in ((y1, 1), (y0, -1)): put(np.stack([q[:, 0], 0 * q[:, 0] + y, q[:, 1]], 1), np.repeat([[0, s, 0.0]], len(q), 0), t, mat)
+            for k, (r, ri) in enumerate(zip(loops, ins)):
+                n = -inward(r) * (1 if k == 0 else -1); n = unit(np.stack([n[:, 0], 0 * n[:, 0], n[:, 1]], 1)); f = lambda c, y: np.stack([c[:, 0], 0 * c[:, 0] + y, c[:, 1]], 1); m = len(r); i = np.arange(m); j = (i + 1) % m; T = np.concatenate([np.stack([i, j, m + j], 1), np.stack([i, m + j, m + i], 1)])
+                put(np.concatenate([f(r, y0 + b), f(r, y1 - b)]), np.concatenate([n, n]), T, edge or mat)
+                if b: [put(np.concatenate([f(r, ya), f(ri, yb)]), unit(np.concatenate([n, n]) + [0, s, 0]), T, edge or mat) for ya, yb, s in ((y1 - b, y1, 1), (y0 + b, y0, -1))]
+
     def lathe(self, profile, mat, sides=32, at=(0, 0, 0), axis=(1, 0, 0), sharp=.75, start=0.0, sweep=2 * math.pi, uv=None):
         """Turned on a lathe: (along the axis, radius) points, drawn once round."""
         pr = np.array(profile, float); n = max(6, int(round(sides * min(1, .3 + .7 * self.detail)))); w = unit(np.array(axis, float)); x = unit(np.cross(w, [0, 0, 1] if abs(w[2]) < .9 else [0, 1, 0])); y = np.cross(w, x)
@@ -289,15 +302,17 @@ class Model:
                 P = np.zeros((len(a), len(b), 3)); P[..., k] = s * h[k]; P[..., i] = a[:, None]; P[..., j] = b[None]; n = np.zeros(3); n[k] = s; o = np.arange(len(a) * len(b)).reshape(len(a), len(b))
                 self.add(P.reshape(-1, 3) + c, np.repeat(n[None], o.size, 0), np.concatenate([np.stack([o[:-1, :-1], o[1:, :-1], o[1:, 1:]], -1).reshape(-1, 3), np.stack([o[:-1, :-1], o[1:, 1:], o[:-1, 1:]], -1).reshape(-1, 3)]), mat)
 
-    def solid(self, f, low, high, step, mat, keep=1.0, uv=None):
-        """The surface of a form, for organic shapes; `keep`: the share of triangles kept where it is smooth."""
+    def solid(self, f, low, high, step, mat, keep=1.0, uv=None, clip=False):
+        """The surface of a form, for organic shapes; `keep`: the share of triangles kept where it is smooth. `clip`: only the piece inside the box, cut off straight at its sides."""
         from skimage.measure import marching_cubes
-        step = step / self.detail ** .5; low, high = np.array(low, float), np.array(high, float); n = np.ceil((high - low) / step).astype(int) + 1; ax = [low[k] + np.arange(n[k]) * step for k in range(3)]
+        step = step / self.detail ** .5; low, high = np.minimum(low, high).astype(float), np.maximum(low, high).astype(float); n = np.ceil((high - low) / step).astype(int) + 1; ax = [low[k] + np.arange(n[k]) * step for k in range(3)]
         g = np.stack(np.meshgrid(*ax, indexing='ij'), -1).reshape(-1, 3); v = np.concatenate([f(c) for c in np.array_split(g, max(1, len(g) // 200000))]).reshape(n)
+        if v.min() >= 0 or v.max() <= 0: return   # too thin for so coarse a grid: not seen from there
         p, t, _, _ = marching_cubes(v, 0.0, spacing=(step,) * 3); p = p + low
         if keep * self.detail < 1: p, t = thin(p, t, keep * min(1, self.detail))
         for _ in range(3):   # settle on the form itself
             d = f(p); g = np.stack([f(p + np.eye(3)[k] * 1e-3) - f(p - np.eye(3)[k] * 1e-3) for k in range(3)], -1) / 2e-3; move = g * (d / np.maximum((g * g).sum(1), .05))[:, None]; p = p - move * np.minimum(1, step * .5 / np.maximum(np.linalg.norm(move, axis=1), 1e-9))[:, None]
+        if clip: p = np.clip(p, low, high)
         n = slope(f, p, 1e-3)
         if callable(mat):
             name = np.array(mat(p[t].mean(1)))

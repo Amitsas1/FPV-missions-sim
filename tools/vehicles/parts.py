@@ -5,12 +5,16 @@ from kit import *
 # name: colour, roughness, metal, and how much of: the car's own paint, clear coat, road dirt it takes, light of its own
 def mat(colour, rough, metal=0, paint=0, coat=0, dirt=.5, **k): return dict(colour=colour, rough=rough, metal=metal, paint=paint, coat=coat, dirt=dirt, **k)
 MATERIALS = {
-    'paint': mat(0xffffff, .42, .0, 1, 1, 1), 'inner paint': mat(0xb8b8b8, .55, 0, 1, .2, .8), 'black': mat(0x0b0b0c, .9, dirt=.3), 'under': mat(0x17150f, .95, dirt=1),
+    'paint': mat(0xffffff, .27, .0, 1, 1, 1), 'inner paint': mat(0xb8b8b8, .55, 0, 1, .2, .8), 'black': mat(0x0b0b0c, .9, dirt=.3), 'under': mat(0x17150f, .95, dirt=1),
     'plastic': mat(0x1b1c1e, .62, dirt=.8), 'rubber': mat(0x101011, .78, dirt=.35), 'tyre': mat(0x1a1a1b, .88, dirt=1), 'tread': mat(0x161616, .95, dirt=1.4),
     'chrome': mat(0xd9dbdc, .10, 1, dirt=.3), 'steel': mat(0x9a9c9e, .38, 1, dirt=.7), 'alloy': mat(0xb4b7ba, .34, 1, dirt=.8), 'cast': mat(0x4c4842, .7, .8, dirt=.8), 'white steel': mat(0xd8d6cf, .4, 0, 0, .5, 1),
-    'reflector': mat(0xeceae2, .22, .55, dirt=0), 'lens': mat(0xe9eef0, .05, 0, dirt=.15), 'bulb': mat(0xfff3d6, .2, dirt=0), 'amber': mat(0xd9630c, .14, 0, 0, 1, .2), 'red': mat(0x9c0a08, .14, 0, 0, 1, .2), 'white lens': mat(0xdedcd6, .16, 0, 0, 1, .2),
+    'led': mat(0xf4f6ff, .3, dirt=0), 'reflector': mat(0xeceae2, .22, .55, dirt=0), 'lens': mat(0xe9eef0, .05, 0, dirt=.15), 'bulb': mat(0xfff3d6, .2, dirt=0), 'amber': mat(0xd9630c, .14, 0, 0, 1, .2), 'red': mat(0x9c0a08, .14, 0, 0, 1, .2), 'white lens': mat(0xdedcd6, .16, 0, 0, 1, .2),
     'headliner': mat(0x8f897c, .95, dirt=0), 'card': mat(0x4a4238, .85, dirt=0), 'dash': mat(0x232120, .7, dirt=0), 'seat': mat(0x5c4f41, .92, dirt=0, cloth=1), 'carpet': mat(0x2a2622, 1, dirt=0), 'belt': mat(0x141414, .8, dirt=0),
-    'plate': mat(0xffffff, .38, dirt=.35, picture=1), 'printed': mat(0xffffff, .55, dirt=.2, picture=1), 'brass': mat(0xb58a3c, .3, 1, dirt=.1), 'wood': mat(0x94795a, .8, dirt=.4), 'blue': mat(0x1f4f86, .55, dirt=.6), 'canvas': mat(0x5d6148, .95, dirt=.6, cloth=1),
+    'plate': mat(0xffffff, .38, dirt=.35, picture=1), 'printed': mat(0xffffff, .55, dirt=.2, picture=2), 'brass': mat(0xb58a3c, .3, 1, dirt=.1), 'wood': mat(0x94795a, .8, dirt=.4), 'blue': mat(0x1f4f86, .55, dirt=.6), 'canvas': mat(0x5d6148, .95, dirt=.6, cloth=1),
+    'carbon': mat(0x1d1f22, .34, .1, dirt=.15, picture=3), 'copper': mat(0xb0602c, .35, .9, dirt=0), 'board': mat(0x14281f, .5, dirt=0), 'chip': mat(0x0c0c0e, .4, dirt=0), 'gold': mat(0xd2a24a, .3, 1, dirt=0),
+    'tint': mat(0xffffff, .5, 0, 1, 0, .1), 'anodised': mat(0xffffff, .28, .85, 1, 0, .1), 'red wire': mat(0xb81410, .5, dirt=0), 'yellow': mat(0xe0b012, .45, dirt=.1), 'light': mat(0xf4f6ff, .3, dirt=0),
+    'shell': mat(0xeceae5, .34, dirt=.35), 'grey shell': mat(0x7d8287, .45, dirt=.3), 'card box': mat(0xb59d80, .88, dirt=.3), 'tape': mat(0xa58f6c, .25, dirt=.1),
+    'jacket': mat(0xffffff, .88, 0, 2, 0, .15), 'jeans': mat(0x4a515e, .93, dirt=.3), 'skin': mat(0xb98563, .62, dirt=0), 'hair': mat(0x1c1613, .75, dirt=0), 'shoe': mat(0x26221f, .7, dirt=.6), 'sole': mat(0xcfcabd, .8, dirt=.6), 'glove': mat(0x1d1b1a, .75, dirt=.1), 'helmet': mat(0xffffff, .16, 0, 3, 0, .15), 'leather': mat(0x33241b, .5, dirt=.2),
     'glass': mat(0x0a1010, .03, 0, 0, 0, .5, glass=1), 'dark glass': mat(0x0b0e10, .05, 0, 0, 0, .5),
 }
 
