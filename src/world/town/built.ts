@@ -44,6 +44,12 @@ export interface RampSpec {
   colour: number;
 }
 
+/** For the corners of a piece of a round shape: which way the true surface faces, and its texture position in metres. */
+export interface Curve {
+  normals: number[][];
+  uvs: [number, number][];
+}
+
 /**
  * A flat shape that is only drawn (a roof slope, a window, a solar panel):
  * its corners in order round the edge, convex, and which way it faces.
@@ -55,6 +61,8 @@ export interface Poly {
   colour: number;
   /** Small decoration (see Part.detail). */
   detail?: boolean;
+  /** Part of a round shape: how each corner is lit and textured, so it looks smooth. */
+  curve?: Curve;
 }
 
 /**
@@ -85,8 +93,38 @@ export function emptyBuilt(): Built {
 }
 
 /** A flat shape, drawn only. */
-export function addPoly(out: Built, points: number[][], outward: readonly number[], colour: number, detail = false): void {
-  out.polys.push({ points, outward, colour, detail });
+export function addPoly(out: Built, points: number[][], outward: readonly number[], colour: number, detail = false, curve?: Curve): void {
+  out.polys.push({ points, outward, colour, detail, curve });
+}
+
+/**
+ * A round shape turned about an upright axis at (cx, cz), like a pot on a
+ * wheel: `profile` lists its outline as [radius, height], from the bottom up
+ * (or over a rim and back down inside). Smooth round, sharp at each corner of
+ * the outline. Drawn only.
+ */
+export function lathe(out: Built, cx: number, cz: number, profile: readonly (readonly [number, number])[], colour: number, sides = 24, detail = true): void {
+  const spin = (i: number): [number, number] => [Math.cos((2 * Math.PI * i) / sides), Math.sin((2 * Math.PI * i) / sides)];
+  let along = 0;
+  for (let k = 0; k + 1 < profile.length; k++) {
+    const [r0, y0] = profile[k];
+    const [r1, y1] = profile[k + 1];
+    const len = Math.hypot(r1 - r0, y1 - y0);
+    if (len < 1e-6) continue;
+    const [nr, ny] = [(y1 - y0) / len, (r0 - r1) / len];
+    const wide = Math.max(r0, r1) * 2 * Math.PI;
+    for (let i = 0; i < sides; i++) {
+      const at = (j: number, r: number, y: number): number[] => [cx + spin(j)[0] * Math.max(r, 1e-4), y, cz + spin(j)[1] * Math.max(r, 1e-4)];
+      const n = (j: number): number[] => [spin(j)[0] * nr, ny, spin(j)[1] * nr];
+      const u = (j: number): number => (-wide * j) / sides;
+      const m = n(i + 0.5);
+      addPoly(out, [at(i, r0, y0), at(i + 1, r0, y0), at(i + 1, r1, y1), at(i, r1, y1)], m, colour, detail, {
+        normals: [n(i), n(i + 1), n(i + 1), n(i)],
+        uvs: [[u(i), along], [u(i + 1), along], [u(i + 1), along + len], [u(i), along + len]],
+      });
+    }
+    along += len;
+  }
 }
 
 /** A box that is drawn and solid. */

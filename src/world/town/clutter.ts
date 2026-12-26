@@ -1,6 +1,7 @@
+import { cylinder } from './houses';
 import { type AABB, box } from '../collision';
 import type { Terrain } from '../terrain';
-import { type Built, type Wire, addBox, addPoly, emptyBuilt } from './built';
+import { type Built, type Wire, addBox, addPoly, lathe, emptyBuilt } from './built';
 import type { TownPiece } from './buildingGen';
 import { CAR_KINDS, CAR_PAINT, type CarKind, addCar, carSize } from './cars';
 import { FURNITURE, type FurnitureKind } from './furniture';
@@ -305,7 +306,7 @@ export function placeClutter(layout: TownLayout, land: Terrain, trees: Tree[]): 
       if (!offOtherRoads(ri, px, pz) || !free(px, pz, 0.4, { offRoad: 0.3 })) return;
       const { built, place } = piece(px, pz, dx, dz);
       const C = CLUTTER_COLOURS;
-      addBox(built, box(-0.13, -0.3, -0.13, 0.13, POLE.h, 0.13), C.pole);
+      cylinder(built, 0, -0.3, 0, 0.13, POLE.h + 0.3, C.pole, 10);
       addBox(built, box(-0.08, POLE.h - 0.03, -0.08, 0.08, POLE.h + 0.05, 0.08), C.pole);
       addBox(built, box(-POLE.arm - 0.1, POLE.wireY - 0.16, -0.05, POLE.arm + 0.1, POLE.wireY - 0.05, 0.05), C.arm);
       for (const ax of [-POLE.arm, POLE.arm]) addBox(built, box(ax - 0.035, POLE.wireY - 0.05, -0.035, ax + 0.035, POLE.wireY + 0.02, 0.035), C.arm, false);
@@ -535,7 +536,7 @@ export function placeClutter(layout: TownLayout, land: Terrain, trees: Tree[]): 
       const x = a[0] + (b[0] - a[0]) * t;
       const y = a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t);
       const z = a[2] + (b[2] - a[2]) * t;
-      lights.parts.push({ b: box(x - 0.035, y - 0.17, z - 0.035, x + 0.035, y - 0.05, z + 0.035), colour: C.bulb, solid: false, drawn: true, detail: true });
+      lathe(lights, x, z, [[0, y - 0.15], [0.037, y - 0.1], [0.012, y]], C.bulb, 6);
     }
   };
   if (cafe?.place) {

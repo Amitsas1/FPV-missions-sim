@@ -214,7 +214,7 @@ export class Produce {
       if (pieces.length) this.piles.push({ p: new THREE.Vector3(place.x,place.y,place.z), pieces });
       count += pieces.length;
     }
-    this.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0),
+    this.mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6),
       new THREE.MeshStandardNodeMaterial({ roughness: 0.59 }), count);
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;

@@ -1,3 +1,4 @@
+import type { Curve } from './built';
 import type { AABB } from '../collision';
 import type { RampSpec } from './built';
 import { type Place, placeDir, placePoint } from './place';
@@ -25,9 +26,14 @@ export interface WallSpec {
 }
 
 /** How a colour is drawn: which surface (material) and how many metres one texture copy covers. */
+/** What a face of the 'window' surface shows. */
+export type Fit = 'glass' | 'shutter' | 'door' | 'water';
+
 export interface Look {
   surface: number;
   tile: readonly [number, number];
+  /** Joinery: the picture is fitted to each face instead of repeating (see `fitted`). */
+  fit?: Fit;
 }
 
 const PLAIN: Look = { surface: 0, tile: [1, 1] };
@@ -90,22 +96,30 @@ export class MeshData {
   }
 
   /** Triangles (three corners each) sharing one normal and colour. */
-  private emit(corners: number[][], n: number[], colour: number): void {
+  private emit(corners: number[][], n: number[], colour: number, curve?: Curve): void {
     const pl = this.place;
     const world = pl ? corners.map((p) => placePoint(pl, p[0], p[1], p[2])) : corners;
     const wn = pl ? placeDir(pl, n[0], n[1], n[2]) : n;
     const centre = [0, 1, 2].map((k) => world.reduce((sum, p) => sum + p[k], 0) / world.length);
     const f = this.shade(centre, wn);
     const [r, g, b] = this.rgb(colour);
-    const { surface, tile } = this.look(colour);
+    const { surface, tile, fit } = this.look(colour);
+    const joinery = fit ? fitted(corners, n, world, fit) : null;
     const upright = Math.abs(n[1]) < 0.5;
     corners.forEach((p, i) => {
       const w = world[i];
       this.positions.push(w[0], w[1], w[2]);
-      this.normals.push(wn[0], wn[1], wn[2]);
+      const cn = !curve ? wn : pl ? placeDir(pl, curve.normals[i][0], curve.normals[i][1], curve.normals[i][2]) : curve.normals[i];
+      this.normals.push(cn[0], cn[1], cn[2]);
       const k = f * this.tint * (this.weather && upright ? weathering(p[1]) : 1);
+      if (joinery) {
+        if (fit === 'glass') this.colours.push(...joinery.colour);
+        else this.colours.push(r * k, g * k, b * k);
+        this.uvs.push(...joinery.uvs[i]);
+        return;
+      }
       this.colours.push(r * k, g * k, b * k);
-      const [u, v] = worldUV(p, n);
+      const [u, v] = curve ? curve.uvs[i] : worldUV(p, n);
       this.uvs.push(u / tile[0], v / tile[1]);
     });
     for (let i = 0; i < corners.length / 3; i++) this.surfaces.push(surface);
@@ -176,7 +190,7 @@ export class MeshData {
    * Any flat convex shape (corners in order round the edge), drawn as a fan
    * of triangles. Its winding is fixed so it faces `outward`.
    */
-  polygon(corners: number[][], outward: readonly number[], colour: number): void {
+  polygon(corners: number[][], outward: readonly number[], colour: number, curve?: Curve): void {
     if (corners.length < 3) return;
     // Newell's method: the normal of a flat polygon, from all its corners
     let n = [0, 0, 0];
@@ -192,9 +206,11 @@ export class MeshData {
     n = n.map((v) => v / len);
     const ordered = n[0] * outward[0] + n[1] * outward[1] + n[2] * outward[2] >= 0 ? corners : [...corners].reverse();
     if (ordered !== corners) n = n.map((v) => -v);
-    const tris: number[][] = [];
-    for (let i = 1; i + 1 < ordered.length; i++) tris.push(ordered[0], ordered[i], ordered[i + 1]);
-    this.emit(tris, n, colour);
+    const fan = <T>(list: T[]): T[] => {
+      const o = ordered === corners ? list : [...list].reverse();
+      return o.slice(1, -1).flatMap((_, i) => [o[0], o[i + 1], o[i + 2]]);
+    };
+    this.emit(fan(corners), n, colour, curve && { normals: fan(curve.normals), uvs: fan(curve.uvs) });
   }
 
   /** A sloped slab (garage ramp): sloped top and bottom, upright sides and ends. */
@@ -260,6 +276,26 @@ export class MeshData {
     this.face(w.t, -1, o.t0, flo, fhi, w.colour);
     this.face(w.t, 1, o.t1, flo, fhi, w.colour);
   }
+}
+
+/**
+ * Texture positions for a window, a shutter or a door: 0 to 1 across and up
+ * the face (seen from outside, left to right). Shutters are moved along by 2
+ * doors by 4 and water by 6, so one material can draw them all. A window's colour
+ * carries a random number and its size instead of a colour.
+ */
+function fitted(corners: number[][], n: number[], world: number[][], fit: Fit): { uvs: [number, number][]; colour: [number, number, number] } {
+  const flat = Math.abs(n[1]) > 0.5;
+  const at = corners.map((p): [number, number] => (flat ? [p[0], p[2]] : [p[0] * n[2] - p[2] * n[0], p[1]]));
+  const us = at.map((a) => a[0]);
+  const vs = at.map((a) => a[1]);
+  const u0 = Math.min(...us);
+  const v0 = Math.min(...vs);
+  const w = Math.max(...us) - u0 || 1;
+  const h = Math.max(...vs) - v0 || 1;
+  const shift = { glass: 0, shutter: 2, door: 4, water: 6 }[fit];
+  const luck = Math.abs(Math.sin(world[0][0] * 12.99 + world[0][1] * 78.23 + world[0][2] * 37.72) * 43758.55) % 1;
+  return { uvs: at.map(([u, v]) => [shift + (u - u0) / w, (v - v0) / h]), colour: [luck, Math.min(1, w / 4), Math.min(1, h / 4)] };
 }
 
 /**

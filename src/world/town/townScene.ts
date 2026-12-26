@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { FURNITURE_RANGE, type FurniturePiece, FurnitureView } from '../../render/furniture';
 import { roadGeometry } from '../../render/landscape';
-import { surfaceIndex, surfaceOf } from '../../render/surfaces';
+import { joineryOf, surfaceIndex, surfaceOf } from '../../render/surfaces';
 import { TerrainView } from '../../render/terrainView';
 import { TREE_DETAIL, TreeView } from '../../render/trees';
 import { shrubs } from '../../render/shrubs';
@@ -57,7 +57,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
     rgb,
     (hex) => {
       const s = surfaceOf(hex);
-      return { surface: surfaceIndex(s.name), tile: s.tile };
+      return { surface: surfaceIndex(s.name), tile: s.tile, fit: joineryOf(hex) };
     },
     shade,
   );
@@ -87,7 +87,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
     }
     for (const w of built.walls) data.wall(w);
     for (const r of built.ramps) data.ramp(r);
-    for (const q of built.polys) (q.detail ? details : data).polygon(q.points, q.outward, q.colour);
+    for (const q of built.polys) (q.detail && !joineryOf(q.colour) ? details : data).polygon(q.points, q.outward, q.colour, q.curve);
     for (const w of built.wires) {
       const pts = w.points.map((p) => placePoint(place, p[0], p[1], p[2]));
       for (let i = 0; i + 1 < pts.length; i++) {

@@ -1,4 +1,5 @@
-import { BELL, CHURCH_DOME, FLOOR_TILES, FLOOR_TILES_UP, LANDING_WOOD, PAVING_COLOURS, SLAB_COLOUR, STONE } from '../world/town/buildingGen';
+import type { Fit } from '../world/town/meshData';
+import { BELL, CHURCH_DOME, FLOOR_TILES, FLOOR_TILES_UP, LANDING_WOOD, PAVING_COLOURS, SLAB_COLOUR, STONE, WATER } from '../world/town/buildingGen';
 import { HOUSE_COLOURS as H } from '../world/town/houses';
 import { GARAGE_COLOURS } from '../world/town/garage';
 import { CAR_PAINT, CAR_TRIM } from '../world/town/cars';
@@ -11,12 +12,13 @@ import { ROOF_PALE, ROOF_TERRACOTTA, SPECIAL_COLOURS, WALL_COLOURS } from '../wo
 /**
  * What each surface of the town is made of (step 9).
  *
- * Every textured surface uses a greyscale photo "detail map" (average
+ * Every textured surface uses a photo "detail map" (grey, or keeping the
+ * scan's small colour differences;  average
  * brightness one half) multiplied by the surface's own colour, so each
  * house keeps its own plaster colour but gets real plaster grain, cracks
  * and stains. Plain surfaces (fabric, beds, cars) stay a flat colour.
  */
-export type SurfaceName = 'plain' | 'plaster' | 'stone' | 'roof' | 'paving' | 'asphalt' | 'concrete' | 'wood' | 'sandstone' | 'tiles' | 'glass' | 'carpaint' | 'canvas';
+export type SurfaceName = 'plain' | 'plaster' | 'stone' | 'roof' | 'paving' | 'asphalt' | 'concrete' | 'wood' | 'sandstone' | 'tiles' | 'glass' | 'carpaint' | 'canvas' | 'window';
 
 export interface Surface {
   name: SurfaceName;
@@ -31,19 +33,21 @@ export const SURFACES: readonly Surface[] = [
   { name: 'canvas', texture: 'concrete', tile: [1.9, 1.4], roughness: 1 },
   { name: 'plain', texture: null, tile: [1, 1], roughness: 0.85 },
   { name: 'plaster', texture: 'plaster', tile: [2.5, 2.5], roughness: 0.95 },
-  { name: 'stone', texture: 'stone', tile: [2.4, 1.2], roughness: 0.9 },
-  { name: 'roof', texture: 'roof', tile: [1.6, 1.6], roughness: 0.8 },
-  { name: 'paving', texture: 'paving', tile: [3, 1.5], roughness: 0.9 },
+  { name: 'stone', texture: 'stone', tile: [2.6, 2.6], roughness: 0.9 },
+  { name: 'roof', texture: 'roof', tile: [2.5, 2.5], roughness: 0.85 },
+  { name: 'paving', texture: 'paving', tile: [1.9, 1.9], roughness: 0.88 },
   { name: 'asphalt', texture: 'asphalt', tile: [4, 4], roughness: 0.95 },
   { name: 'concrete', texture: 'concrete', tile: [4, 2], roughness: 0.92 },
   { name: 'wood', texture: 'wood', tile: [2, 2], roughness: 0.7 },
-  { name: 'sandstone', texture: 'sandstone', tile: [2.2, 2.2], roughness: 0.92 },
+  { name: 'sandstone', texture: 'sandstone', tile: [3, 3], roughness: 0.92 },
   // patterned cement floor tiles: a coloured texture (made by tools/make-tiles.py), 4 x 4 tiles of 20 cm
   { name: 'tiles', texture: 'tiles', tile: [0.8, 0.8], roughness: 0.55 },
   // the church's coloured glass, glowing from inside (see TownLook)
   { name: 'glass', texture: null, tile: [1, 1], roughness: 0.3 },
   // cars' paint and windows: smooth, so they catch the sky
   { name: 'carpaint', texture: null, tile: [1, 1], roughness: 0.32 },
+  // windows (a room or curtains behind glass that mirrors the sky), shutters and doors (see TownLook.joinery)
+  { name: 'window', texture: null, tile: [1, 1], roughness: 0.07 },
 ];
 
 /** Index of a surface in SURFACES. */
@@ -102,12 +106,12 @@ export const SURFACE_ENTRIES: [number, SurfaceName][] = [
   [H.riser, 'concrete'],
   [CHURCH_DOME, 'concrete'],
   // doors and shutters
-  ...H.door.map((c) => [c, 'wood'] as [number, SurfaceName]),
-  ...H.shutter.map((c) => [c, 'wood'] as [number, SurfaceName]),
+  ...H.door.map((c) => [c, 'window'] as [number, SurfaceName]),
+  ...H.shutter.map((c) => [c, 'window'] as [number, SurfaceName]),
   // flat colours: glass, iron, water tanks, solar panels, air conditioners, awnings
-  [H.glass, 'plain'],
+  [H.glass, 'window'],
   ...H.frame.map((c) => [c, 'plain'] as [number, SurfaceName]),
-  [H.archGlass, 'plain'],
+  [H.archGlass, 'window'],
   [H.iron, 'plain'],
   [H.gold, 'plain'],
   [H.rebar, 'plain'],
@@ -139,6 +143,7 @@ export const SURFACE_ENTRIES: [number, SurfaceName][] = [
   ...H.laundry.map((c) => [c, 'plain'] as [number, SurfaceName]),
   ...CAR_PAINT.map((c) => [c, 'carpaint'] as [number, SurfaceName]),
   [CAR_TRIM.glass, 'carpaint'],
+  [WATER, 'window'],
   [CAR_TRIM.tyre, 'plain'],
   [CAR_TRIM.bumper, 'plain'],
   [CAR_TRIM.front, 'plain'],
@@ -177,3 +182,11 @@ export function surfaceOf(colour: number): Surface {
 
 /** Textures used only by the land (in public/textures, credited in CREDITS.md). */
 export const LAND_TEXTURES = ['grass', 'drystone', 'rock', 'ground'] as const;
+
+/** What a colour of the 'window' surface is part of: glass, a shutter, a door, or the fountain's water. */
+export function joineryOf(colour: number): Fit | undefined {
+  if (SURFACE_OF_COLOUR.get(colour) !== 'window') return undefined;
+  if (colour === WATER) return 'water';
+  if ((H.shutter as readonly number[]).includes(colour)) return 'shutter';
+  return (H.door as readonly number[]).includes(colour) ? 'door' : 'glass';
+}

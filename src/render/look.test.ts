@@ -116,7 +116,8 @@ describe('texture coordinates', () => {
     // (step 10's market stalls and light posts: about 4k)
     expect(data.triangles).toBeLessThan(64000);
     // (step 9d added the cars' wheels and lights, washing and satellite dishes: about 10k)
-    expect(details.triangles).toBeLessThan(110000);
+    // (round bulbs, corner stones, bands and arcade windows: about 10k)
+    expect(details.triangles).toBeLessThan(125000);
     (globalThis as { townTriangles?: number[] }).townTriangles = [data.triangles, details.triangles];
   });
 });

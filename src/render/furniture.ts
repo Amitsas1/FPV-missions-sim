@@ -100,6 +100,11 @@ export class FurnitureView {
         const m = material as THREE.MeshStandardMaterial;
         // indoors the sky light does not reach: as dark as the room's walls (see zones.ts)
         if (m.color && !isOutdoor(kind)) m.color.multiplyScalar(INDOOR_SHADE);
+        // the scanned boulder is reddish; the stones here are pale limestone
+        if (kind === 'rock') {
+          m.map = null;
+          m.color = new THREE.Color(0x9c9280);
+        }
         // the chandeliers' bulbs glow
         if (kind === 'chandelier' && /bulb/i.test(m.name)) {
           m.emissive = new THREE.Color(0xffe0b0);

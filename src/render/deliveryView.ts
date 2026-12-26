@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { type Deliveries, DELIVERY_SIZE } from '../world/town/deliveries';
 
 /** Colours of a delivery drone. */
@@ -18,8 +19,13 @@ const MOTOR = 0.4;
 const PROP = DELIVERY_SIZE.half - MOTOR;
 
 /** A box of size (sx, sy, sz) at (x, y, z), turned `yaw` about the up axis, in one colour. */
-function part(sx: number, sy: number, sz: number, x: number, y: number, z: number, colour: number, yaw = 0, round = false): THREE.BufferGeometry {
-  const g = round ? new THREE.CylinderGeometry(sx / 2, sx / 2, sy, 14) : new THREE.BoxGeometry(sx, sy, sz);
+function part(sx: number, sy: number, sz: number, x: number, y: number, z: number, colour: number, yaw = 0, shape: 'box' | 'soft' | 'tube' | 'ball' = 'box'): THREE.BufferGeometry {
+  const g =
+    shape === 'tube' ? new THREE.CylinderGeometry(sx / 2, sx / 2, sy, 18)
+    : shape === 'ball' ? new THREE.SphereGeometry(sx / 2, 16, 12)
+    : shape === 'soft' ? new RoundedBoxGeometry(sx, sy, sz, 3, Math.min(sx, sy, sz) * 0.42)
+    : new THREE.BoxGeometry(sx, sy, sz);
+  g.deleteAttribute('uv');
   if (yaw) g.rotateY(yaw);
   g.translate(x, y, z);
   const c = new THREE.Color().setHex(colour); // to the linear colours the renderer works in
@@ -36,25 +42,30 @@ export function deliveryGeometry(): THREE.BufferGeometry {
   const S = DELIVERY_SIZE;
   const parts: THREE.BufferGeometry[] = [
     // the shell, a lid, and an orange band round it
-    part(0.46, 0.13, 0.5, 0, 0, 0, C.shell),
-    part(0.36, 0.05, 0.4, 0, 0.09, 0, C.shell),
-    part(0.47, 0.035, 0.51, 0, -0.02, 0, C.stripe),
+    part(0.44, 0.15, 0.52, 0, 0, 0, C.shell, 0, 'soft'),
+    part(0.3, 0.1, 0.38, 0, 0.07, 0.02, C.shell, 0, 'soft'),
+    part(0.18, 0.03, 0.2, 0, 0.113, 0.04, C.arm, 0, 'soft'),
+    part(0.452, 0.03, 0.4, 0, -0.012, 0, C.stripe),
+    part(0.3, 0.03, 0.528, 0, -0.012, 0, C.stripe),
+    part(0.012, 0.14, 0.012, 0.09, 0.15, 0.2, C.arm, 0, 'tube'),
     // a camera at the front
-    part(0.1, 0.07, 0.06, 0, -0.03, -0.27, C.arm),
+    part(0.1, 0.07, 0.08, 0, -0.06, -0.24, C.arm, 0, 'soft'),
+    part(0.055, 0.055, 0.055, 0, -0.06, -0.275, C.prop, 0, 'ball'),
   ];
   for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
     const yaw = Math.atan2(sx, sz);
     const L = Math.hypot(MOTOR, MOTOR);
     // the arm out to the motor, the motor, an orange tip under it
-    parts.push(part(0.06, 0.05, L, (sx * MOTOR) / 2, 0.01, (sz * MOTOR) / 2, C.arm, yaw));
-    parts.push(part(0.12, 0.09, 0.12, sx * MOTOR, 0.06, sz * MOTOR, C.motor, 0, true));
-    parts.push(part(0.07, 0.04, 0.07, sx * MOTOR, -0.01, sz * MOTOR, C.stripe, 0, true));
+    parts.push(part(0.05, 0.036, L, (sx * MOTOR) / 2, 0.01, (sz * MOTOR) / 2, C.arm, yaw, 'soft'));
+    parts.push(part(0.1, 0.06, 0.1, sx * MOTOR, 0.055, sz * MOTOR, C.motor, 0, 'tube'));
+    parts.push(part(0.07, 0.04, 0.07, sx * MOTOR, -0.01, sz * MOTOR, C.stripe, 0, 'tube'));
+    parts.push(part(0.03, 0.05, 0.03, sx * MOTOR, 0.1, sz * MOTOR, C.arm, 0, 'tube'));
   }
   // two landing legs
   for (const sx of [-1, 1]) {
-    parts.push(part(0.03, 0.16, 0.03, sx * 0.2, -0.14, -0.15, C.arm));
-    parts.push(part(0.03, 0.16, 0.03, sx * 0.2, -0.14, 0.15, C.arm));
-    parts.push(part(0.035, 0.03, 0.5, sx * 0.2, S.bottom - 0.1, 0, C.arm));
+    parts.push(part(0.022, 0.16, 0.022, sx * 0.2, -0.14, -0.15, C.arm, 0, 'tube'));
+    parts.push(part(0.022, 0.16, 0.022, sx * 0.2, -0.14, 0.15, C.arm, 0, 'tube'));
+    parts.push(part(0.026, 0.026, 0.5, sx * 0.2, S.bottom - 0.1, 0, C.arm, 0, 'soft'));
   }
   // the hanger the parcel hangs from
   parts.push(part(0.03, 0.12, 0.03, 0, S.bottom - 0.06, 0, C.arm));

@@ -89,6 +89,8 @@ export interface TownLayout {
   buildings: BuildingSpec[];
   paving: Paving[];
   props: Prop[];
+  /** The fountain in the middle of the square: where its middle is (see `fountain` in buildingGen.ts). */
+  fountain: { x: number; z: number };
   /** Flat plots cut into the hillside: the square and one per building. */
   pads: Pad[];
   roads: Road[];
@@ -97,11 +99,11 @@ export interface TownLayout {
 
 /** Plaster colours of the village's houses: white, cream, beige, a little peach and grey. */
 export const WALL_COLOURS = [0xf3efe6, 0xece2cc, 0xe4d3b4, 0xf0dcc4, 0xd8d5cd, 0xe8dcc8, 0xd9c7a8, 0xf1e6d2];
-export const ROOF_TERRACOTTA = 0xb4634a;
+export const ROOF_TERRACOTTA = 0xc05f3c;
 export const ROOF_PALE = 0xd6cbb8;
 /** Colours of the named buildings and props. */
 export const SPECIAL_COLOURS = {
-  church: 0xefe6d2,
+  church: 0xe9ddc4,
   tower: 0xd9c4a0,
   garage: 0xaaa69f,
   fountain: 0xd2c6ae,
@@ -436,16 +438,11 @@ export function buildVillage(): { layout: TownLayout; land: Terrain } {
     if (ground.roadGap(x, z) > 8 && fits(b, PLOT.margin) && steadyGround(ground, b)) add(b, PLOT.margin);
   }
 
-  const stone = SPECIAL_COLOURS.fountain;
   const layout: TownLayout = {
     buildings,
     paving: [{ kind: 'square', x0: -S, z0: -S, x1: S, z1: S }],
-    props: [
-      // fountain in the middle of the square
-      { x0: -3.5, y0: 0, z0: -3.5, x1: 3.5, y1: 0.7, z1: 3.5, colour: stone },
-      { x0: -0.6, y0: 0.7, z0: -0.6, x1: 0.6, y1: 2.6, z1: 0.6, colour: stone },
-      { x0: -1.4, y0: 2.6, z0: -1.4, x1: 1.4, y1: 2.9, z1: 1.4, colour: stone },
-    ],
+    props: [],
+    fountain: { x: 0, z: 0 },
     pads,
     roads,
     // south side of the square, facing north: the church and the bell tower ahead

@@ -1,5 +1,5 @@
 import { type AABB, box, toLocal } from '../collision';
-import { type Built, addBox, addPoly } from './built';
+import { type Built, addBox, addPoly, type Curve } from './built';
 import type { BuildingSpec, Side } from './layout';
 import { ROOF_PALE, ROOF_TERRACOTTA } from './layout';
 import { placeTurn } from './place';
@@ -126,7 +126,7 @@ function wallRect(out: Built, f: Face, s0: number, s1: number, y0: number, y1: n
 }
 
 /** A ledge on a wall (a sill, a rail): its front and its top, which is all you see of it. */
-function ledge(out: Built, f: Face, s0: number, s1: number, y0: number, y1: number, d: number, colour: number): void {
+export function ledge(out: Built, f: Face, s0: number, s1: number, y0: number, y1: number, d: number, colour: number): void {
   wallRect(out, f, s0, s1, y0, y1, d, colour);
   addPoly(out, [f.at(s0, y1, 0), f.at(s1, y1, 0), f.at(s1, y1, d), f.at(s0, y1, d)], [0, 1, 0], colour, true);
 }
@@ -148,7 +148,7 @@ function wallArch(out: Built, f: Face, s0: number, s1: number, y0: number, y1: n
   const r = (s1 - s0) / 2;
   const spring = y1 - r;
   const pts = [f.at(s0, y0, d), f.at(s1, y0, d)];
-  const steps = 4;
+  const steps = 10;
   for (let i = 0; i <= steps; i++) {
     const a = (Math.PI * i) / steps;
     pts.push(f.at(s0 + r + r * Math.cos(a), spring + r * Math.sin(a), d));
@@ -176,6 +176,24 @@ function tracery(out: Built, f: Face, s0: number, s1: number, y0: number, y1: nu
     const e = r * 0.97;
     addPoly(out, [f.at(sc + ox, spring + oy, d), f.at(sc - ox, spring - oy, d), f.at(sc + c * e - ox, spring + sn * e - oy, d), f.at(sc + c * e + ox, spring + sn * e + oy, d)], f.out, colour, true);
   }
+}
+
+/** A plain window with a frame and a bar down the middle; `s` is its centre along the wall. */
+export function casement(out: Built, f: Face, s: number, w: number, y: number, h: number, frame: number): void {
+  const fw = 0.07;
+  wallRect(out, f, s - w / 2, s + w / 2, y, y + h, 0.02, frame);
+  wallRect(out, f, s - w / 2 + fw, s + w / 2 - fw, y + fw, y + h - fw, 0.03, HOUSE_COLOURS.glass);
+  wallRect(out, f, s - 0.03, s + 0.03, y + fw, y + h - fw, 0.035, frame);
+}
+
+/** A tall arched window in a dressed stone frame, with folded-back shutters and a sill. */
+export function archedWindow(out: Built, f: Face, s: number, w: number, y: number, h: number, shutter: number): void {
+  const C = HOUSE_COLOURS;
+  wallArch(out, f, s - w / 2 - 0.16, s + w / 2 + 0.16, y, y + h + 0.16, 0.02, C.dressed);
+  wallArch(out, f, s - w / 2, s + w / 2, y, y + h, 0.03, C.archGlass);
+  tracery(out, f, s - w / 2, s + w / 2, y, y + h, 0.045, C.frame[1]);
+  for (const k of [-1, 1]) wallRect(out, f, s + k * (w * 0.75 + 0.2) - w / 4, s + k * (w * 0.75 + 0.2) + w / 4, y, y + h - w / 2, 0.05, shutter);
+  ledge(out, f, s - w / 2 - 0.25, s + w / 2 + 0.25, y - 0.12, y, 0.14, C.dressed);
 }
 
 /** A box sticking out of a wall: s0..s1 along it, y0..y1 up, d0..d1 out. */
@@ -264,9 +282,13 @@ export function cylinder(out: Built, cx: number, y0: number, cz: number, r: numb
     const a = (2 * Math.PI * i) / sides;
     return [cx + r * Math.cos(a), y, cz + r * Math.sin(a)];
   };
+  const side = (i: number): number[] => [Math.cos((2 * Math.PI * i) / sides), 0, Math.sin((2 * Math.PI * i) / sides)];
   for (let i = 0; i < sides; i++) {
     const a = (2 * Math.PI * (i + 0.5)) / sides;
-    addPoly(out, [pt(i, y0), pt(i + 1, y0), pt(i + 1, y0 + h), pt(i, y0 + h)], [Math.cos(a), 0, Math.sin(a)], colour, true);
+    addPoly(out, [pt(i, y0), pt(i + 1, y0), pt(i + 1, y0 + h), pt(i, y0 + h)], [Math.cos(a), 0, Math.sin(a)], colour, true, {
+      normals: [side(i), side(i + 1), side(i + 1), side(i)],
+      uvs: [[i, 0], [i + 1, 0], [i + 1, h], [i, h]],
+    });
   }
   addPoly(out, Array.from({ length: sides }, (_, i) => pt(i, y0 + h)), [0, 1, 0], colour, true);
   out.parts.push({ b: box(cx - r, y0, cz - r, cx + r, y0 + h, cz + r), colour, solid: true, drawn: false });
@@ -705,10 +727,7 @@ export function houseParts(spec: BuildingSpec, out: Built): void {
           wallArch(out, face, s - winW / 2, s + winW / 2, sill, sill + winH, 0.02, C.frame[1]);
           wallArch(out, face, s - winW / 2 + fw, s + winW / 2 - fw, sill + fw, sill + winH - fw, 0.03, C.glass);
         } else {
-          wallRect(out, face, s - winW / 2, s + winW / 2, sill, sill + winH, 0.02, frame);
-          wallRect(out, face, s - winW / 2 + fw, s + winW / 2 - fw, sill + fw, sill + winH - fw, 0.03, C.glass);
-          // a mullion down the middle
-          wallRect(out, face, s - 0.03, s + 0.03, sill + fw, sill + winH - fw, 0.035, frame);
+          casement(out, face, s, winW, sill, winH, frame);
         }
         // a sill under it
         ledge(out, face, s - winW / 2 - 0.1, s + winW / 2 + 0.1, sill - 0.08, sill, 0.1, C.dressed);
@@ -828,11 +847,11 @@ function railing(out: Built, face: Face, s0: number, s1: number, y: number, dept
 }
 
 /**
- * The church's dome: a twelve-sided drum on the roof with a dome on top.
- * Drawn as rings of flat faces, solid as a stack of boxes.
+ * The church's dome: a round drum on the roof with a dome on top. Drawn as
+ * many small flat faces (so it looks round), solid as a stack of boxes.
  */
 export function churchDome(out: Built, cx: number, cz: number, y: number, r: number, colour: number, roof: number): void {
-  const sides = 12;
+  const sides = 40;
   const ring = (rad: number, h: number): number[][] =>
     Array.from({ length: sides }, (_, i) => {
       const a = (2 * Math.PI * i) / sides;
@@ -840,22 +859,33 @@ export function churchDome(out: Built, cx: number, cz: number, y: number, r: num
     });
   const drum = 2.4;
   const rings = [ring(r, y), ring(r, y + drum)];
-  const steps = 4;
-  for (let k = 1; k <= steps; k++) {
-    const a = (Math.PI / 2) * (k / steps);
-    rings.push(ring(r * Math.cos(a) + (k === steps ? 0.0001 : 0), y + drum + r * 0.85 * Math.sin(a)));
+  const bands = 12;
+  for (let k = 1; k <= bands; k++) {
+    const a = (Math.PI / 2) * (k / bands);
+    rings.push(ring(r * Math.cos(a) + (k === bands ? 0.0001 : 0), y + drum + r * 0.85 * Math.sin(a)));
   }
+  // lit as one smooth surface; the stone runs round it in metres
+  const curve = (k: number, i: number): Curve => {
+    const normal = (ring: number, side: number): number[] => {
+      const a = (2 * Math.PI * side) / sides;
+      const lift = k === 0 ? 0 : (Math.PI / 2) * ((ring - 1) / bands);
+      return [Math.cos(a) * Math.cos(lift), Math.sin(lift), Math.sin(a) * Math.cos(lift)];
+    };
+    const at = (ring: number, side: number): [number, number] => [(-2 * Math.PI * r * side) / sides, ring === 0 ? y : y + drum + (r * (ring - 1) * 1.45) / bands];
+    return { normals: [normal(k, i), normal(k, i + 1), normal(k + 1, i + 1), normal(k + 1, i)], uvs: [at(k, i), at(k, i + 1), at(k + 1, i + 1), at(k + 1, i)] };
+  };
   for (let k = 0; k + 1 < rings.length; k++) {
     const lo = rings[k];
     const hi = rings[k + 1];
     for (let i = 0; i < sides; i++) {
       const j = (i + 1) % sides;
       const a = (2 * Math.PI * (i + 0.5)) / sides;
-      const up = k === 0 ? 0 : 0.3 + k * 0.3;
-      addPoly(out, [lo[i], lo[j], hi[j], hi[i]], [Math.cos(a), up, Math.sin(a)], k === 0 ? colour : roof);
+      const up = k === 0 ? 0 : 0.1 + k * 0.12;
+      addPoly(out, [lo[i], lo[j], hi[j], hi[i]], [Math.cos(a), up, Math.sin(a)], k === 0 ? colour : roof, false, curve(k, i));
     }
   }
   // solid: the drum, then shrinking boxes up the dome
+  const steps = 4;
   const inner = r * 0.92;
   out.parts.push({ b: box(cx - inner, y, cz - inner, cx + inner, y + drum, cz + inner), colour, solid: true, drawn: false });
   for (let k = 0; k < steps; k++) {

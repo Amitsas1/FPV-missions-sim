@@ -48,14 +48,17 @@ describe('village clutter', () => {
 
   it('hangs strings of (switched off) bulbs over the café terrace and the square, high enough to fly under', () => {
     expect(count('lightPost')).toBeGreaterThanOrEqual(7);
-    const bulbs = clutter.pieces.flatMap((p) => p.built.parts).filter((q) => q.colour === CLUTTER_COLOURS.bulb);
-    expect(bulbs.length).toBeGreaterThan(150);
+    const bulbs = clutter.pieces.flatMap((p) => p.built.polys).filter((q) => q.colour === CLUTTER_COLOURS.bulb);
+    expect(bulbs.length).toBeGreaterThan(150 * 12);
+    // drawn only: nothing solid hangs there
+    expect(clutter.pieces.flatMap((p) => p.built.parts).some((q) => q.colour === CLUTTER_COLOURS.bulb)).toBe(false);
     for (const b of bulbs) {
       expect(b.detail).toBe(true);
-      expect(b.solid).toBe(false);
-      expect(b.b.min.y - land.surface(b.b.min.x, b.b.min.z), 'bulb height').toBeGreaterThan(3);
-      // on the square or by the café, nowhere near the start
-      expect(Math.abs(b.b.min.x) < SQUARE_HALF + 5 && Math.abs(b.b.min.z) < SQUARE_HALF + 5).toBe(true);
+      for (const [x, y, z] of b.points) {
+        expect(y - land.surface(x, z), 'bulb height').toBeGreaterThan(3);
+        // on the square or by the café, nowhere near the start
+        expect(Math.abs(x) < SQUARE_HALF + 5 && Math.abs(z) < SQUARE_HALF + 5).toBe(true);
+      }
     }
   });
 

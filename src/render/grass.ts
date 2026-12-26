@@ -24,8 +24,8 @@ const CELL = 7;
 const REACH = 5;
 const SIDE = 2 * REACH + 1;
 /** Tufts per square. */
-const TUFTS = 300;
-const BLADES = 7;
+const TUFTS = 330;
+const BLADES = 6;
 
 /** One tuft: curved blades leaning out from the middle, and one flower (hidden unless the tuft has it). */
 function tuft(): THREE.BufferGeometry {
@@ -58,8 +58,8 @@ function tuft(): THREE.BufferGeometry {
     const a = (i / 6) * Math.PI * 2;
     p.push(Math.cos(a) * 0.03, 1.06, Math.sin(a) * 0.03);
     extra.push(1, 0, 0, 1);
-    index.push(k, k + 1 + ((i + 1) % 6), k + 1 + i);
   }
+  for (let i = 1; i < 5; i++) index.push(k + 1, k + 2 + i, k + 1 + i);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(p.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
@@ -74,6 +74,9 @@ export class GrassView {
   private readonly kind: THREE.InstancedBufferAttribute;
   /** Which square of land each part of the buffer holds. */
   private readonly held: string[] = [];
+  /** The tufts of each square, eight numbers each (`spot`, then `kind`); only these are sent to be drawn. */
+  private readonly planted: Float32Array[] = [];
+  private packedAt = '';
   private readonly buildings: Buildings;
   private readonly lush = new Noise2D(811);
   private readonly flowers = new Noise2D(377);
@@ -148,24 +151,55 @@ export class GrassView {
           const key = `${i},${j}`;
           if (this.held[slot] === key) continue;
           this.held[slot] = key;
-          this.plant(i, j, slot);
+          this.planted[slot] = this.plant(i, j);
+          this.packedAt = '';
           budget--;
         }
       }
     }
+    if (this.packedAt !== `${ci},${cj}`) this.pack(ci, cj);
+    this.packedAt = `${ci},${cj}`;
   }
 
-  private plant(i: number, j: number, slot: number): void {
+  /** Puts the tufts of the squares in reach one after another at the front of the buffer. */
+  private pack(ci: number, cj: number): void {
+    const spots = this.spot.array as Float32Array;
+    const kinds = this.kind.array as Float32Array;
+    let n = 0;
+    for (let di = -REACH; di <= REACH; di++) {
+      for (let dj = -REACH; dj <= REACH; dj++) {
+        // the corners of the block are out of reach from anywhere in the middle square
+        if (Math.hypot(Math.max(0, Math.abs(di) - 1), Math.max(0, Math.abs(dj) - 1)) >= REACH) continue;
+        const [i, j] = [ci + di, cj + dj];
+        const slot = (((i % SIDE) + SIDE) % SIDE) * SIDE + (((j % SIDE) + SIDE) % SIDE);
+        if (this.held[slot] !== `${i},${j}`) continue;
+        const a = this.planted[slot];
+        for (let o = 0; o < a.length; o += 8, n++) {
+          for (let k = 0; k < 4; k++) {
+            spots[n * 4 + k] = a[o + k];
+            kinds[n * 4 + k] = a[o + 4 + k];
+          }
+        }
+      }
+    }
+    (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.max(1, n);
+    if (n === 0) this.spot.setXYZW(0, 0, -999, 0, 0);
+    for (const buffer of [this.spot, this.kind]) {
+      buffer.clearUpdateRanges();
+      buffer.addUpdateRange(0, Math.max(1, n) * 4);
+      buffer.needsUpdate = true;
+    }
+  }
+
+  private plant(i: number, j: number): Float32Array {
     const rand = random((i * 73856093) ^ (j * 19349663));
     const { land } = this;
-    const from = slot * TUFTS;
+    const out: number[] = [];
     for (let k = 0; k < TUFTS; k++) {
       const x = (i + rand()) * CELL;
       const z = (j + rand()) * CELL;
       const luck = rand();
       const turn = rand() * 6.283;
-      const o = from + k;
-      this.spot.setXYZW(o, 0, -999, 0, 0);
       const lush = this.lush.fbm(x / 11, z / 11, 2) * 0.5 + 0.5;
       const dust = land.dust(x, z);
       if (luck > 0.25 + 0.95 * lush || dust > 0.2 + 0.45 * rand() * lush + 0.25 * luck) continue;
@@ -177,13 +211,10 @@ export class GrassView {
       // only the odd tuft roots between a wall's stones
       if (slope > 0.55 && luck > 0.07) continue;
       const height = (0.10 + 0.24 * lush * lush + 0.10 * rand()) * (slope > 0.2 ? 1.35 : 1) * (1 - 0.45 * dust);
-      this.spot.setXYZW(o, x, y - 0.015, z, height);
       const patch = this.flowers.fbm(x / 17, z / 17, 2);
       const flower = patch > 0.16 && rand() < 0.20 ? 1 : patch < -0.18 && rand() < 0.16 ? 2 : rand() < 0.02 ? 3 : 0;
-      this.kind.setXYZW(o, turn, Math.max(0, rand() * 1.15 - 0.55 * lush - 0.25), flower, 0.9 + rand() * 0.9);
+      out.push(x, y - 0.015, z, height, turn, Math.max(0, rand() * 1.15 - 0.55 * lush - 0.25), flower, 0.9 + rand() * 0.9);
     }
-    this.spot.addUpdateRange(from * 4, TUFTS * 4);
-    this.kind.addUpdateRange(from * 4, TUFTS * 4);
-    this.spot.needsUpdate = this.kind.needsUpdate = true;
+    return new Float32Array(out);
   }
 }
