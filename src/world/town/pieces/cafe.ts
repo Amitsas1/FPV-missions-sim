@@ -1275,7 +1275,8 @@ const bottleRack: Maker = ({ m, w, d, h, solid, rnd }) => {
           const o: P2 = part === 3 ? [cx, cy + off] : part === 1 ? [x0 + e, y0 + e * slope + off] : [x0 + bw - e, y0 + e * slope + off];
           for (let p = -8; p <= 8; p++) for (let q = -8; q <= 8; q++) spots.push([o[0] + u[0] * p + v[0] * q, o[1] + u[1] * p + v[1] * q]);
         }
-        const ok = spots.filter(([x, y]) => fits(x, y)).sort((p, q) => p[1] - q[1] || p[0] - q[0]);
+        // (those of one row are level, whatever the last digit of their heights says)
+        const ok = spots.filter(([x, y]) => fits(x, y)).sort((p, q) => Math.round((p[1] - q[1]) * 1e4) || p[0] - q[0]);
         const lying = ok.slice(0, Math.max(1, Math.round(ok.length * level[part] * 0.6)));
         for (const [x, y] of lying) end(x, y, !lying.some(([p, q]) => q > y + 0.01 && q < y + 2.1 * r && Math.abs(p - x) < 2.1 * r));
       });

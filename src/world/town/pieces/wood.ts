@@ -206,7 +206,8 @@ function spin(m: RoomMesh, c: P3, axis: P3, profile: readonly P2[], f: Finish, s
     const soft = (o: number): P2 => {
       if (opt.flat || o < 0 || o + 1 >= profile.length) return own;
       const q = seg(o);
-      if (q[0] * own[0] + q[1] * own[1] < 0.5) return own;
+      // (a hair under: an edge of exactly 60 degrees must not turn on the last digit of a sine, which browsers do not agree on)
+      if (q[0] * own[0] + q[1] * own[1] < 0.499) return own;
       const l = Math.hypot(q[0] + own[0], q[1] + own[1]);
       return [(q[0] + own[0]) / l, (q[1] + own[1]) / l];
     };

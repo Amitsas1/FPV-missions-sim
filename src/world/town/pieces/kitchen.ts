@@ -1,4 +1,4 @@
-import { type Finish, type Layer, type P2, type P3, RoomMesh, finish } from '../rooms';
+import { type Finish, type Layer, type P2, type P3, RoomMesh, SMALL, finish } from '../rooms';
 import { type Print, print, wrap } from './parts';
 import type { Maker, Piece } from './piece';
 
@@ -154,9 +154,6 @@ const unit = (p: P3): V3 => {
   return [p[0] / l, p[1] / l, p[2] / l];
 };
 
-/** From this on (both ways) a flat face has its own place on the picture of the light, as in rooms.ts. */
-const BIG = 0.24;
-
 interface Skin {
   /** The rings are not closed: nothing is drawn from the last point to the first (a back against a wall). */
   open?: boolean;
@@ -177,7 +174,7 @@ function lid(m: RoomMesh, ring: readonly P3[], out: P3, f: Finish, o: Skin, row:
   const low = [Math.min(...flat.map((q) => q[0])), Math.min(...flat.map((q) => q[1]))];
   const [w, h] = [Math.max(...flat.map((q) => q[0])) - low[0], Math.max(...flat.map((q) => q[1])) - low[1]];
   const uv = o.uv ? ring.map((p, k) => (o.uv as NonNullable<Skin['uv']>)(p, row, k)) : flat.map(([s, t]): [number, number] => (o.upright ? [t, s] : [s, t]));
-  const big = !o.loose && Math.min(w, h) >= BIG;
+  const big = !o.loose && Math.min(w, h) >= SMALL;
   m.face([...ring], out, f, uv, 'fit', big ? m.chart(w, h) : null, big ? flat.map(([s, t]): [number, number] => [s - low[0], t - low[1]]) : []);
 }
 
@@ -211,7 +208,8 @@ function loft(m: RoomMesh, rings: readonly (readonly P3[])[], f: Finish, o: Skin
           for (const kk of [k - 1, k]) {
             const s = o.open ? kk : (kk + segs) % segs;
             const l = lean[bb]?.[s];
-            if (l && dot(unit(l), own) > 0.5) sum = plus(sum, l);
+            // (a hair under: an edge of exactly 60 degrees must not turn on the last digit of a sine, which browsers do not agree on)
+            if (l && dot(unit(l), own) > 0.499) sum = plus(sum, l);
           }
         }
         return unit(sum);
@@ -225,7 +223,7 @@ function loft(m: RoomMesh, rings: readonly (readonly P3[])[], f: Finish, o: Skin
       // (at a pole two corners are one)
       const c = cells.filter((q, k) => size(sub(q.p, cells[(k + 3) % 4].p)) > 1e-6);
       if (c.length < 3) continue;
-      const big = !o.loose && Math.min(wide[i], high[b]) >= BIG;
+      const big = !o.loose && Math.min(wide[i], high[b]) >= SMALL;
       m.face(c.map((q) => q.p), own, f, c.map((q) => q.uv), 'fit', big ? m.chart(wide[i], high[b]) : null, big ? c.map((q) => q.st) : [], c.map((q) => q.n));
     }
   }
@@ -302,10 +300,12 @@ function panelled(m: RoomMesh, x0: number, x1: number, y0: number, y1: number, z
 function bent(path: readonly P3[], r: number, k = 3): P3[] {
   return path.flatMap((p, i): P3[] => {
     if (i === 0 || i === path.length - 1) return [p];
-    const [a, b] = [unit(sub(path[i - 1], p)), unit(sub(path[i + 1], p))];
+    const [to, on] = [sub(path[i - 1], p), sub(path[i + 1], p)];
+    const [a, b] = [unit(to), unit(on)];
     return Array.from({ length: k + 1 }, (_, q): P3 => {
       const t = q / k;
-      const [s0, s1] = [(1 - t) ** 2 * r, t ** 2 * r];
+      // (no more than there is of the bar: it would run past its own end and back)
+      const [s0, s1] = [(1 - t) ** 2 * Math.min(r, size(to)), t ** 2 * Math.min(r, size(on))];
       return [p[0] + a[0] * s0 + b[0] * s1, p[1] + a[1] * s0 + b[1] * s1, p[2] + a[2] * s0 + b[2] * s1];
     });
   });

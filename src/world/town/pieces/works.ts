@@ -102,7 +102,8 @@ function skin(m: RoomMesh, rows: readonly (readonly P3[])[], f: Finish, uv: (i: 
   const way = rows.slice(1).map((_, j) =>
     rows[0].map((_c, i) => {
       const [a, b] = [round(j, i), round(j + 1, i)];
-      return unit(cross(sub(rows[j + 1][i], rows[j][i]), Math.hypot(...a) > Math.hypot(...b) ? a : b));
+      // (the wider of the two; as wide as each other, always the first)
+      return unit(cross(sub(rows[j + 1][i], rows[j][i]), Math.hypot(...a) > Math.hypot(...b) - 1e-6 ? a : b));
     }),
   );
   const normal = (j: number, i: number, other: number): P3 => {

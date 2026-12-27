@@ -129,8 +129,10 @@ export class Kit {
     this.mesh.plane(at(s0, o.y0), back, [0, 0, top - o.y0], u, sides, { uv0: [s0, o.y0] });
     this.mesh.plane(at(s1, o.y0, 1), [-back[0], -back[1], 0], [0, 0, top - o.y0], [-u[0], -u[1], 0], sides, { uv0: [s1 - d, o.y0] });
     if (sill) {
-      const [p, q] = [at(s0, o.y0), at(s1, o.y0, 1)];
-      this.flat({ a0: Math.min(p[0], q[0]), a1: Math.max(p[0], q[0]), b0: Math.min(p[1], q[1]), b1: Math.max(p[1], q[1]) }, o.y0, 1, sill, []);
+      // (it lies over the floors at both ends by a hair: edge to edge, daylight would show between them in bright dots)
+      const lap = 0.004 / d;
+      const [p, q] = [at(s0, o.y0, -lap), at(s1, o.y0, 1 + lap)];
+      this.flat({ a0: Math.min(p[0], q[0]), a1: Math.max(p[0], q[0]), b0: Math.min(p[1], q[1]), b1: Math.max(p[1], q[1]) }, o.y0 + 0.0006, 1, sill, []);
     }
     if (!o.rise) {
       this.mesh.plane(at(s0, o.y1), [u[0] * o.w, u[1] * o.w, 0], back, [0, 0, -1], sides);

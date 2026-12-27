@@ -122,7 +122,9 @@ function stairsDown(k: Kit, c: Cellar, w: Well, b0: number): void {
   const end = a1 + (WELL.foot - 1) * WELL.going;
   flight(k, { a: end, b: b0, y: y0, way: [-1, 0], over: [0, 1], width: foot - b0, steps: WELL.foot, rise, going: WELL.going, open: 'far' }, TREAD, RISER, ROUGH);
   const e = a1 - 0.035;
-  railing(k, [[end - 0.03, foot - 0.035, y0 + rise], [e, foot - 0.035, ly + 0.02], [e, w.gallery - 0.02, 0]], 0.9, HANDRAIL);
+  // (two rails on one post: at the corner the long flight's first step is already a step higher)
+  railing(k, [[end - 0.03, foot - 0.035, y0 + rise], [e, foot - 0.035, ly]], 0.9, HANDRAIL);
+  railing(k, [[e, foot - 0.035, ly + rise - 0.02], [e, w.gallery - 0.02, 0]], 0.9, HANDRAIL);
 }
 
 /** One long vault over a room, along a; `line`: its curve across, [b, y]. */
@@ -304,19 +306,21 @@ export function cellarPassage(k: Kit, c: Cellar): void {
   const back: P3 = [-way[0], -way[1], 0];
 
   // the paving (the cellar's own slabs run on out of the door), steps up from it, and a sill where it ends
-  const steps = c.steps ?? [[end - 0.3, y] as const];
-  const [a0, a1, b0, b1] = span(0, steps[0][0], -half, half);
+  const steps = c.steps ?? [[end - 0.3, y + 0.002] as const];
+  // (it runs on a little under the sill, or one could see down between them)
+  const [a0, a1, b0, b1] = span(0, steps[0][0] + 0.03, -half, half);
   k.floor({ a0, a1, b0, b1, y0: y, y1: 0 }, FLAGS);
   k.solid(...span(0, end, -half - t, half + t), y - 1, y);
   const thick = 0.05;
   steps.forEach(([d, top], i) => {
     const before = i ? steps[i - 1][1] : y;
     const to = i + 1 < steps.length ? steps[i + 1][0] : end + 0.02;
-    if (top > before) {
+    const up = top - before > thick;
+    if (up) {
       mesh.plane([...P(d, -half), before], across, [0, 0, top - thick - before], back, RISER);
       k.solid(...span(d, end, -half, half), before, top);
     }
-    mesh.box(...span(top > before ? d - 0.02 : d, to, -half, half), top - thick, top, TREAD, { bevel: 0.012, layer: 'shell' });
+    mesh.box(...span(up ? d - 0.02 : d, to, -half, half), top - thick, top, TREAD, { bevel: 0.012, layer: 'shell' });
   });
   // (the ground outside lies lower, by up to a step)
   const last = steps[steps.length - 1][1] - thick;

@@ -107,8 +107,8 @@ export interface RoomFace {
   st: [number, number][];
 }
 
-/** Faces with less than this to a side are lit by the air around them, metres. */
-const SMALL = 0.24;
+/** Faces with less than this to a side are lit by the air around them, metres. (A hair under 24 cm: whether something just that wide counts must not turn on its last digit.) */
+export const SMALL = 0.2399;
 /** Slivers no higher than this are left out, metres: too thin to see, they glint through what is in front of them. */
 const SLIVER = 0.0005;
 /** Points lie on a grid this fine (1/65536 m, which a 32-bit number holds exactly), so a corner worked out in two ways is one corner. */
@@ -389,8 +389,8 @@ export class RoomMesh {
           const other = at === k ? k - 1 : k + 1;
           if (other < 0 || other + 1 >= profile.length) return flat;
           const o = normalOf(other);
-          // (a real edge stays an edge)
-          if (o[0] * flat[0] + o[1] * flat[1] < 0.5) return flat;
+          // (a real edge stays an edge; one of exactly 60 degrees must not turn on the last digit of a sine, which browsers do not agree on)
+          if (o[0] * flat[0] + o[1] * flat[1] < 0.499) return flat;
           const l = norm(o[0] + flat[0], o[1] + flat[1]);
           return [(o[0] + flat[0]) / l, (o[1] + flat[1]) / l];
         };
@@ -435,6 +435,8 @@ export class RoomMesh {
 
   /** A round bar along `path`, `r` thick (radius). */
   tube(path: readonly P3[], r: number, f: Finish, sides = 8, layer: Layer = 'fit', caps = true): void {
+    // (a point given twice shows no way to go: the bar would end in a flat strip)
+    path = path.filter((p, i) => !i || lengthOf(sub(p, path[i - 1])) > 1e-6);
     const n = path.length;
     const way = path.map((_, i) => unit(sub(path[Math.min(n - 1, i + 1)], path[Math.max(0, i - 1)])));
     // one side direction carried along the bar, so it does not twist
@@ -479,7 +481,7 @@ export class RoomMesh {
       const blend = (o: number): P2 => {
         if (!smooth || o < 0 || o + 1 >= profile.length) return own;
         const q = seg(o);
-        if (q[0] * own[0] + q[1] * own[1] < 0.6) return own;
+        if (q[0] * own[0] + q[1] * own[1] < 0.599) return own;
         const l = norm(q[0] + own[0], q[1] + own[1]);
         return [(q[0] + own[0]) / l, (q[1] + own[1]) / l];
       };
@@ -648,12 +650,17 @@ export function spotIds(mesh: RoomMesh): { count: number; of: (number[] | null)[
 const CELLS = 8192;
 const cell = (v: number): number => Math.round(v / SPOT) + CELLS / 2;
 
-/** The directions told apart: a cube's faces (0 to 5) and its corners (6 to 13). A face wins a close call. */
+/**
+ * The directions told apart: a cube's faces (0 to 5) and its corners (6 to 13).
+ * A face wins a close call, and a last-digit nought counts as nought, whatever
+ * its sign: every browser must find the same spots.
+ */
 function octant(n: readonly number[]): number {
   const [x, y, z] = [Math.abs(n[0]), Math.abs(n[1]), Math.abs(n[2])];
   const k = x >= y && x >= z ? 0 : y >= z ? 1 : 2;
   if (Math.max(x, y, z) + 0.03 >= (x + y + z) / Math.sqrt(3)) return 2 * k + (n[k] < 0 ? 1 : 0);
-  return 6 + (n[0] < 0 ? 4 : 0) + (n[1] < 0 ? 2 : 0) + (n[2] < 0 ? 1 : 0);
+  const low = (v: number): boolean => v < -1e-6;
+  return 6 + (low(n[0]) ? 4 : 0) + (low(n[1]) ? 2 : 0) + (low(n[2]) ? 1 : 0);
 }
 
 /** The spots of a house, for the baker: each in the middle of the corners it lights (see spotIds). */
@@ -701,8 +708,8 @@ export function spotsOf(mesh: RoomMesh): { spots: Spot[]; of: (number[] | null)[
 export function roomsKey(houses: readonly RoomMesh[]): string {
   let h = 2166136261;
   const eat = (v: number): void => {
-    // (a quarter of a millimetre off: round numbers never lie on the edge between two)
-    h = Math.imul(h ^ (Math.round(v * 1000 + 0.25) | 0), 16777619);
+    // (an odd bit off: round numbers never lie on the edge between two, where their last digit would tell)
+    h = Math.imul(h ^ (Math.round(v * 1000 + 0.2371) | 0), 16777619);
   };
   const all = (l: readonly number[]): void => l.forEach(eat);
   for (const m of houses) {

@@ -43,7 +43,8 @@ export function openWindow(k: Kit, panes: Pane[], r: Room, w: Wall, o: Opening, 
       const from = side < 0 ? s0 - 0.02 : s1 + 0.02;
       leaf(k, panes, (s, d, y) => k.on(r, w, from + side * s, 0.03 + d, y), along, into, lw, y0, y1, paint, bars);
     } else {
-      leaf(k, panes, (s, d, y) => k.on(r, w, hinge - side * d, -back + s, y), along === 'a' ? 'b' : 'a', [-u[0] * side, -u[1] * side, 0], lw, y0, y1, paint, bars);
+      // (it starts a little way in beside the frame: corner to corner, one could see out between them)
+      leaf(k, panes, (s, d, y) => k.on(r, w, hinge - side * d, -back - 3 * BEVEL + s, y), along === 'a' ? 'b' : 'a', [-u[0] * side, -u[1] * side, 0], lw, y0, y1, paint, bars);
     }
   }
 }
@@ -90,7 +91,7 @@ function leaf(k: Kit, panes: Pane[], at: (s: number, d: number, y: number) => P3
   piece(stile - BEVEL, w - stile + BEVEL, y1 - stile, y1);
   for (let i = 1; i <= bars; i++) {
     const y = y0 + 0.08 + ((y1 - stile - y0 - 0.08) * i) / (bars + 1);
-    piece(stile, w - stile, y - 0.011, y + 0.011, 0.006, thick - 0.006, ends, 0);
+    piece(stile - BEVEL, w - stile + BEVEL, y - 0.011, y + 0.011, 0.006, thick - 0.006, ends, 0);
   }
   const mid = thick / 2;
   const pts = [at(stile, mid, y0 + 0.08), at(w - stile, mid, y0 + 0.08), at(w - stile, mid, y1 - stile), at(stile, mid, y1 - stile)];
@@ -133,11 +134,11 @@ export function doorLeaf(k: Kit, at: (s: number, d: number, y: number) => P3, w:
     if (i === 3 && opt.panes) {
       const pts = [at(stile, thick / 2, a), at(w - stile, thick / 2, a), at(w - stile, thick / 2, b), at(stile, thick / 2, b)];
       opt.panes.push({ points: pts.map((p) => k.f.local(p[0], p[1], p[2])), out: [...k.f.dir((opt.face as P3)[0], (opt.face as P3)[1])] });
-      piece(w / 2 - 0.012, w / 2 + 0.012, a, b, 0.008, thick - 0.008, 0, f, ['y0', 'y1']);
-      piece(stile, w - stile, (a + b) / 2 - 0.012, (a + b) / 2 + 0.012, 0.0125, thick - 0.0125, 0, f, ends);
+      piece(w / 2 - 0.012, w / 2 + 0.012, a - BEVEL, b + BEVEL, 0.008, thick - 0.008, 0, f, ['y0', 'y1']);
+      piece(stile - BEVEL, w - stile + BEVEL, (a + b) / 2 - 0.012, (a + b) / 2 + 0.012, 0.0125, thick - 0.0125, 0, f, ends);
     } else {
       // a sunk panel with a raised field, its grain upright whatever its shape
-      piece(stile, w - stile, a, b, thick * 0.32, thick * 0.68, 0, f, all, 2);
+      piece(stile - BEVEL, w - stile + BEVEL, a - BEVEL, b + BEVEL, thick * 0.32, thick * 0.68, 0, f, all, 2);
       piece(stile + 0.045, w - stile - 0.045, a + 0.045, b - 0.045, thick * 0.12, thick * 0.88, 0.01, f, [], 2);
     }
   }

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { shellPlan } from './buildingGen';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { shellPlan, townPieces } from './buildingGen';
 import { CELLAR } from './cellar';
 import { Frame } from './frame';
 import type { BuildingSpec } from './layout';
@@ -105,6 +105,8 @@ describe('the rooms', () => {
 });
 
 describe('the key of the light', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   const one = (change: (m: RoomMesh) => void = () => {}): string => {
     const m = blank();
     m.plane([0, 0, 0], [3, 0, 0], [0, 0, 2], [0, -1, 0], PLAIN);
@@ -136,6 +138,26 @@ describe('the key of the light', () => {
   it('does not change with which mesh a face is drawn in', () => {
     expect(one((m) => (m.faces[0].layer = 'front'))).toBe(one());
   });
+
+  // browsers do not agree on the last digit of a sine: if that showed, some of them would have no light at all
+  it('is the same in every browser', () => {
+    let seed = 1;
+    const word = new Float64Array(1);
+    const bits = new BigInt64Array(word.buffer);
+    for (const name of ['sin', 'cos', 'tan', 'atan', 'atan2', 'asin', 'acos', 'hypot', 'pow'] as const) {
+      const exact = Math[name] as (...v: number[]) => number;
+      vi.spyOn(Math, name).mockImplementation((...v: number[]) => {
+        word[0] = exact(...v);
+        seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+        if (Number.isFinite(word[0]) && !Number.isInteger(word[0]) && seed & 65536) bits[0] += seed & 131072 ? 1n : -1n;
+        return word[0];
+      });
+    }
+    const again = townRooms(townPieces({ ...layout, buildings: layout.buildings.filter((b) => houses.some((h) => h.id === b.id)) })).houses;
+    vi.restoreAllMocks();
+    expect(again.map((h) => spotIds(h.mesh).count)).toEqual(houses.map((h) => spotIds(h.mesh).count));
+    expect(roomsKey(again.map((h) => h.mesh))).toBe(roomsKey(houses.map((h) => h.mesh)));
+  }, 60000);
 });
 
 describe('a wall with openings', () => {
@@ -166,6 +188,12 @@ describe('a wall with openings', () => {
     // the whole wall, less a window, a door and what is open under the arch
     const open = arch.reduce((s, [a, h], i) => (i ? s + ((a - arch[i - 1][0]) * (h + arch[i - 1][1])) / 2 : 0), 0);
     expect(area).toBeCloseTo(8 * 3 - 1.2 - 2.1 - open, 3);
+  });
+
+  it('takes a nought for a nought, whatever its sign', () => {
+    const m = blank();
+    for (const d of [1e-17, -1e-17]) m.face([[0, 0, 0], [1, 0, 0], [0, 1, 1]], [0, -1, 1], PLAIN, [[0, 0], [1, 0], [0, 1]], 'fit', null, [], [[d, -1, 1], [d, -1, 1], [d, -1, 1]]);
+    expect(spotIds(m).count).toBe(3);
   });
 
   it('leaves out slivers too thin to see', () => {
