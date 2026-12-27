@@ -108,7 +108,7 @@ const picture = (back: Wall, at: number, s: number, y: number, w: number, h: num
 const rug = (a0: number, a1: number, b0: number, b1: number, kind = 0): Item => ['seats/rug', a0, a1, b0, b1, 0.012, 'L', { kind }];
 
 const lane: HousePlan = {
-  timber: finish('wood', 0x7d5232, 0.45),
+  timber: finish('wood', 0xa9764c, 0.45),
   joinery: finish('smooth', 0xe9e4d6, 0.42),
   openings: [
     ...doors(6.9), win('F', 3.1, 0), arched('F', 2.62, 0.8, 0.85, 2.6), arched('F', 3.78, 0.8, 0.85, 2.6), balconyDoor(6.9),
@@ -170,7 +170,7 @@ const lane: HousePlan = {
 };
 
 const village: HousePlan = {
-  timber: finish('wood', 0x5f6b4c, 0.5),
+  timber: finish('wood', 0x8f9c74, 0.5),
   joinery: finish('smooth', 0xe6dfcd, 0.42),
   openings: [
     ...doors(7.65), win('F', 3.35, 0), balconyDoor(3.35), ...triple(7.65),
@@ -230,7 +230,7 @@ const village: HousePlan = {
 };
 
 const cafe: HousePlan = {
-  timber: finish('wood', 0x3f5a48, 0.4),
+  timber: finish('wood', 0x6d9079, 0.4),
   joinery: finish('smooth', 0xe8e0cc, 0.4),
   openings: [
     ...doors(8.4), open('F', 3.6, 2.4, 0, 2.7, 'door'), win('F', 2.05, 1, 1.1), ...triple(6), win('F', 9.95, 1, 1.1),
@@ -290,7 +290,7 @@ const cafe: HousePlan = {
 };
 
 const market: HousePlan = {
-  timber: finish('wood', 0x3d6478, 0.45),
+  timber: finish('wood', 0x6593aa, 0.45),
   joinery: finish('smooth', 0xe6e3d8, 0.42),
   openings: [
     ...doors(6.9), open('F', 3.1, 2.6, 0.7, 2.6, 'hatch'), win('F', 3.1, 1), balconyDoor(6.9),
@@ -346,7 +346,7 @@ const market: HousePlan = {
 };
 
 const bakery: HousePlan = {
-  timber: finish('wood', 0x8c4a34, 0.45),
+  timber: finish('wood', 0xb8694e, 0.45),
   joinery: finish('smooth', 0xe9e4d8, 0.42),
   openings: [
     ...doors(8.4), open('F', 3.6, 2.2, 0.9, 2.6, 'hatch'), balconyDoor(3.6), balconyDoor(8.4),

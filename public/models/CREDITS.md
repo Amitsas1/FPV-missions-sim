@@ -7,9 +7,9 @@ All furniture and outdoor prop models are from [Poly Haven](https://polyhaven.co
 | File | Used for | Poly Haven model | By |
 | --- | --- | --- | --- |
 | rock07.glb | shoulder stones | [Rock 07](https://polyhaven.com/a/rock_07), [optimized copy](https://github.com/marginsystems/the-lost-storm/blob/main/public/models/cave/rock_chunk_a.glb) | Jenelle van Heerden |
-| Sofa_01.glb | sofa | [Sofa 01](https://polyhaven.com/a/Sofa_01) | Kirill Sannikov |
-| ArmChair_01.glb | armchair | [Arm Chair 01](https://polyhaven.com/a/ArmChair_01) | Kirill Sannikov |
-| painted_wooden_cabinet.glb | sideboard | [Painted Wooden Cabinet](https://polyhaven.com/a/painted_wooden_cabinet) | Kirill Sannikov |
+| Sofa_01.glb | sofa (new covers and walnut frame: `tools/houses/restain.py`) | [Sofa 01](https://polyhaven.com/a/Sofa_01) | Kirill Sannikov |
+| ArmChair_01.glb | armchair (new covers and walnut frame: `tools/houses/restain.py`) | [Arm Chair 01](https://polyhaven.com/a/ArmChair_01) | Kirill Sannikov |
+| painted_wooden_cabinet.glb | sideboard (walnut top: `tools/houses/restain.py`) | [Painted Wooden Cabinet](https://polyhaven.com/a/painted_wooden_cabinet) | Kirill Sannikov |
 | painted_wooden_chair_01.glb | kitchen and desk chairs | [Painted Wooden Chair 01](https://polyhaven.com/a/painted_wooden_chair_01) | Kuutti Siitonen |
 | plastic_monobloc_chair_01.glb | café chairs | [Plastic Monobloc Chair 01](https://polyhaven.com/a/plastic_monobloc_chair_01) | Kuutti Siitonen |
 | round_wooden_table_02.glb | café tables | [Round Wooden Table 02](https://polyhaven.com/a/round_wooden_table_02) | Ulan Cabanilla |

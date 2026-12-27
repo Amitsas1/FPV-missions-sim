@@ -78,7 +78,7 @@ trowel = fbm(4, 4, 0.5, 21)
 thin = smooth(-0.1, 0.9, fbm(3, 6, 0.6, 23))
 bent = np.abs(fbm(2.2, 6, 0.6, 24))
 crack = smooth(0.012, 0.0, bent) * smooth(0.25, 0.7, noise(2.5, seed=25))
-c = paint(0.86 + 0.022 * trowel - 0.10 * thin + 0.16 * grain - 0.16 * crack) * np.array([1, 0.975, 0.92])
+c = paint(0.86 + 0.022 * trowel - 0.05 * thin + 0.16 * grain - 0.16 * crack) * np.array([1, 0.975, 0.92])
 L[1] = (c, 0.55 + 0.20 * trowel + 0.9 * grain - 0.35 * crack)
 
 # 2 wood, lengthwise: growth rings cut along the board, long fibres, pores, two small knots
@@ -119,11 +119,11 @@ def scan(name):
 # 4 squared stone in courses (a photo): the grey stone made pale limestone, brushed clean, in lime mortar
 a = scan('stone')
 grey = np.maximum(a.mean(2), 0.02)
-mortar = smooth(0.06, 0.24, soft((a[..., 0] - a[..., 2]) / grey, 1.2)) * smooth(1.25, 0.95, grey)
+mortar = smooth(0.12, 0.42, soft((a[..., 0] - a[..., 2]) / grey, 2.2) + 0.05 * noise(60, seed=55)) * smooth(1.25, 0.95, grey)
 even = grey / soft(grey, 40)
-face = 0.60 * np.clip(even, 0.2, 1.7) ** 0.62 * (1 + 0.10 * noise(5, 9, seed=52) + 0.05 * fbm(4, 4, 0.6, 54))
+face = 0.60 * np.clip(even, 0.42, 1.5) ** 0.5 * (1 + 0.10 * noise(5, 9, seed=52) + 0.05 * fbm(4, 4, 0.6, 54))
 c = np.stack([face, face * 0.925, face * (0.79 + 0.05 * noise(4, 8, seed=53))], 2)
-lime = paint(0.52 * np.clip(even, 0.25, 1.6) ** 0.85) * np.array([1, 0.93, 0.80])
+lime = paint(0.47 * np.clip(even, 0.4, 1.4) ** 0.7 * (1 + 0.10 * noise(90, seed=56) + 0.08 * noise(200, seed=57))) * np.array([1, 0.90, 0.74])
 L[4] = (mix(c, lime, mortar), np.clip(0.36 + (1 - mortar) * 0.26 + 0.30 * (np.clip(even, 0.2, 1.6) - 1), 0, 1))
 
 def courses(rows, joint, seed, wobble=0.004, least=0.55):

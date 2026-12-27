@@ -63,7 +63,7 @@ c.samples = SAMPLES
 c.use_adaptive_sampling = False
 c.max_bounces = 8
 c.diffuse_bounces = 8
-c.sample_clamp_indirect = 6
+c.sample_clamp_indirect = 3
 c.caustics_reflective = c.caustics_refractive = False
 scene.render.bake.margin = 2
 scene.render.bake.margin_type = 'EXTEND'
@@ -185,8 +185,8 @@ def take(image):
 
 
 MODELS = {}
-# what glows gives next to no light by itself: the lamps do (two lights in one place only make the picture grainy)
-GLOW = 0.4
+# what glows gives no light by itself: the lamps do (a ray finds a small bulb so seldom that it leaves bright specks)
+GLOW = 0.0
 
 
 def thing(k):
@@ -266,6 +266,8 @@ for h in info['houses']:
     # what stands about: boxes a little smaller than the thing
     for k in h['furniture']:
         for q in thing(k):
+            # (its arms, so near its own bulbs, would throw smears all over the ceiling)
+            q.visible_shadow = k['kind'] != 'chandelier'
             made.append(q)
     sp = f32(f'{i}-spots').reshape(-1, 6)
     dot = None

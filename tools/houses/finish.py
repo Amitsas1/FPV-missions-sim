@@ -47,7 +47,8 @@ def denoise(a):
 
 # what an eye (or a camera that has got used to the room) makes of it: the shade comes up, the light by the window stays
 def lift(a):
-    a = np.maximum(a, 0)
+    # (no corner of a lived-in room is quite black)
+    a = np.maximum(a, 0) + 0.03
     grey = np.maximum(a.mean(-1, keepdims=True), 1e-4)
     # (and it takes most of a lamp's yellow for white)
     return 2.0 * (grey + (a - grey) * 0.42) * grey**-0.27

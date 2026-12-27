@@ -34,7 +34,7 @@ export const STUFF = {
   /** Honed stone slabs, no joints: treads, sills, worktops. */
   slab: { layer: 3, tile: [1.6, 1.6], roughness: 0.45, relief: 0.2 },
   /** Squared stone blocks in courses. */
-  ashlar: { layer: 4, tile: [2.1, 2.1], roughness: 0.92, relief: 1 },
+  ashlar: { layer: 4, tile: [2.1, 2.1], roughness: 0.92, relief: 0.75 },
   /** Old flagstones on the ground. */
   flags: { layer: 5, tile: [2.4, 2.4], roughness: 0.8, relief: 1 },
   /** Patterned cement tiles, 20 cm. */
