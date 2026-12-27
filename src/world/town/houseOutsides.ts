@@ -132,6 +132,8 @@ function rainPipes(k: Kit, house: HousePlan, h: number, tiled: boolean): void {
       const out = D + EAVES + gutter;
       top = h - 0.62;
       m.tube([[a, out, lip - gutter + 0.01], [a, out, lip - gutter - 0.06], [a, out - 0.05, lip - gutter - 0.12], [a, b + 0.05, top + 0.09], [a, b, top + 0.03], [a, b, top]], r, ZINC, 8, 'shell', false);
+      k.solid(a - r, a + r, b - r, (b + out) / 2, top, top + 0.33);
+      k.solid(a - r, a + r, (b + out) / 2, out + r, top + 0.2, lip - gutter);
     } else {
       m.box(a - 0.13, a + 0.13, D, D + 0.22, top, h - 0.14, ZINC, { skip: ['b0'], bevel: 0.006, layer: 'shell' });
       m.box(a - 0.145, a + 0.145, D, D + 0.235, h - 0.17, h - 0.14, ZINC, { skip: ['b0'], bevel: 0.004, layer: 'shell' });
@@ -165,11 +167,12 @@ function awningFrame(k: Kit, house: HousePlan): void {
   const [a0, a1, y] = awning;
   const m = k.mesh;
   m.box(a0 - 0.03, a1 + 0.03, -0.11, 0, y + 0.4, y + 0.51, ZINC, { skip: ['b0'], bevel: 0.02, layer: 'shell' });
-  m.tube([[a0 - 0.02, -0.98, y], [a1 + 0.02, -0.98, y]], 0.018, ZINC, 8, 'shell');
+  // (a finger behind the cloth's flap, or the two would flicker)
+  m.tube([[a0 - 0.02, -0.96, y], [a1 + 0.02, -0.96, y]], 0.018, ZINC, 8, 'shell');
   for (const [a, way] of [[a0 + 0.12, 1], [a1 - 0.12, -1]] as const) {
     m.box(a - 0.04, a + 0.04, -0.05, 0, y + 0.13, y + 0.25, ZINC, { skip: ['b0'], bevel: 0.004 });
     m.tube([[a, -0.05, y + 0.19], [a + way * 0.3, -0.5, y + 0.1]], 0.016, ZINC, 6);
-    m.tube([[a + way * 0.3, -0.5, y + 0.1], [a + way * 0.04, -0.98, y + 0.01]], 0.013, ZINC, 6);
+    m.tube([[a + way * 0.3, -0.5, y + 0.1], [a + way * 0.04, -0.96, y + 0.01]], 0.013, ZINC, 6);
     m.lathe(a + way * 0.3, -0.5, y + 0.075, [[0, 0], [0.026, 0], [0.026, 0.05], [0, 0.05]], ZINC, 8);
   }
 }

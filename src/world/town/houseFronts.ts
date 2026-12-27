@@ -153,7 +153,7 @@ function caps(out: Built, from: number[], to: number[], colour: number): void {
         uvs: [uv(k, a), uv(k + 1, a), uv(k + 1, b), uv(k, b)],
       });
     }
-    // (the lowest one is stopped with mortar)
-    addPoly(out, Array.from({ length: bends + 1 }, (_, k) => at(k, a, 0.12)), way.map((v) => -v), i ? colour : C.bare);
+    // (closed at its low end, or you would look in under the lowest one)
+    addPoly(out, Array.from({ length: bends + 1 }, (_, k) => at(k, a, 0.12)), way.map((v) => -v), colour);
   }
 }

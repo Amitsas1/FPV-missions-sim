@@ -129,8 +129,9 @@ export const PLOT = { margin: 0.5, namedMargin: 1.5, core: 0.4, blend: 6 };
 export const ROAD_CLEAR = 1.2 + PLOT.core + 0.2;
 
 /**
- * Where a named house's plot is not like the others: `street`, level yard it
- * has more of towards the street, so no gully is left between the two;
+ * Where a named house's plot is not like the others: `street`, yard it has
+ * more of towards the street, sloping to meet it from the doorstep on, so
+ * that neither a gully nor a step is left between the two;
  * `leastWall`, where the land beside it is only just lower, so that its wall
  * would come and go (see Pad).
  */
@@ -274,6 +275,7 @@ export function buildVillage(): { layout: TownLayout; land: Terrain } {
       core: PLOT.core,
       turn: { x: p.x, z: p.z, cos: Math.cos(p.yaw), sin: Math.sin(p.yaw) },
       ...(b.interior && b.interior !== 'church' ? { pits: housePits(b, p.y) } : {}),
+      ...(street ? { lean: street + margin - 0.4 } : {}),
       ...(leastWall ? { leastWall } : {}),
     });
   };

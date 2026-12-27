@@ -16,6 +16,8 @@ export interface WallStrips {
 
 /** The ground's 1 m grid is tucked down this far behind a wall's face, so none of its triangles poke through. */
 export const TUCK = 1.5;
+/** How far past a wall's end its ledge runs on, over the corners tucked away beside it. */
+const SIDE = TUCK + 0.7;
 const H = TERRAIN.terraceStep;
 
 /** A steady, made-up number from -1 to 1 for a spot on the map. */
@@ -151,7 +153,7 @@ function terraceAt(land: Terrain, x: number, z: number): Hold | null {
   const foot = land.height(x - gx * front, z - gz * front);
   const top = land.height(x + gx * back, z + gz * back);
   if (top - foot < TERRAIN.leastWall) return null;
-  return { gx, gz, foot, top, reach: Math.min(Math.max(back, TUCK) + 1.5, (0.7 * H) / slope), dip: 0.35, lift: 0.045 };
+  return { gx, gz, foot, top, reach: Math.min(Math.max(back, TUCK) + 1.9, (0.7 * H) / slope), dip: 0.35, lift: 0.045 };
 }
 
 const roundPlot =
@@ -159,7 +161,7 @@ const roundPlot =
   (land: Terrain, x: number, z: number): Hold | null => {
     const w = land.cutNear(x, z);
     if (!w || w.fill !== fill) return null;
-    return { gx: w.gx, gz: w.gz, foot: w.foot, top: w.top, reach: TUCK + 1.4, dip: fill ? 0 : 0.08, lift: fill ? 0.012 : 0.045 };
+    return { gx: w.gx, gz: w.gz, foot: w.foot, top: w.top, reach: TUCK + 1.8, dip: fill ? 0 : 0.08, lift: fill ? 0.012 : 0.045 };
   };
 const cutAt = roundPlot(false);
 const fillAt = roundPlot(true);
@@ -177,12 +179,16 @@ function strip(land: Terrain, line: { x: number; z: number }[], hold: (land: Ter
       const [x, high, z] = [0, 1, 2].map((c) => out.positions[(at + k) * 3 + c]);
       const y = Math.min(high, crown);
       const bottom = Math.min(y, foot - 0.4);
-      // (stone as deep as the wall is; behind it the end is a bank of earth, running down to the ground around it)
-      const out1 = low && k > 4 ? (y - bottom) * 1.5 : 0;
-      out.positions.push(x + sx * out1, low ? bottom : y, z + sz * out1);
-      if (k < 5) out.normals.push(sx, 0, sz);
+      // stone as deep as the wall is; behind it the end is a bank of earth, running down to the ground around it,
+      // or lies level over the tucked-away ground beside it where that is as high as the wall
+      const beside = land.height(x + sx * SIDE, z + sz * SIDE) - 0.03;
+      const [stone, level] = [k < 5, k > 4 && beside > y - 0.6];
+      const run = !low || stone ? 0 : level ? SIDE : (y - bottom) * 1.5;
+      out.positions.push(x + sx * run, low ? (level ? beside : bottom) : y, z + sz * run);
+      if (stone) out.normals.push(sx, 0, sz);
+      else if (level) out.normals.push(0, 1, 0);
       else out.normals.push(sx * 0.55, 0.835, sz * 0.55);
-      out.laid.push(Math.hypot(x - ax, z - az), low ? bottom : y, k < 5 ? 1 : 0);
+      out.laid.push(Math.hypot(x - ax, z - az), low ? bottom : y, stone ? 1 : 0);
     }
     for (let k = 0; k < 8; k++) {
       if (k === 4) {
@@ -217,6 +223,24 @@ function strip(land: Terrain, line: { x: number; z: number }[], hold: (land: Ter
     if (long < 1.5 && j > i && inner(line[i].x, line[i].z) && inner(line[j - 1].x, line[j - 1].z)) holds.fill(null, i, j);
     i = j + 1;
   }
+  const uneven = line.map((p) => [luck(p.x, p.z, 1) * 0.05, luck(p.x, p.z, 2) * 0.05]);
+  // go round a sharp corner in small turns, with a ledge that reaches its square corner: straight from one side to
+  // the other it would cut the corner behind the wall, and leave the ground that is tucked away there open
+  for (let i = line.length - 1; i > 0; i--) {
+    const [a, b] = [holds[i - 1], holds[i]];
+    if (!a || !b) continue;
+    const turned = Math.atan2(a.gx * b.gz - a.gz * b.gx, a.gx * b.gx + a.gz * b.gz);
+    const n = Math.ceil(Math.abs(turned) / 0.55);
+    const [p, q, u, v] = [line[i - 1], line[i], uneven[i - 1], uneven[i]];
+    for (let k = n - 1; k > 0; k--) {
+      const mix = (from: number, to: number): number => from + ((to - from) * k) / n;
+      const [c, d] = [Math.cos((turned * k) / n), Math.sin((turned * k) / n)];
+      const square = 1 / Math.max(0.7, Math.cos((turned * Math.min(k, n - k)) / n));
+      line.splice(i, 0, { x: mix(p.x, q.x), z: mix(p.z, q.z) });
+      uneven.splice(i, 0, [mix(u[0], v[0]), mix(u[1], v[1])]);
+      holds.splice(i, 0, { ...b, gx: a.gx * c - a.gz * d, gz: a.gx * d + a.gz * c, foot: mix(a.foot, b.foot), top: mix(a.top, b.top), reach: mix(a.reach, b.reach) * square });
+    }
+  }
   for (let i = 0; i < line.length; i++) {
     const p = line[i];
     if (i > 0) along += Math.hypot(p.x - line[i - 1].x, p.z - line[i - 1].z);
@@ -240,8 +264,8 @@ function strip(land: Terrain, line: { x: number; z: number }[], hold: (land: Ter
       out.normals.push(-gx * side, up, -gz * side);
       out.laid.push(along, v, stone);
     };
-    const rough = luck(p.x, p.z, 1) * 0.05;
-    const crest = top + 0.1 + luck(p.x, p.z, 2) * 0.05;
+    const [rough, bump] = uneven[i];
+    const crest = top + 0.1 + bump;
     // the face, leaning in as it rises (the stones lie in level courses, whatever the foot does)
     put(-0.2 + rough, foot - 0.4, 0.1, 1, foot - 0.4);
     put(-0.04 + rough * 0.6, crest - 0.12, 0.12, 1, crest - 0.12);
@@ -253,7 +277,7 @@ function strip(land: Terrain, line: { x: number; z: number }[], hold: (land: Ter
     const ledge = (d: number, lift: number): void => {
       const [x, z] = s(d);
       const y = land.height(x, z);
-      put(d, Math.max(dip ? y : top, top - dip) + lift, 1, 0, 0);
+      put(d, Math.max(y, top - dip) + lift, 1, 0, 0);
     };
     ledge(0.46 + rough, 0.015);
     ledge(0.46 + (reach - 0.46) * 0.33, h.lift);

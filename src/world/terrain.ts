@@ -74,6 +74,8 @@ export interface Pad {
   core?: number;
   /** Holes dug into it (cellars). */
   pits?: Pit[];
+  /** How much of its street side (z1) slopes to meet the road there, metres. */
+  lean?: number;
   /** Steps lower than this round its edge have no wall, metres (default TERRAIN.leastWall and a little). */
   leastWall?: number;
 }
@@ -269,7 +271,7 @@ export class Terrain {
       if (m.kind === 'pad') {
         flat = m.pad.core ?? 1.2;
         d = padEdge(m.pad, x, z) - flat / 2;
-        y = m.pad.y;
+        y = padHeight(m.pad, list, x, z);
         least = m.pad.leastWall ?? least;
       } else {
         const near = nearestOnRoad(m.road, m.seg, x, z);
@@ -335,7 +337,7 @@ export class Terrain {
         let flat: number;
         if (m.kind === 'pad') {
           d = padDistance(m.pad, x, z);
-          y = m.pad.y;
+          y = padHeight(m.pad, list, x, z);
           blend = m.pad.blend;
           flat = m.pad.core ?? 1.2;
         } else {
@@ -601,6 +603,26 @@ function padDistance(p: Pad, x: number, z: number): number {
     lz = dx * t.sin + dz * t.cos;
   }
   return Math.hypot(Math.max(p.x0 - lx, 0, lx - p.x1), Math.max(p.z0 - lz, 0, lz - p.z1));
+}
+
+/** How high a plot is at (x, z): level, but for a street side that slopes to the nearest road in `near`. */
+function padHeight(p: Pad, near: readonly Mod[], x: number, z: number): number {
+  if (!p.lean) return p.y;
+  const t = p.turn;
+  const lz = t ? (x - t.x) * t.sin + (z - t.z) * t.cos : z;
+  const down = Math.min(lz, p.z1) - (p.z1 - p.lean);
+  if (down <= 0) return p.y;
+  let left = Infinity;
+  let y = p.y;
+  for (const m of near) {
+    if (m.kind !== 'road') continue;
+    const at = nearestOnRoad(m.road, m.seg, x, z);
+    const d = Math.max(0, at.d - m.road.halfWidth - m.road.shoulder - ROAD_LEVEL);
+    if (d >= left) continue;
+    left = d;
+    y = at.y;
+  }
+  return p.y + ((y - p.y) * down) / (down + left);
 }
 
 /** Nearest point of a road's centre line (among the listed segments): distance and road height there. */
