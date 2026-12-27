@@ -1,16 +1,6 @@
 import { type Built, addBox, addPoly } from './built';
 import type { Frame } from './frame';
 import { FURNITURE, type FurnitureKind } from './furniture';
-import type { InteriorKind } from './layout';
-
-/** Inside openings between rooms: round-topped arches (your choice: like the photos, a bit more forgiving than doors). */
-export const INSIDE_ARCH = { w: 1.4, h: 2.6 };
-/** Partition wall thickness. */
-const PARTITION = 0.12;
-/** The back room's depth (it holds the stairs). */
-const BACK_ROOM = 5.2;
-/** Stairs: a straight flight along a side wall, rising towards the front. */
-export const STAIR = { length: 4.6, width: 1.1, zoneWidth: 2.6, steps: 16 };
 
 /** Colours used inside buildings (furniture, partitions, stairs). */
 export const INTERIOR_COLOURS = {
@@ -31,12 +21,8 @@ export const INTERIOR_COLOURS = {
 };
 const C = INTERIOR_COLOURS;
 
-/** Paint on the inside walls (the pale blue of the photos, cream, green, ochre, rose). */
-export const INTERIOR_PAINTS = [0xb7cbd8, 0xeae0c8, 0xc9d4bb, 0xe4cc9e, 0xe3cdc2] as const;
-
 /** The painted ceilings: a coloured band round the room, a thin gold line, a rose in the middle; the moulding under it. */
 export const CEILING_PAINT = { band: 0x93a9bd, line: 0xc49a5c, rose: 0xd9c49a, cornice: 0xf0ebe0 };
-
 
 /** A rectangle in a building's own a/b coordinates. */
 export interface LRect {
@@ -62,31 +48,9 @@ type Facing = readonly [number, number];
 export interface InteriorPlan {
   /** Doors' centre across the front (front and back door line up). */
   doorA: number;
-  /** Front face of the wall between front and back rooms (no wall in the church). */
-  partitionB: number | null;
   wallT: number;
   floors: number;
   floorHeight: number;
-  /** Colour the inside walls are painted. */
-  paint: number;
-}
-
-export function planInterior(f: Frame, kind: InteriorKind, doorA: number, wallT: number, floors: number, floorHeight: number, paint = C.plaster): InteriorPlan {
-  const partitionB = kind === 'church' ? null : f.D - wallT - BACK_ROOM - PARTITION;
-  return { doorA, partitionB, wallT, floors, floorHeight, paint };
-}
-
-/**
- * The stairs from `floor` up to the next one, and the hole above them.
- * They run along the side wall away from the doors, alternating sides on
- * each floor so flights never stack on top of a hole.
- */
-export function stairZone(f: Frame, p: InteriorPlan, floor: number): LRect {
-  const t = p.wallT;
-  const rightFirst = p.doorA < f.W / 2;
-  const right = floor % 2 === 0 ? rightFirst : !rightFirst;
-  const a0 = right ? f.W - t - STAIR.zoneWidth : t;
-  return { a0, a1: a0 + STAIR.zoneWidth, b0: f.D - t - STAIR.length, b1: f.D - t };
 }
 
 /** Height of the ceiling over `floor` (under the next floor's slab, or under the roof). */

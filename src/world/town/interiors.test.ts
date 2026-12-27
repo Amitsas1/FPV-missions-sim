@@ -3,7 +3,8 @@ import { CollisionWorld, type Contact } from '../collision';
 import { RAMP_STEP } from './built';
 import { buildBuilding, OPENINGS, shellPlan, TOWER_LANDINGS, townParts } from './buildingGen';
 import { GARAGE, garageRamp } from './garage';
-import { INSIDE_ARCH, STAIR, stairZone } from './interiors';
+import { HOUSE_PLANS } from './housePlans';
+import { WELL, wellOf } from './houseWell';
 import { createVillage, type BuildingSpec } from './layout';
 import { placePoint } from './place';
 
@@ -33,25 +34,32 @@ describe('enterable buildings', () => {
     return null;
   };
 
+  /** The front face of the wall between a house's front and back rooms, and the arch through it behind the front door. */
+  const between = (name: string) => {
+    const wall = HOUSE_PLANS[name].storeys[0].walls[0];
+    return { pB: wall.at, arch: wall.holes[0] };
+  };
+
   it('café: in the front door, between the tables, through the kitchen doorway and out the back', () => {
     const { frame: f, plan } = shellPlan(named('Café'));
     const a = plan.doorA;
-    expect(blocked([f.point(a, -2, 1.3), f.point(a, (plan.partitionB as number) + 1, 1.3), f.point(a, f.D + 2, 1.3)])).toBeNull();
+    expect(blocked([f.point(a, -2, 1.3), f.point(a, between('Café').pB + 1, 1.3), f.point(a, f.D + 2, 1.3)])).toBeNull();
   });
 
   it('inside openings are round-topped arches, 1.4 m wide and 2.6 m high', () => {
     const { frame: f, plan } = shellPlan(named('Café'));
-    const pB = plan.partitionB as number;
+    const { pB, arch } = between('Café');
+    expect([arch.s, arch.w, arch.y1]).toEqual([plan.doorA, 1.4, 2.6]);
     const through = (a: number, y: number) => blocked([f.point(a, pB - 0.5, y), f.point(a, pB + 0.6, y)], 0.11);
-    const half = INSIDE_ARCH.w / 2;
+    const half = arch.w / 2;
     // wider than a door: 0.45 m off the centre line still gets through at chest height
     expect(through(plan.doorA + 0.45, 1.3)).toBeNull();
     // just past the side you hit the wall
     expect(through(plan.doorA + half + 0.15, 1.3)).not.toBeNull();
     // over the top you hit the wall
-    expect(through(plan.doorA, INSIDE_ARCH.h + 0.2)).not.toBeNull();
+    expect(through(plan.doorA, arch.y1 + 0.2)).not.toBeNull();
     // the top is round: high up near the side you hit the curve, high up in the middle you don't
-    const spring = INSIDE_ARCH.h - half;
+    const spring = arch.y1 - half;
     expect(through(plan.doorA + 0.55, spring + 0.55)).not.toBeNull();
     expect(through(plan.doorA, spring + 0.4)).toBeNull();
   });
@@ -61,12 +69,11 @@ describe('enterable buildings', () => {
     expect(house.floors).toBe(2);
     const { frame: f, plan } = shellPlan(house);
     const fh = house.floorHeight;
-    const pB = plan.partitionB as number;
-    const z = stairZone(f, plan, 0);
-    const stairsOnRight = z.a1 > f.W / 2;
-    // the gap beside the flight, under the hole in the floor above
-    const gapA = stairsOnRight ? z.a0 + (STAIR.zoneWidth - STAIR.width) / 2 : z.a1 - (STAIR.zoneWidth - STAIR.width) / 2;
-    const gapB = (z.b0 + z.b1) / 2;
+    const { pB } = between('Lane house');
+    const well = wellOf(f);
+    // the shaft beside the flight, open from the cellar to the top floor
+    const gapA = (WELL.wall + WELL.flight + WELL.far) / 2;
+    const gapB = (well.start + well.gallery) / 2;
     const d = plan.doorA;
     const lo = 1.3;
     const hi = fh + 1.2;
@@ -84,8 +91,8 @@ describe('enterable buildings', () => {
     // straight up from the front room hits the floor above
     expect(blocked([f.point(d, 2, lo), f.point(d, 2, hi)])).not.toBeNull();
     // and the stairs are really there: climbing them at chest height runs into the steps
-    const stairA = stairsOnRight ? z.a1 - STAIR.width / 2 : z.a0 + STAIR.width / 2;
-    expect(blocked([f.point(stairA, z.b1 - 0.3, 1.3), f.point(stairA, z.b0 + 0.3, 1.3)], 0.11)).not.toBeNull();
+    const stairA = WELL.wall + WELL.flight / 2;
+    expect(blocked([f.point(stairA, well.gallery - 0.3, 1.3), f.point(stairA, well.start + 0.3, 1.3)], 0.11)).not.toBeNull();
   });
 
   it('meeting hall: in at the front door, over the rugs, round a chandelier and out the back', () => {
@@ -212,7 +219,7 @@ describe('enterable buildings', () => {
       const solid = buildBuilding(b).parts.filter((p) => p.solid && p.b.max.y < b.floorHeight && p.b.max.y - p.b.min.y < 2.2);
       expect(solid.length, `${name}: furniture`).toBeGreaterThan(8);
       // the line from the front door to the back door stays open on the ground floor
-      if (plan.partitionB !== null) expect(blocked([f.point(plan.doorA, t + 0.3, 1.0), f.point(plan.doorA, f.D - t - 0.3, 1.0)]), name).toBeNull();
+      if (b.interior !== 'church') expect(blocked([f.point(plan.doorA, t + 0.3, 1.0), f.point(plan.doorA, f.D - t - 0.3, 1.0)]), name).toBeNull();
     }
   });
 });

@@ -127,7 +127,7 @@ You start on the south side of the square, facing north. Around you:
 
 **The look.** Photo textures (free CC0 ones from ambientCG, see `public/textures/CREDITS.md`) on every
 surface: plaster and sandstone on the houses, stone on the meeting hall and tower, clay roof tiles, cobbles on the square and
-streets, asphalt on the Main road, concrete in the garage and patterned tiles on the floors inside. Each house keeps its
+streets, asphalt on the Main road and concrete in the garage. Each house keeps its
 own plaster colour, with rain streaks and patches where it has peeled. The sky is a photographed one, and it
 also lights everything (bluer from above, brighter towards the sun; car paint reflects it). The sun casts sharp
 shadows around you and simpler ones across the whole village. Terraces, plots and roads are held up by drystone
@@ -402,7 +402,7 @@ over the streets and roofs, every link between them checked clear of walls, leav
   `src/render/trafficView.ts` the moving ones with their drivers and riders, `src/render/droneMesh.ts` the racing quads.
   `src/render/deliveryView.ts`: the delivery drones and their parcels, instanced.
 - `public/textures/` — the baked textures and their credits; `tools/bake-textures.sh` made them, and
-  `tools/make-tiles.py` drew the floor tiles, `tools/make-wear.py` the worn plaster and `tools/trees/` grew the trees. `tools/houses/` made the rooms' surfaces (`stuff.py`), printed things (`prints/`) and light:
+  `tools/make-wear.py` drew the worn plaster and `tools/trees/` grew the trees. `tools/houses/` made the rooms' surfaces (`stuff.py`), printed things (`prints/`) and light:
   after any change to a room or its furniture run `node tools/houses/export.mjs <folder>`, then `tools/houses/bake.py` with Blender's Python
   (until then the rooms fall back to plain light, and the console says so). `public/models/` — the furniture and prop models and their credits, and the
   vehicles and drones (`models.bin`, `models-close.bin`), which `tools/vehicles/` made: `build.py make <kind>`, then `build.py pack`.

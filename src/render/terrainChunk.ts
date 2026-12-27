@@ -179,8 +179,9 @@ export function buildChunk(land: Terrain, x0: number, z0: number, size: number):
       normals[v * 3] = nx;
       normals[v * 3 + 1] = ny;
       normals[v * 3 + 2] = nz;
-      // steep = held up with stones
-      ground[v * 2] = cut ? 0 : own > 0 ? bank(c) : Math.min(1, Math.max(0, (0.88 - ny) / 0.2));
+      // steep = held up with stones; by roads and houses only from afar: near by, what needs stones there has a real
+      // wall, and the corners round it would lie about the yard as patches of stone
+      ground[v * 2] = cut || (near && own > 0) ? 0 : own > 0 ? bank(c) : Math.min(1, Math.max(0, (0.88 - ny) / 0.2));
       ground[v * 2 + 1] = grow(land, x, z, colours, v * 3);
       band[v * 4] = e[c] / H;
       band[v * 4 + 1] = ex / H;

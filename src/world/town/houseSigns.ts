@@ -1,4 +1,5 @@
 import type { Kit } from './roomKit';
+import type { Rect } from './rects';
 import { finish } from './rooms';
 
 /** Where each sign is on the page `signs` (tools/houses/prints/signs.py): left, top, width, height, of 512. */
@@ -24,17 +25,23 @@ export type SignSpec = readonly [name: keyof typeof PLACES, a: number, y: number
 const EDGE = finish('wood', 0x4a3524, 0.6);
 const TIN = finish('smooth', 0x3a3f4c, 0.5);
 
+/** The piece of the front it covers. */
+export function signRect([name, a, y, w]: SignSpec): Rect {
+  const [, , pw, ph] = PLACES[name];
+  return { s0: a - w / 2, s1: a + w / 2, t0: y, t1: y + (w * ph) / pw };
+}
+
 export function signs(k: Kit, list: readonly SignSpec[]): void {
-  for (const [name, a, y, w, thick = 0.012] of list) {
+  for (const sign of list) {
+    const [name, , y, , thick = 0.012] = sign;
     const [u, v, pw, ph] = PLACES[name];
-    const h = (w * ph) / pw;
-    const [a0, a1] = [a - w / 2, a + w / 2];
+    const { s0: a0, s1: a1, t1: top } = signRect(sign);
     // (off the plaster's own bands and stones, which stand out 2 to 3 cm)
     const back = -0.012;
     const face = back - thick;
-    k.mesh.box(a0, a1, face, back, y, y + h, thick > 0.02 ? EDGE : TIN, { skip: ['b0', 'b1'], layer: 'shell' });
+    k.mesh.box(a0, a1, face, back, y, top, thick > 0.02 ? EDGE : TIN, { skip: ['b0', 'b1'], layer: 'shell' });
     const at = (s: number, t: number): [number, number] => [(u + pw * s) / 512, (v + ph * (1 - t)) / 512];
-    k.mesh.face([[a0, face, y], [a1, face, y], [a1, face, y + h], [a0, face, y + h]], [0, -1, 0], finish('signs', 0xffffff), [at(0, 0), at(1, 0), at(1, 1), at(0, 1)], 'shell');
-    if (thick > 0.02) k.solid(a0, a1, face, 0, y, y + h);
+    k.mesh.face([[a0, face, y], [a1, face, y], [a1, face, top], [a0, face, top]], [0, -1, 0], finish('signs', 0xffffff), [at(0, 0), at(1, 0), at(1, 1), at(0, 1)], 'shell');
+    if (thick > 0.02) k.solid(a0, a1, face, 0, y, top);
   }
 }

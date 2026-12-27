@@ -30,6 +30,8 @@ export const HOUSE_COLOURS = {
   sandstone: [0xdcc39a, 0xd2b68b, 0xe2cca6] as const,
   /** Lighter dressed stone: corners and arches. */
   dressed: 0xeadbbd,
+  /** The same stone from other beds of the quarry. */
+  quarry: [0xe0d0b0, 0xf1e4ca] as const,
   /** Bare concrete of an unfinished house. */
   bare: 0xb3aea4,
   worn: 0x988c7a,

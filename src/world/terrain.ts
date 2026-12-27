@@ -74,6 +74,8 @@ export interface Pad {
   core?: number;
   /** Holes dug into it (cellars). */
   pits?: Pit[];
+  /** Steps lower than this round its edge have no wall, metres (default TERRAIN.leastWall and a little). */
+  leastWall?: number;
 }
 
 /** A wall near a spot: see `Terrain.wallNear`. */
@@ -253,7 +255,7 @@ export class Terrain {
   /**
    * How far (x, z) is outside the edge of the nearest road or plot (negative: on it), metres; Infinity if none is near.
    * The edge is the middle of the strip where the land changes from level to hillside.
-   * `rim` keeps that road's or plot's own height, and how wide the strip is.
+   * `rim` keeps that road's or plot's own height, how wide the strip is, and the lowest step that gets a wall.
    */
   gap(x: number, z: number): number {
     let best = Infinity;
@@ -263,10 +265,12 @@ export class Terrain {
       let d: number;
       let flat: number;
       let y: number;
+      let least = TERRAIN.leastWall + 0.1;
       if (m.kind === 'pad') {
         flat = m.pad.core ?? 1.2;
         d = padEdge(m.pad, x, z) - flat / 2;
         y = m.pad.y;
+        least = m.pad.leastWall ?? least;
       } else {
         const near = nearestOnRoad(m.road, m.seg, x, z);
         flat = m.road.core ?? 1.2;
@@ -277,11 +281,12 @@ export class Terrain {
       best = d;
       this.rim.y = y;
       this.rim.flat = flat;
+      this.rim.least = least;
     }
     return best;
   }
 
-  private readonly rim = { y: 0, flat: 0 };
+  private readonly rim = { y: 0, flat: 0, least: 0 };
 
   /**
    * The wall that holds up the edge of a road or a plot near (x, z), where
@@ -291,7 +296,7 @@ export class Terrain {
     const back = 1.5;
     const gap = this.gap(x, z);
     if (gap < -Math.max(front, back, least) || gap > Math.max(front + TERRAIN.fill, back, least)) return null;
-    const { y, flat } = this.rim;
+    const { y, flat, least: lowest } = this.rim;
     const e = 0.25;
     let ox = this.gap(x + e, z) - this.gap(x - e, z);
     let oz = this.gap(x, z + e) - this.gap(x, z - e);
@@ -302,7 +307,7 @@ export class Terrain {
     // the hillside just outside, clear of the levelled strip
     const far = Math.max(flat / 2 + 0.08, TERRAIN.fill + 0.1);
     const land = this.height(x + ox * (far - gap), z + oz * (far - gap));
-    if (Math.abs(land - y) < TERRAIN.leastWall + 0.1) return null;
+    if (Math.abs(land - y) < lowest) return null;
     const cut = land > y;
     const s = cut ? gap : TERRAIN.fill - gap;
     if (s < -front || s > Math.max(back, least)) return null;

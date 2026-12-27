@@ -128,6 +128,18 @@ export const PLOT = { margin: 0.5, namedMargin: 1.5, core: 0.4, blend: 6 };
  */
 export const ROAD_CLEAR = 1.2 + PLOT.core + 0.2;
 
+/**
+ * Where a named house's plot is not like the others: `street`, level yard it
+ * has more of towards the street, so no gully is left between the two;
+ * `leastWall`, where the land beside it is only just lower, so that its wall
+ * would come and go (see Pad).
+ */
+const PLOTS: Readonly<Record<string, { street?: number; leastWall?: number }>> = {
+  'Market shop': { street: 1.5 },
+  'Main road shop': { street: 1.5 },
+  'Lane house': { leastWall: 0.85 },
+};
+
 /** Small, repeatable random numbers: the same village every time. */
 function random(seed: number): () => number {
   let s = seed >>> 0;
@@ -251,16 +263,18 @@ export function buildVillage(): { layout: TownLayout; land: Terrain } {
     prints.push(footprintOf(b, margin));
     if (!plot) return; // stands on the square
     const p = b.place as Place;
+    const { street = 0, leastWall } = PLOTS[b.name] ?? {};
     pads.push({
       x0: b.x0 - margin,
       z0: b.z0 - margin,
       x1: b.x1 + margin,
-      z1: b.z1 + margin,
+      z1: b.z1 + margin + street,
       y: p.y,
       blend: PLOT.blend,
       core: PLOT.core,
       turn: { x: p.x, z: p.z, cos: Math.cos(p.yaw), sin: Math.sin(p.yaw) },
       ...(b.interior && b.interior !== 'church' ? { pits: housePits(b, p.y) } : {}),
+      ...(leastWall ? { leastWall } : {}),
     });
   };
 

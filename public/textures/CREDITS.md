@@ -17,10 +17,6 @@ licence (public domain). Thank you to both.
 | rock.webp | the mountain and the far hills | [Rock051](https://ambientcg.com/view?id=Rock051) |
 | sandstone.webp | the old sandstone houses | [Large Sandstone Blocks 01](https://polyhaven.com/a/large_sandstone_blocks_01) by Rob Tuytel, Poly Haven |
 
-`tiles.webp` (the patterned cement floor tiles inside houses, shops and the
-café) is not a download: it is drawn by `tools/make-tiles.py`, with its
-bump map `tiles-n.webp`, and is part of this project.
-
 `canvas.webp` (awnings and table cloths) is drawn by `tools/make-canvas.py`, also part
 of this project.
 
