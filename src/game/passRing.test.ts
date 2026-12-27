@@ -7,10 +7,11 @@ const DT = 1 / 100;
 const START = { c: { x: 0, y: 5, z: 0 }, n: { x: 0, y: 0, z: -1 } };
 
 /** A game with `n` quads hovering in a row south of the ring, already at GO. */
-function game(n = 3): { g: PassRing; at: Vec3[] } {
+function game(n = 3, indoors?: (p: Vec3) => boolean): { g: PassRing; at: Vec3[] } {
   const g = new PassRing(
     Array.from({ length: n }, (_, i) => `q${i}`),
     START,
+    indoors,
   );
   const at = Array.from({ length: n }, (_, i) => ({ x: -10 + i * 10, y: 5, z: 20 }));
   at.forEach((p, i) => g.place(i, p, 0));
@@ -120,7 +121,7 @@ describe('pass the ring', () => {
     const where = { ...g.ring.c };
     g.setDown(1, true);
     expect(g.holder).toBe(-1);
-    expect(g.takeEvents()).toContainEqual({ kind: 'drop', of: 1 });
+    expect(g.takeEvents()).toContainEqual({ kind: 'drop', of: 1, back: false });
     const s = g.players[1].score;
     wait(g, at, 3);
     // the dropped ring stays put, and nobody scores
@@ -137,6 +138,54 @@ describe('pass the ring', () => {
     g.setDown(0, false);
     fly(g, at, 0, { x: where.x, y: where.y, z: where.z + 3 });
     expect(g.holder).toBe(0);
+  });
+
+  // a house north of z = -20
+  const house = (p: Vec3): boolean => p.z < -20;
+  /** Quad 1 takes the ring and stops at `z`. */
+  const taken = (z: number): { g: PassRing; at: Vec3[] } => {
+    const { g, at } = game(3, house);
+    at[1] = { x: 0, y: 5, z: 6 };
+    g.place(1, at[1], 0);
+    fly(g, at, 1, { x: 0, y: 5, z });
+    expect(g.holder).toBe(1);
+    g.takeEvents();
+    return { g, at };
+  };
+
+  it('a holder indoors scores for 3 s more, then not until it is out again', () => {
+    const { g, at } = taken(-19);
+    const s0 = g.players[1].score;
+    fly(g, at, 1, { x: 0, y: 5, z: -25 });
+    wait(g, at, PASS.indoors - 1);
+    expect(g.hiding).toBe(false);
+    wait(g, at, 10);
+    expect(g.hiding).toBe(true);
+    const s1 = g.players[1].score;
+    expect(s1 - s0).toBeGreaterThan(PASS.indoors - 0.1);
+    expect(s1 - s0).toBeLessThan(PASS.indoors + 0.2);
+    // out for a moment: it scores there, but has not got its 3 s indoors back
+    fly(g, at, 1, { x: 0, y: 5, z: -19 });
+    const s2 = g.players[1].score;
+    wait(g, at, 0.5);
+    expect(g.hiding).toBe(false);
+    expect(g.players[1].score - s2).toBeCloseTo(0.5, 1);
+    fly(g, at, 1, { x: 0, y: 5, z: -25 });
+    wait(g, at, 5);
+    expect(g.hiding).toBe(true);
+    expect(g.players[1].score - s2).toBeLessThan(1.6);
+  });
+
+  it('a ring dropped indoors goes back to where it floats at the start, for anyone to take', () => {
+    const { g, at } = taken(-30);
+    g.setDown(1, true);
+    expect(g.takeEvents()).toContainEqual({ kind: 'drop', of: 1, back: true });
+    expect(g.ring).toEqual(START);
+    at[0] = { x: 0, y: 5, z: 6 };
+    g.place(0, at[0], 0);
+    fly(g, at, 0, { x: 0, y: 5, z: -6 });
+    expect(g.holder).toBe(0);
+    expect(g.hiding).toBe(false);
   });
 
   it('ends after 5 minutes; most seconds held wins', () => {

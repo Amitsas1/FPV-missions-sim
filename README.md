@@ -151,7 +151,9 @@ about 17 km/h, Hard above about 13 km/h), or lies upside down for a moment. To c
 before the crash: press R, B on the gamepad, tap RESET on the phone, or flip the radio's arm switch off
 and on. The quad is put down on the floor straight below that spot (the ground, a floor inside, or a roof),
 never left in the air; if the ground there slopes, on the nearest level patch within 5 m that it can see
-from there, so it doesn't slide or roll away. Sitting disarmed, it grips the ground like a real quad on grass
+from there, so it doesn't slide or roll away. Indoors you go on on the storey you were flying on (or, just up
+the stairs, from the hall you came from), never down the stairwell in the cellar; and if the way ahead is
+blocked, the quad is turned to where it can fly off. Sitting disarmed, it grips the ground like a real quad on grass
 (slopes up to about 30°). To go back to the start: Shift+R, hold B, or hold RESET.
 
 **The OSD** is laid out like Betaflight's: flight mode (AIR / ACRO / ANGL), height, g-force and speed top left,
@@ -242,12 +244,12 @@ height and style: frame, arch, hoop or banner).
 ## Balloon hunt
 
 Esc → **Missions** → **Balloon hunt** → **Easy** or **Hard** → **Start**. Arm to start the 3-2-1 countdown.
-Ten balloons are hidden round the village, a different ten every time (from 35 places). Fly into one to pop it.
+Ten balloons are hidden round the village, a different ten every time (from 45 places). Fly into one to pop it.
 
 | | Easy | Hard |
 | --- | --- | --- |
 | Balloons | big (about 1 m) | small (about half that) |
-| Where | all outdoors: streets, roofs, under arches, high over the lanes | some inside the café, garage, bell tower and meeting hall |
+| Where | all outdoors: streets, roofs, under arches, high over the lanes | four inside: in the rooms, cellars and upstairs of the five houses, the garage, bell tower and meeting hall |
 | Wind | they only bob | the outdoor ones drift on their strings |
 | Help | a marker with the distance over every balloon on screen, and an arrow to the nearest when none is | nothing, unless you take a hint |
 | Clock | counts up until all 10 are popped | 4 minutes; the score is how many you popped, then the time left |
@@ -336,6 +338,9 @@ Everyone starts on the village square; arm to start the 3-2-1 countdown. The bot
 - A new holder **can't lose it for 2 seconds** (the ring is dim meanwhile).
 - **Crash with the ring and you drop it:** it hangs where it was, white again, until someone flies through it
   (you too, once you continue).
+- The bots only fly outdoors, so **indoors the holder scores for 3 seconds and no more** (NO POINTS INDOORS)
+  until it is out again: flying through a house is fine, hiding in its cellar isn't. A ring dropped indoors
+  goes back over the fountain.
 - A marker shows the ring with its distance when it's on the screen, and a yellow **arrow** at the edge
   points to it when it isn't. ◆ marks who has it, by their name and on the scoreboard.
 - **Green flash** when you take the ring, **red** when someone takes it from you. 5 minutes, most points wins.
@@ -421,6 +426,8 @@ over the streets and roofs, every link between them checked clear of walls, leav
   strings, the pop), `src/render/dottedLine.ts` (the dotted guide line, shared with the gate race),
   `src/ui/sound.ts` (the pop sound), `src/world/town/spotCheck.ts` (checks every balloon place has room
   and can be reached; used by the tests).
+- `src/world/town/wayFlight.ts` flies the ways through the houses with the real flight model and small
+  mistakes (used by the tests).
 - Grab the parcels: `src/game/parcels.ts` (the rounds, grabbing, the clock and scores), `src/parcelMode.ts`
   (a round in the village: touches, markers, results); the drones themselves are `src/world/town/deliveries.ts`.
 - Catch the delivery: `src/game/chase.ts` (the round: 5 drones 10 s apart, caught or delivered, scores),

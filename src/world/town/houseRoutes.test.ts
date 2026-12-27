@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CollisionWorld, type Contact } from '../collision';
-import { shellPlan, townParts } from './buildingGen';
+import type { Contact } from '../collision';
+import { shellPlan } from './buildingGen';
 import { missing } from './houseFurniture';
 import { HOUSE_PLANS } from './housePlans';
-import { type BuildingSpec, createVillage } from './layout';
+import type { BuildingSpec } from './layout';
+import { townWorld } from './townWorld';
+import { flyWay } from './wayFlight';
 
 type P = readonly [a: number, b: number, y: number];
 
@@ -32,7 +34,7 @@ const ROUTES: Record<string, Record<string, { r: number; way: P[] }>> = {
     'in over the shelves': { r: 0.3, way: [[3.1, -2.5, 1.75], [3.1, 0.6, 1.8], [2.15, 5.7, 1.8], [2.15, 7.0, 1.5], [2.15, 7.6, 1.27], [2.15, 10, -0.45]] },
   },
   'Main road shop': {
-    'in, up the stairs and out by the outside stair': { r: 0.3, way: [[8.4, -3, 1.4], [8.4, 5.9, 1.4], [4.5, 6.0, 1.4], [2.15, 6.3, 1.4], [2.15, 8.9, 3.0], [2.15, 8.4, 4.4], [2.6, 6.0, 4.45], [4.5, 6.35, 4.4], [12.6, 6.4, 4.5], [14.6, 6.8, 4.4], [15.2, 11, 1.6], [14, -2, 1.4], [8.4, -3, 1.4]] },
+    'in, up the stairs and out by the outside stair': { r: 0.3, way: [[8.4, -3, 1.4], [8.4, 5.9, 1.4], [4.5, 6.0, 1.4], [2.15, 6.3, 1.4], [2.15, 8.9, 3.0], [2.15, 8.4, 4.4], [2.6, 6.0, 4.45], [4.5, 6.35, 4.4], [12.6, 6.4, 4.5], [14.6, 6.8, 4.4], [13.9, 8.2, 3.6], [13.9, 11, 1.6], [14, -2, 1.4], [8.4, -3, 1.4]] },
     'the bakery hatch': { r: 0.3, way: [[3.6, -3, 1.7], [3.8, 1, 1.75], [3.8, 6, 1.5], [3.4, 10, 1.7], [3.6, 12.5, 1.7]] },
     'under the landing': { r: 0.3, way: [[9, 6.4, 1.7], [15, 6.4, 1.7]] },
     'down the outside stair': { r: 0.3, way: [[11, 6.4, 4.4], [12.5, 6.4, 4.45], [12.55, 7.3, 4.4], [12.55, 11.5, 1.35], [12.55, 13, 1.0]] },
@@ -40,8 +42,8 @@ const ROUTES: Record<string, Record<string, { r: number; way: P[] }>> = {
 };
 
 describe('ways through the houses', () => {
-  const { layout, land } = createVillage();
-  const world = new CollisionWorld(townParts(layout).filter((p) => p.solid).map((p) => p.b), 0, 8, land);
+  // the whole village, with its trees, bins and wires
+  const { layout, world } = townWorld();
   const out: Contact[] = [];
   const house = (name: string): BuildingSpec => layout.buildings.find((b) => b.name === name) as BuildingSpec;
 
@@ -56,7 +58,16 @@ describe('ways through the houses', () => {
             const [x, y, z] = [0, 1, 2].map((c) => p[c] + ((q[c] - p[c]) * i) / n);
             const at = way[k].map((v, c) => (v + ((way[k + 1][c] - v) * i) / n).toFixed(2));
             if (world.sphereContacts({ x, y, z }, r, out)) expect.fail(`blocked at ${at} (leg ${k})`);
+            if (world.foliageAt({ x, y, z }) > 0) expect.fail(`in leaves or a wire at ${at} (leg ${k})`);
           }
+        }
+      });
+
+      it(`${name}: ${route}: flown both ways, not quite straight`, () => {
+        const { frame } = shellPlan(house(name));
+        const line = way.map((p) => frame.point(...p)).map(([x, y, z]) => ({ x, y, z }));
+        for (const [back, pts] of [['', line], [' back', line.slice().reverse()]] as const) {
+          for (const speed of [3, 4.5]) for (const seed of [11, 12]) expect(flyWay(world, pts, speed, seed), `${speed} m/s${back}, pilot ${seed}`).toBeNull();
         }
       });
     }

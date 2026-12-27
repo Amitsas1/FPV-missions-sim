@@ -28,6 +28,7 @@ function places(name: string): [string, number, number, number][] {
 }
 
 describe('crashing in the houses', () => {
+  const zones = interiorZones(layout);
   for (const name of Object.keys(HOUSE_PLANS)) {
     it(`${name}: goes on from the same floor, on its feet, touching nothing`, () => {
       const { frame } = shellPlan(house(name));
@@ -58,9 +59,9 @@ describe('crashing in the houses', () => {
           d.continueHere(world, { x: 0, y: 0.11, z: 14 }, 0);
           const at = { ...d.state.p };
           const where = `${what}, flying ${k}`;
-          // on a floor or a step below where it flew (at most down the open stairs to the cellar), never on the storey above
+          // on the floor or a step below where it flew: never a storey up, never two down (but out of the stair window it is a long drop to the street)
           expect(at.y, where).toBeLessThan(hit.y + 0.15);
-          expect(at.y, where).toBeGreaterThan(hit.y - 5.8);
+          expect(at.y, where).toBeGreaterThan(hit.y - (isInside(zones, hit) ? 3.4 : 5.8));
           expect(Math.hypot(at.x - hit.x, at.z - hit.z), where).toBeLessThan(8);
           expect(world.sphereContacts({ x: at.x, y: at.y + 0.03, z: at.z }, R, [], false), where).toBe(0);
           for (let i = 0; i < 1000; i++) d.step(0.002, idle, false, world);
@@ -70,10 +71,52 @@ describe('crashing in the houses', () => {
       }
       expect(crashes).toBeGreaterThan(20);
     });
+
+    it(`${name}: up the stairs, then into a wall upstairs: goes on upstairs, or in the hall it came from`, () => {
+      const { frame } = shellPlan(house(name));
+      const { D } = frame;
+      const up = [[2.15, D - 4.8, 1.4], [2.15, D - 2.7, 1.6], [2.15, D - 2.7, 4.5]].map((p) => frame.point(p[0], p[1], p[2]));
+      let crashes = 0;
+      for (const pause of [0, 1]) {
+        for (let k = 0; k < 24; k++) {
+          const d = new Drone(cfg);
+          d.mode = 'acro';
+          d.reset({ x: up[0][0], y: up[0][1], z: up[0][2] }, 0);
+          d.step(0.002, idle, false, world);
+          d.step(0.002, idle, true, world);
+          const fly = (x: number, y: number, z: number): void => {
+            Object.assign(d.state.v, { x, y, z });
+            d.step(0.002, idle, true, world);
+          };
+          for (const [x, y, z] of up.slice(1)) {
+            for (;;) {
+              const p = d.state.p;
+              const l = Math.hypot(x - p.x, y - p.y, z - p.z);
+              if (l < 0.1) break;
+              fly(((x - p.x) / l) * 3, ((y - p.y) / l) * 3, ((z - p.z) / l) * 3);
+            }
+          }
+          for (let i = 0; i < pause * 500; i++) fly(0, 0, 0);
+          for (let i = 0; i < 3000 && !d.crashed; i++) fly(Math.cos((k * Math.PI) / 12) * 6, 0, Math.sin((k * Math.PI) / 12) * 6);
+          if (!d.crashed || !isInside(zones, d.state.p)) continue; // (out by a window)
+          crashes++;
+          for (let i = 0; i < 500; i++) d.step(0.002, idle, false, world);
+          d.continueHere(world, { x: 0, y: 0.11, z: 14 }, 0);
+          const floor = d.state.p.y - frame.point(0, 0, 0)[1];
+          expect(floor, `flying ${k}, after ${pause} s upstairs`).toBeGreaterThan(pause ? 3.2 : 0.1);
+          // and it can fly off the way it faces
+          const yaw = 2 * Math.atan2(d.state.q.y, d.state.q.w);
+          for (let ahead = 0.1; ahead < 0.95; ahead += 0.1) {
+            const p = { x: d.state.p.x - Math.sin(yaw) * ahead, y: d.state.p.y + 0.3, z: d.state.p.z - Math.cos(yaw) * ahead };
+            expect(world.sphereContacts(p, 0.1, [], false), `flying ${k}, ${ahead.toFixed(1)} m ahead`).toBe(0);
+          }
+        }
+      }
+      expect(crashes).toBeGreaterThan(25);
+    });
   }
 
   it('the camera gets used to the dark in a cellar, and to the light outside its door', () => {
-    const zones = interiorZones(layout);
     for (const [name, { cellar }] of Object.entries(HOUSE_PLANS)) {
       if (!cellar) continue;
       const { frame: f } = shellPlan(house(name));

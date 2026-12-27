@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cloneConfig } from '../../flight/config';
+import type { Vec3 } from '../../flight/math';
 import { Drone, levelSpot } from '../../game/drone';
 import { townWorld } from './townWorld';
 
@@ -27,7 +28,7 @@ describe('continuing after a crash in the village', () => {
     }
     expect(slope).not.toBeNull();
     const p = { x: slope!.x, y: world.groundAt(slope!.x, slope!.z) + 2, z: slope!.z };
-    const at = levelSpot(world, p, R);
+    const at = levelSpot(world, p, R) as Vec3;
     expect(Math.hypot(at.x - p.x, at.z - p.z)).toBeGreaterThan(0);
     expect(Math.hypot(at.x - p.x, at.z - p.z)).toBeLessThanOrEqual(5);
     // it stays where it was put

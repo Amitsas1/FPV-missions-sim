@@ -81,7 +81,7 @@ async function start(): Promise<void> {
   const sounds = new Sounds();
   const race = new RaceMode(level.scene, level.world, drone, placed);
   const hunt = new HuntMode(level.scene, drone, sounds, level.spawn, placed);
-  const tag = new TagMode(level.scene, level.world, drone, config, sounds, level.spawn, placed, lowQuality);
+  const tag = new TagMode(level.scene, level.world, level.zones, drone, config, sounds, level.spawn, placed, lowQuality);
   const parcels = new ParcelMode(level.deliveries, drone, sounds, config.quad.radius, level.spawn, placed);
   const chase = new ChaseMode(level.deliveries, drone, sounds, config.quad.radius, level.spawn, placed);
   const rig = new CameraRig();
@@ -93,6 +93,7 @@ async function start(): Promise<void> {
   const quality = new Quality(ctx.maxPixelRatio, ctx.setPixelRatio);
   const awake = new ScreenAwake();
   input.touch.setVisible(touchScreen);
+  if (touchScreen) input.source = 'touch'; // so the first hint says "tap ARM", not a key
   input.touch.setFullscreenAvailable(canFullscreen());
 
   // ---- settings: apply, and re-apply on every change ----
