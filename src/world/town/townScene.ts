@@ -98,7 +98,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
       const sx = m.box.max.x - m.box.min.x;
       const sz = m.box.max.z - m.box.min.z;
       const [x, y, z] = placePoint(place, (m.box.min.x + m.box.max.x) / 2, m.box.min.y, (m.box.min.z + m.box.max.z) / 2);
-      const piece: FurniturePiece = { kind: m.kind, x, y, z, yaw: m.yaw + (place?.yaw ?? 0), size: [turned ? sz : sx, m.box.max.y - m.box.min.y, turned ? sx : sz], indoor: isInside(zones, { x, y: y + 0.3, z }) };
+      const piece: FurniturePiece = { kind: m.kind, x, y, z, yaw: m.yaw + (place?.yaw ?? 0), size: [turned ? sz : sx, m.box.max.y - m.box.min.y, turned ? sx : sz], indoor: isInside(zones, { x, y: y + 0.3, z }), on: m.stand !== undefined };
       furniture.push(piece);
       if (m.stand !== undefined) lit.push({ piece, built, stand: m.stand / 2 });
     }

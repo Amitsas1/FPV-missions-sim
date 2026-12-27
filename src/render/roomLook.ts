@@ -142,6 +142,8 @@ export function roomMaterial(sheet: THREE.DataArrayTexture, light: THREE.Texture
   const coded = (texture(light, place) as ShaderNode).rgb.mul(own.w).add(own.rgb);
   const given = coded.mul(coded).mul(LIGHT_TOP).toVar() as ShaderNode;
   const m = new RoomMaterial(given);
+  // (the backs of things that nobody sees are not drawn: seen from one side only, the sun would shine through a cupboard)
+  m.shadowSide = THREE.DoubleSide;
   // big walls of stone show the same blocks again and again: slow lighter and darker patches, out of step with them
   // (the waves of the plaster, far too coarse to see as plaster), hide the rows
   const patches = (texture(sheet, at.mul(0.23)) as ShaderNode).depth(STUFF.paint.layer).level(low ? 4 : 5).a as ShaderNode;
@@ -175,11 +177,12 @@ export function roomMaterial(sheet: THREE.DataArrayTexture, light: THREE.Texture
   }
 
   // shine: what is glazed or polished mirrors the room. No picture of it is kept, so it mirrors a drawn one, as bright as
-  // the light where it stands: a dark floor, a pale ceiling, and a tall window to either side, softer the rougher it is
+  // the light where it stands: a dark floor, a paler ceiling, and a tall window to either side, softer the rougher it is.
+  // (neither throws back all the light they get: what mirrors them is never paler than they are)
   const look = (cameraPosition as ShaderNode).sub(positionWorld).normalize().toVar() as ShaderNode;
   const ray = reflect(look.negate(), normalWorld).toVar() as ShaderNode;
   const soft = rough.mul(0.9).add(0.04).toVar() as ShaderNode;
-  const room = mix(float(0.45), float(1.15), smoothstep(soft.add(0.12).negate(), soft.add(0.12), ray.y)) as ShaderNode;
+  const room = mix(float(0.3), float(0.75), smoothstep(soft.add(0.12).negate(), soft.add(0.12), ray.y)) as ShaderNode;
   const across = ray.xz.div(ray.xz.length().max(0.001)).toVar() as ShaderNode;
   const one = smoothstep(soft.negate(), soft, across.dot(WINDOWS[0]).sub(0.95)) as ShaderNode;
   const two = smoothstep(soft.negate(), soft, across.dot(WINDOWS[1]).sub(0.97)).mul(0.6) as ShaderNode;

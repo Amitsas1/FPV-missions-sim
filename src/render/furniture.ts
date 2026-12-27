@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { positionGeometry, smoothstep, texture, uv, vec3 } from 'three/tsl';
+import { attribute, color, mix, positionGeometry, smoothstep, texture, uv, vec3 } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { FURNITURE, type FurnitureKind, isOutdoor } from '../world/town/furniture';
@@ -22,6 +22,8 @@ export interface FurniturePiece {
   indoor?: boolean;
   /** That light, from above and at its front (see roomsView.ts). */
   lit?: readonly [THREE.Color, THREE.Color];
+  /** A lamp that is on (those in the assembly hall are off by day). */
+  on?: boolean;
 }
 
 /**
@@ -44,6 +46,8 @@ interface Kind {
   offsets: THREE.Matrix4[];
   /** The light of the pieces drawn, two colours each (indoors). */
   light: THREE.InstancedBufferAttribute[];
+  /** Which of them are lamps that are on: 1 or 0 (chandeliers). */
+  on?: THREE.InstancedBufferAttribute;
 }
 
 /** A chandelier's cloth shades and glass bowl, lit from within. They share a picture with its brass arms: what is pale in it glows, most at the height of the bulbs. */
@@ -53,10 +57,12 @@ function shadesGlow(m: THREE.MeshStandardNodeMaterial, geometry: THREE.BufferGeo
   const up = (positionGeometry as ShaderNode).y.sub(min.y).div(max.y - min.y) as ShaderNode;
   const near = up.sub(BULBS).div(0.12).pow(2).negate().exp() as ShaderNode;
   const c = (texture(m.map as THREE.Texture, uv()) as ShaderNode).rgb as ShaderNode;
-  m.emissiveNode = c.mul(vec3(1, 0.68, 0.38)).mul(smoothstep(0.45, 0.7, c.b.div(c.r.max(0.01)))).mul(near.mul(1.1).add(0.35));
+  m.emissiveNode = c.mul(vec3(1, 0.68, 0.38)).mul(smoothstep(0.45, 0.7, c.b.div(c.r.max(0.01)))).mul(near.mul(1.1).add(0.35)).mul(attribute('on', 'float'));
 }
 /** How high up a chandelier its bulbs are, as a part of its height. */
 const BULBS = 0.36;
+/** How brightly the bulbs themselves shine: off, and on. */
+const BULB = [1.5, 6] as const;
 
 /** The light of a room without its own (the assembly hall). */
 const PLAIN = [new THREE.Color(0.85, 0.8, 0.72), new THREE.Color(0.7, 0.66, 0.6)] as const;
@@ -133,11 +139,6 @@ export class FurnitureView {
           m.map = null;
           m.color = new THREE.Color(0x9c9280);
         }
-        // the chandeliers' bulbs glow
-        if (kind === 'chandelier' && /bulb/i.test(m.name)) {
-          m.emissive = new THREE.Color(0xffe0b0);
-          m.emissiveIntensity = 6;
-        }
       }
       let geometry = mesh.geometry;
       let material = mesh.material;
@@ -150,7 +151,14 @@ export class FurnitureView {
         geometry.setAttribute('lit', k.light[0]);
         geometry.setAttribute('side', k.light[1]);
         material = Array.isArray(material) ? material.map((m) => indoors(m as THREE.MeshStandardMaterial)) : indoors(material as THREE.MeshStandardMaterial);
-        if (kind === 'chandelier') for (const m of [material].flat()) if (!/bulb/i.test(m.name)) shadesGlow(m as THREE.MeshStandardNodeMaterial, geometry);
+        if (kind === 'chandelier') {
+          k.on ??= new THREE.InstancedBufferAttribute(new Float32Array(k.pieces.length), 1);
+          geometry.setAttribute('on', k.on);
+          for (const m of [material].flat() as THREE.MeshStandardNodeMaterial[]) {
+            if (/bulb/i.test(m.name)) m.emissiveNode = color(0xffe0b0).mul(mix(BULB[0], BULB[1], attribute('on', 'float') as ShaderNode));
+            else shadesGlow(m, geometry);
+          }
+        }
       }
       const inst = new THREE.InstancedMesh(geometry, material, k.pieces.length);
       inst.count = 0;
@@ -190,9 +198,11 @@ export class FurnitureView {
           mesh.setMatrixAt(n, _m.clone().multiply(k.offsets[i]));
         });
         k.light.forEach((a, i) => (p.lit ?? PLAIN)[i].toArray(a.array, n * 3));
+        k.on?.setX(n, p.on ? 1 : 0);
         n++;
       }
       for (const a of k.light) a.needsUpdate = true;
+      if (k.on) k.on.needsUpdate = true;
       for (const mesh of k.meshes) {
         mesh.count = n;
         mesh.visible = n > 0;
