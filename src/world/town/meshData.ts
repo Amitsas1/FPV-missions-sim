@@ -23,6 +23,8 @@ export interface WallSpec {
   colour2?: number;
   /** Colour of the -d surface, if different (e.g. a wall painted inside). Edges and holes keep `colour`. */
   colour1?: number;
+  /** Only the face on this side (+d or -d) is drawn: the other, and the insides of the holes, belong to the rooms (rooms.ts). */
+  only?: 1 | -1;
 }
 
 /** How a colour is drawn: which surface (material) and how many metres one texture copy covers. */
@@ -258,9 +260,10 @@ export class MeshData {
     // both surfaces, tiled around the holes
     for (const r of cutHoles(o, w.holes)) {
       const [lo, hi] = range([r.s0, r.s1], [r.t0, r.t1], D);
-      this.face(w.d, -1, w.d0, lo, hi, w.colour1 ?? w.colour);
-      this.face(w.d, 1, w.d1, lo, hi, w.colour2 ?? w.colour);
+      if (w.only !== 1) this.face(w.d, -1, w.d0, lo, hi, w.colour1 ?? w.colour);
+      if (w.only !== -1) this.face(w.d, 1, w.d1, lo, hi, w.colour2 ?? w.colour);
     }
+    if (w.only) return;
     // inside faces of each hole (none where a hole meets the edge, e.g. under a door)
     for (const h of clipHoles(o, w.holes)) {
       const [slo, shi] = range([0, 0], [h.t0, h.t1], D);

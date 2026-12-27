@@ -8,6 +8,7 @@ import { shrubs } from '../../render/shrubs';
 import { GrassView } from '../../render/grass';
 import { DeliveryView } from '../../render/deliveryView';
 import { Fleet } from '../../render/fleet';
+import { RoomsView } from '../../render/roomsView';
 import { courtyards } from '../../render/courtyards';
 import { vehicleMaterials } from '../../render/models';
 import { Scooters } from '../../render/trafficView';
@@ -117,6 +118,10 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   small.castShadow = opts.landDetail >= 1; // (too many tiny triangles to draw twice on a phone)
   scene.add(small);
 
+  // the insides of the houses you can fly into
+  const rooms = new RoomsView(pieces, opts.landDetail < 1);
+  scene.add(rooms.group);
+
   // the furniture: 3D models, with plain boxes in their place until they have loaded
   const boxes = new THREE.Mesh(toGeometry(standIns), look.materials);
   boxes.receiveShadow = true;
@@ -180,6 +185,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
       treeView.update(camera);
       grass?.update(camera, land.height(camera.x, camera.z));
       furnitureView.update(camera);
+      rooms.update(camera);
       produce.update(camera);
       fleet.update(camera);
       scooters.update(camera);
