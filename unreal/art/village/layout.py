@@ -1517,7 +1517,13 @@ def tour_cameras(G, h, start, houses=(), cars=()):
         if picks:
             c = min(picks, key=lambda o: math.hypot(o[0] - cx, o[1] - cy))
             hd = -math.radians(c[3])
-            extra.append(cam(tag, c[0] + r * math.cos(hd + 0.7), c[1] + r * math.sin(hd + 0.7), 2.0, c[0], c[1], 0.9))
+
+            def clear(a, c=c, r=r):
+                # how far the camera stands from the nearest house wall (roughly): the open side of the road wins
+                px, py = c[0] + r * math.cos(a), c[1] + r * math.sin(a)
+                return min(math.hypot(px - o["x"], py - o["y"]) - max(KIT[o["kit"]]["w"], KIT[o["kit"]]["d"]) / 2 for o in houses)
+            a = max((hd + 0.7, hd - 0.7, hd + math.pi - 0.7, hd + math.pi + 0.7), key=clear)
+            extra.append(cam(tag, c[0] + r * math.cos(a), c[1] + r * math.sin(a), 2.0, c[0], c[1], 0.9))
     # a storey under a house on the slope, from below its door
     under = [hs for hs in houses if hs.get("basement")]
     if under:
