@@ -1243,8 +1243,9 @@ def build():
     scatter(layout, "greenhouses_b", km["greenhouse_b"], sc.get("greenhouse_b", []))
     scatter(layout, "hay_bales", km["hay_round"], sc.get("hay_round", []))
     scatter(layout, "hay_stacks", km["hay_stack"], sc.get("hay_stack", []))
-    patches = sc.get("patch", [])
-    for kind, key in ((0, "patch_new"), (1, "patch_old")):
+    # no tarmac patches: flat colour on the road, they read as grey slabs lying on it
+    patches = []
+    for kind, key in ():
         a = spawn(unreal.FpvScatter, unreal.Vector(0, 0, 0), label=f"RoadPatches_{kind}", folder="Village/Scatter")
         # [x, y, z, yaw, length, width, kind]
         xf = [unreal.Transform(W(layout, r[0], r[1], r[2]), unreal.Rotator(roll=0.0, pitch=0.0, yaw=r[3]), unreal.Vector(r[4], r[5], 1.0))
