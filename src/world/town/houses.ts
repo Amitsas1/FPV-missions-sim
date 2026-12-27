@@ -133,7 +133,7 @@ export function wallFaces(x0: number, z0: number, x1: number, z1: number): Face[
 }
 
 /** A flat rectangle on a wall, `d` out from it. */
-function wallRect(out: Built, f: Face, s0: number, s1: number, y0: number, y1: number, d: number, colour: number): void {
+export function wallRect(out: Built, f: Face, s0: number, s1: number, y0: number, y1: number, d: number, colour: number): void {
   addPoly(out, [f.at(s0, y0, d), f.at(s1, y0, d), f.at(s1, y1, d), f.at(s0, y1, d)], f.out, colour, true);
 }
 
@@ -156,7 +156,7 @@ function decorBox(out: Built, b: AABB, colour: number, solid = false): void {
 }
 
 /** The outside half of an air conditioner on two brackets: a fan behind a grille, and slots down one side. */
-function cooler(out: Built, f: Face, s: number, y: number, C: typeof HOUSE_COLOURS): void {
+export function cooler(out: Built, f: Face, s: number, y: number, C: typeof HOUSE_COLOURS): void {
   out.parts.push({ b: wallBox(f, s - 0.4, s + 0.4, y, y + 0.55, 0, 0.32), colour: C.ac, solid: true, drawn: false });
   decorBox(out, wallBox(f, s - 0.4, s + 0.4, y, y + 0.55, 0.06, 0.32), C.ac);
   for (const k of [-0.28, 0.28]) decorBox(out, wallBox(f, s + k - 0.02, s + k + 0.02, y - 0.04, y, 0, 0.31), C.iron);
@@ -177,7 +177,7 @@ function cooler(out: Built, f: Face, s: number, y: number, C: typeof HOUSE_COLOU
 }
 
 /** Striped awning cloth on a frame, from height y0 at d0 down to y1 at d1, sagging a little, with a scalloped flap along the low edge. */
-function awningCloth(out: Built, f: Face, s0: number, s1: number, y0: number, d0: number, y1: number, d1: number, colour: number): void {
+export function awningCloth(out: Built, f: Face, s0: number, s1: number, y0: number, d0: number, y1: number, d1: number, colour: number): void {
   const n = Math.max(4, Math.round((s1 - s0) / 0.42)) | 1;
   const at = (i: number, v: number): number[] => f.at(s0 + ((s1 - s0) * i) / n, y0 + (y1 - y0) * v - 0.09 * Math.sin(Math.PI * v) - 0.012 * (i % 2), d0 + (d1 - d0) * v);
   const flap = (i: number, drop: number): number[] => f.at(s0 + ((s1 - s0) * i) / n, y1 - 0.012 * (i % 2) - drop, d1);
@@ -250,7 +250,7 @@ export function archedWindow(out: Built, f: Face, s: number, w: number, y: numbe
 }
 
 /** A box sticking out of a wall: s0..s1 along it, y0..y1 up, d0..d1 out. */
-function wallBox(f: Face, s0: number, s1: number, y0: number, y1: number, d0: number, d1: number): AABB {
+export function wallBox(f: Face, s0: number, s1: number, y0: number, y1: number, d0: number, d1: number): AABB {
   const a = f.at(s0, y0, d0);
   const b = f.at(s1, y1, d1);
   return box(a[0], a[1], a[2], b[0], b[1], b[2]);
@@ -686,7 +686,7 @@ export function floorFaces(b: BuildingSpec, floor: number): Face[] {
 
 // Draw only exposed faces of a parapet. The collision volume is the full wall.
 // s runs along the outside face, and negative d points into the terrace.
-function parapet(out: Built, f: Face, s0: number, s1: number, y: number, h: number,
+export function parapet(out: Built, f: Face, s0: number, s1: number, y: number, h: number,
   width: number, wall: number, ends = false, reach: [number, number] = ends ? [0.015, 0.015] : [width + 0.015, width + 0.015]): void {
   const p = (s: number, v: number, d: number) => f.at(s, y + v, -d);
   const a = p(s0,0,0), b = p(s1,0,0), c = p(s1,h,0), d = p(s0,h,0);

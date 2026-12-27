@@ -90,7 +90,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
     // no two houses quite the same colour, and every wall a little dirtier near the ground
     data.tint = details.tint = spec && spec.kind === 'block' ? houseTint(spec) : 1;
     data.weather = spec !== null;
-    data.aged = spec?.kind === 'block' ? AGED : 0;
+    data.aged = spec?.kind === 'block' || built.rooms ? AGED : 0;
     for (const p of built.parts) if (p.drawn) (p.furniture ? standIns : p.detail ? details : data).box(p.b, p.colour, p.covered);
     for (const m of built.models) {
       // the model fills its box: across it is its width, along its yaw its depth

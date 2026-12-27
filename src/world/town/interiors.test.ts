@@ -191,9 +191,13 @@ describe('enterable buildings', () => {
   it('keeps every room, step and piece of furniture inside its building', () => {
     const e = 1e-6;
     for (const b of layout.buildings.filter((x) => x.kind === 'shell' || x.kind === 'garage')) {
-      for (const p of buildBuilding(b).parts) {
-        const inside = p.b.min.x >= b.x0 - e && p.b.max.x <= b.x1 + e && p.b.min.z >= b.z0 - e && p.b.max.z <= b.z1 + e && (p.b.min.y >= -0.1 || !p.drawn);
-        expect(inside, `${b.name || b.id}: a box sticks out`).toBe(true);
+      const top = b.floors * b.floorHeight;
+      for (const { b: p, drawn } of buildBuilding(b).parts) {
+        const inside = p.min.x >= b.x0 - e && p.max.x <= b.x1 + e && p.min.z >= b.z0 - e && p.max.z <= b.z1 + e && (p.min.y >= -0.1 || !drawn);
+        // what the houses with rooms have on the outside: eaves over the walls, and a cooler, a pipe or an awning clear of them
+        const against = p.max.x <= b.x0 + e || p.min.x >= b.x1 - e || p.max.z <= b.z0 + e || p.min.z >= b.z1 - e;
+        const outside = b.interior !== 'church' && b.kind === 'shell' && (p.min.y >= top - 0.15 || (against && p.min.y >= -0.1));
+        expect(inside || outside, `${b.name || b.id}: a box sticks out`).toBe(true);
       }
     }
   });

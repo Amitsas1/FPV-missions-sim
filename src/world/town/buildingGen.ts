@@ -7,6 +7,7 @@ import { type Face, HOUSE_COLOURS, MINARET, archedWindow, casement, churchDome, 
 import { CEILING_PAINT, INTERIOR_PAINTS, buildInterior, planInterior, stairZone } from './interiors';
 import { CELLAR, type Cellar } from './cellar';
 import { houseOutside } from './houseOutsides';
+import { type FaceHole, dressHouse, houseTop } from './houseFronts';
 import { HOUSE_PLANS } from './housePlans';
 import { type ShellOpening, buildRooms, wellFloor } from './houseRooms';
 import { archLine } from './roomKit';
@@ -145,7 +146,7 @@ export function interiorPaint(spec: BuildingSpec): number {
 function openingFrame(out: Built, spec: BuildingSpec, side: Side, o: WallOpening, t: number, sill: boolean, shutter = 0, inside = true): void {
   const face = wallFaces(spec.x0, spec.z0, spec.x1, spec.z1).find((f) => f.side === side) as Face;
   // the face's own s runs from one corner: turn the opening's world position into it
-  const s = side === 's' ? o.s - spec.x0 : side === 'n' ? spec.x1 - o.s : side === 'e' ? spec.z1 - o.s : o.s - spec.z0;
+  const s = alongFace(spec, side, o.s);
   const s0 = s - o.w / 2;
   const s1 = s + o.w / 2;
   const fw = 0.11;
@@ -235,6 +236,7 @@ function shellParts(spec: BuildingSpec, out: Built): void {
   const glassPick = houseRandom(`${spec.id}/glass`);
   const shutter = HOUSE_COLOURS.shutter[Math.floor(houseRandom(`${spec.id}/shutters`)() * HOUSE_COLOURS.shutter.length)];
 
+  const seen: Record<Side, FaceHole[]> = { n: [], s: [], e: [], w: [] };
   for (const side of sides) {
     const [s0, s1] = wallSpan(spec, side, t);
     const openings: WallOpening[] = roomed ? planOpenings(spec, side) : [];
@@ -277,6 +279,9 @@ function shellParts(spec: BuildingSpec, out: Built): void {
         const sill = o.y0 % fh > 0.01;
         openingFrame(out, spec, side, o, t, sill, sill && o.kind !== 'hatch' ? shutter : 0, !roomed);
       }
+      const at = alongFace(spec, side, o.s);
+      const folded = !tall && !o.rise && o.y0 % fh > 0.01 && o.kind !== 'hatch';
+      seen[side].push({ s0: at - o.w / 2, s1: at + o.w / 2, y0: o.y0, y1: o.y1 + (o.rise ?? 0), shutter: folded ? Math.min(o.w / 2, 0.62) : 0 });
     }
   }
 
@@ -286,7 +291,7 @@ function shellParts(spec: BuildingSpec, out: Built): void {
   const iz0 = spec.z0 + t;
   const iz1 = spec.z1 - t;
   const plan = planInterior(frame, spec.interior ?? 'house', doorA, t, spec.floors, fh, paint);
-  if (spec.interior === 'church') buildInterior(out, frame, spec.interior, plan);
+  if (spec.interior === 'church') buildInterior(out, frame, plan);
   else if (roomed) buildRooms(out, frame, plan, house);
   for (let f = 1; f < spec.floors; f++) {
     const y = f * fh;
@@ -301,14 +306,17 @@ function shellParts(spec: BuildingSpec, out: Built): void {
   // (the ceiling's hidden top stays well below the roof's, so they never flicker)
   parts.push({ b: box(spec.x0, h - 0.3, spec.z0, spec.x1, h - 0.24, spec.z1), colour: SLAB_COLOUR, solid: true, drawn: !roomed });
   if (roomed) parts.push({ b: box(spec.x0 + 0.02, h - 0.3, spec.z0 + 0.02, spec.x1 - 0.02, h - 0.02, spec.z1 - 0.02), colour: SLAB_COLOUR, solid: false, drawn: false, shade: true });
-  parts.push({ b: box(spec.x0, h - 0.24, spec.z0, spec.x1, h, spec.z1), colour: spec.roof, solid: true, drawn: true });
-  if (!tall) flatTop(out, spec, h);
+  parts.push({ b: box(spec.x0, h - 0.24, spec.z0, spec.x1, h, spec.z1), colour: roomed ? spec.colour : spec.roof, solid: true, drawn: true });
+  if (!tall && !roomed) flatTop(out, spec, h);
   if (tall) {
     // the church: a dome over the middle of the nave, and a tall minaret on the roof's front corner
     dressings(out, spec, h - 0.8, [h - 0.62]);
     churchDome(out, (spec.x0 + spec.x1) / 2, (spec.z0 + spec.z1) / 2, h, 3.4, spec.colour, CHURCH_DOME);
     const [mx, mz] = minaretSpot(spec);
     minaret(out, mx, mz, h, spec.colour, CHURCH_DOME, HOUSE_COLOURS.dressed);
+  } else if (house) {
+    dressHouse(out, spec, seen, house);
+    houseTop(out, spec);
   } else {
     roofClutter(out, spec, spec.x0, spec.z0, spec.x1, spec.z1, h, houseRandom(spec.id), spec.colour);
   }

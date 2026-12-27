@@ -6,7 +6,7 @@ import { CAR_PAINT, CAR_TRIM } from '../world/town/cars';
 import { CLUTTER_COLOURS as K, STALL_COLOURS as M } from '../world/town/clutter';
 import { MOPED_COLOURS } from '../world/town/moped';
 import { LEAD, STAINED_GLASS, STAINED_OUTSIDE } from '../world/town/arches';
-import { CEILING_PAINT, INTERIOR_COLOURS as C, INTERIOR_PAINTS, PRAYER_RUGS, RUG_COLOURS } from '../world/town/interiors';
+import { CEILING_PAINT, INTERIOR_COLOURS as C, INTERIOR_PAINTS, PRAYER_RUGS } from '../world/town/interiors';
 import { ROOF_PALE, ROOF_TERRACOTTA, SPECIAL_COLOURS, WALL_COLOURS } from '../world/town/layout';
 
 /**
@@ -133,7 +133,6 @@ export const SURFACE_ENTRIES: [number, SurfaceName][] = [
   [CEILING_PAINT.band, 'plain'],
   [CEILING_PAINT.line, 'plain'],
   [CEILING_PAINT.rose, 'plain'],
-  ...Object.values(RUG_COLOURS).map((c) => [c, 'plain'] as [number, SurfaceName]),
   ...PRAYER_RUGS.flat().map((c) => [c, 'plain'] as [number, SurfaceName]),
   [LEAD, 'plain'],
   ...STAINED_OUTSIDE.map((c) => [c, 'plain'] as [number, SurfaceName]),
