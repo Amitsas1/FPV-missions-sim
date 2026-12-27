@@ -82,6 +82,7 @@ async function start(): Promise<void> {
   const parcels = new ParcelMode(level.deliveries, drone, sounds, config.quad.radius, level.spawn, placed);
   const chase = new ChaseMode(level.deliveries, drone, sounds, config.quad.radius, level.spawn, placed);
   const rig = new CameraRig();
+  rig.world = level.world;
   const input = new InputManager(ui, () => void toggleFullscreen());
   const props = new PropView(ui); // under the OSD
   const osd = new Osd(ui);

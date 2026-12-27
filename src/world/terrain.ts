@@ -38,6 +38,24 @@ export const TERRAIN = {
   maxGrade: 0.12,
 };
 
+/**
+ * A hole dug into a plot (a cellar and the steps down to it): inside it there
+ * is no ground, only what is built there. In the plot's own coordinates;
+ * `y` is the height of its floor in the world.
+ */
+export interface Pit {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  y: number;
+}
+
+/** A pit and the frame it is turned with. */
+export interface PlacedPit extends Pit {
+  turn?: Pad['turn'];
+}
+
 /** A flat area: the village square, a building plot. */
 export interface Pad {
   x0: number;
@@ -54,6 +72,8 @@ export interface Pad {
   turn?: { x: number; z: number; cos: number; sin: number };
   /** How far past its edge the land stays exactly level with it, metres (default 1.2). */
   core?: number;
+  /** Holes dug into it (cellars). */
+  pits?: Pit[];
 }
 
 /** A wall near a spot: see `Terrain.wallNear`. */
@@ -109,6 +129,8 @@ export class Terrain {
   private readonly detail: Noise2D;
   /** Pads and road segments near each 32 m cell. */
   private readonly index = new Map<number, Mod[]>();
+  /** Every hole dug into the plots. */
+  readonly pits: readonly PlacedPit[];
 
   constructor(
     readonly seed: number,
@@ -117,6 +139,7 @@ export class Terrain {
   ) {
     this.noise = new Noise2D(seed);
     this.detail = new Noise2D(seed + 1);
+    this.pits = pads.flatMap((pad) => (pad.pits ?? []).map((pit) => ({ ...pit, turn: pad.turn })));
     for (const pad of pads) {
       const b = padBounds(pad);
       this.addToIndex(b.x0 - pad.blend, b.z0 - pad.blend, b.x1 + pad.blend, b.z1 + pad.blend, { kind: 'pad', pad });
@@ -399,11 +422,32 @@ export class Terrain {
     return h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
   }
 
+  /** The hole dug at (x, z), counting `margin` metres round it, if there is one. */
+  pitAt(x: number, z: number, margin = 0): PlacedPit | null {
+    for (const pit of this.pits) {
+      const t = pit.turn;
+      const dx = t ? x - t.x : x;
+      const dz = t ? z - t.z : z;
+      const lx = t ? dx * t.cos - dz * t.sin : dx;
+      const lz = t ? dx * t.sin + dz * t.cos : dz;
+      if (lx > pit.x0 - margin && lx < pit.x1 + margin && lz > pit.z0 - margin && lz < pit.z1 + margin) return pit;
+    }
+    return null;
+  }
+
+  /** The lowest you can get at (x, z): the ground, or the floor of a hole dug into it. */
+  floor(x: number, z: number): number {
+    const pit = this.pitAt(x, z);
+    return pit ? Math.min(pit.y, this.surface(x, z)) : this.surface(x, z);
+  }
+
   /**
    * The drone's sphere against the drawn ground. Writes at most one contact
    * (the closest point of the ground) and returns how many it wrote.
    */
   contact(p: Vec3, r: number, out: Contact): number {
+    // no ground in a hole: its walls and floor are built
+    if (this.pitAt(p.x, p.z)) return 0;
     const ground = this.groundContact(p, r, out);
     // the drystone wall in front of a terrace's bank or round a plot, and the ledge on top of it
     let depth = ground ? out.depth : 0;

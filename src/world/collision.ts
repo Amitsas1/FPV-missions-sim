@@ -64,6 +64,10 @@ export interface Ground {
   contact(p: Vec3, r: number, out: Contact): number;
   /** Height of the ground at (x, z). */
   surface(x: number, z: number): number;
+  /** The same, but the bottom of a hole dug there (a cellar). */
+  floor?(x: number, z: number): number;
+  /** The hole dug at (x, z), or within `margin` metres of it, if there is one. */
+  pitAt?(x: number, z: number, margin?: number): object | null;
 }
 
 /** A touch between the drone's sphere and the world. n points away from the surface. */
@@ -205,9 +209,10 @@ export class CollisionWorld {
     return this.foliage ? this.foliage.density(p) : 0;
   }
 
-  /** Height of the ground (flat or terrain) at (x, z), ignoring boxes. */
+  /** Height of the ground (flat or terrain; the bottom, in a cellar's hole) at (x, z), ignoring boxes. */
   groundAt(x: number, z: number): number {
-    return this.ground ? this.ground.surface(x, z) : this.groundY;
+    if (!this.ground) return this.groundY;
+    return this.ground.floor ? this.ground.floor(x, z) : this.ground.surface(x, z);
   }
 
   /**

@@ -1,5 +1,6 @@
 import { Noise2D } from '../world/noise';
 import { TERRAIN, type Terrain } from '../world/terrain';
+import { digPits } from './pits';
 import { TUCK, terraceWalls } from './terraceWalls';
 
 /**
@@ -25,7 +26,7 @@ export interface ChunkData {
   laid: Float32Array;
   /** For painted walls: how many terraces up the hill, which way that grows (x, z, per metre), and how strong the wall is. */
   band: Float32Array;
-  /** The triangles, if this piece does not share the common ones (it has walls). */
+  /** The triangles, if this piece does not share the common ones (it has walls, or holes). */
   index: Uint32Array | null;
 }
 
@@ -214,5 +215,5 @@ export function buildChunk(land: Terrain, x0: number, z0: number, size: number):
     index.set(base);
     walls.index.forEach((k, i) => (index![base.length + i] = k + first));
   }
-  return { positions, normals, colours, ground, laid, band, index };
+  return digPits({ positions, normals, colours, ground, laid, band, index }, land.pits, () => chunkIndex(N));
 }
