@@ -35,7 +35,7 @@ flip = lambda p: np.stack([p[:, 0], -p[:, 2], p[:, 1]], 1)  # the game's y is up
 # how light each material is on average: the light it throws back
 sheet = np.asarray(Image.open(f'{ROOT}/public/textures/rooms.webp').convert('RGB')) / 255.0
 sheet = np.where(sheet <= 0.04045, sheet / 12.92, ((sheet + 0.055) / 1.055) ** 2.4)
-LAYER = sheet.reshape(-1, sheet.shape[1], sheet.shape[1], 3).mean((1, 2))
+LAYER = sheet.reshape(-1, sheet.shape[1] * 17 // 16, sheet.shape[1], 3).mean((1, 2))
 # (the printed pages by place: 64 x 64 patches of each)
 PAGE = {}
 for layer, name in info['pages']:

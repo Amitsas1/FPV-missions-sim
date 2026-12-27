@@ -12,13 +12,18 @@ from PIL import Image
 DATA, ROOT = sys.argv[1], sys.argv[2]
 TOP = 6.0
 info = json.load(open(f'{DATA}/houses.json'))
-baked = []
+light, spots = 0, 0
 for h in info['houses']:
     try:
-        baked.append(np.load(f"{DATA}/{h['id']}-light.npz"))
+        b = np.load(f"{DATA}/{h['id']}-light.npz")
     except FileNotFoundError:
         print('NOT BAKED YET:', h['id'])
-light, spots = (sum(b[k] for b in baked) for k in ('light', 'spots'))
+        continue
+    light = light + b['light']
+    # (a bake writes a few points beyond its own end: those are the next house's, and would be lit twice)
+    own = np.zeros((b['spots'].size // 3, 1), np.float32)
+    own[h['first'] : h['first'] + h['spots']] = 1
+    spots = spots + (b['spots'].reshape(-1, 3) * own).reshape(b['spots'].shape)
 
 # Open Image Denoise, as shipped with Blender: for light brighter than a screen can show
 lib = ctypes.CDLL(glob.glob(f'{importlib.util.find_spec("bpy").submodule_search_locations[0]}/lib/libOpenImageDenoise.so*')[0])

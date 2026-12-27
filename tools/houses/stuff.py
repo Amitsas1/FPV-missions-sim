@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'public/textures'
 N = 512
+EDGE = N // 32
 Y, X = np.mgrid[0:N, 0:N] / N
 rng = np.random.default_rng(11)
 smooth = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
@@ -118,6 +119,14 @@ def scan(name):
 
 # 4 squared stone in courses (a photo): the grey stone made pale limestone, brushed clean, in lime mortar
 a = scan('stone')
+# (splashes of dark mortar on a few of the stones: an eye finds them again every two metres, so each is covered
+# with a piece of the same course from further along, the piece that fits best at its edge)
+for x, y, r in ((352, 122, 34), (425, 188, 30), (453, 230, 34), (346, 84, 22), (290, 459, 14), (183, 341, 40), (238, 334, 30), (412, 312, 24), (272, 250, 22), (460, 392, 34)):
+    d = np.hypot((X * N - x + N / 2) % N - N / 2, ((Y * N - y + N / 2) % N - N / 2) * 1.5)
+    rim, hole = np.abs(d - r) < 4, d < r
+    fits = lambda s: np.abs(np.roll(a, s, 1) - a)[rim].mean() + 2 * np.clip(0.75 - np.roll(a, s, 1)[hole], 0, None).mean()
+    take = smooth(r + 4, r - 4, d)[..., None]
+    a = a * (1 - take) + np.roll(a, min(range(60, N - 60, 3), key=fits), 1) * take
 grey = np.maximum(a.mean(2), 0.02)
 mortar = smooth(0.12, 0.42, soft((a[..., 0] - a[..., 2]) / grey, 2.2) + 0.05 * noise(60, seed=55)) * smooth(1.25, 0.95, grey)
 even = grey / soft(grey, 40)
@@ -256,8 +265,10 @@ L[11] = (paint(0.93 + 0.012 * fbm(3, 5, 0.6, 121)), 0.5 + 0.03 * fbm(4, 3, 0.5, 
 
 if __name__ == '__main__':
     code = lambda a: np.where(a <= 0.0031308, a * 12.92, 1.055 * np.maximum(a, 1e-6) ** (1 / 2.4) - 0.055)
-    colour = np.concatenate([code(np.clip(L[k][0], 0, 1)) for k in range(len(L))])
-    bump = np.concatenate([np.clip(L[k][1], 0, 1) for k in range(len(L))])
+    # (each layer goes on for EDGE rows beyond its top and bottom, so what a picture file smears between neighbours is cut off when it is read)
+    strip = lambda one: np.concatenate([np.concatenate([a[-EDGE:], a, a[:EDGE]]) for a in map(one, range(len(L)))])
+    colour = strip(lambda k: code(np.clip(L[k][0], 0, 1)))
+    bump = strip(lambda k: np.clip(L[k][1], 0, 1))
     Image.fromarray((colour * 255 + 0.5).astype(np.uint8)).save(f'{OUT}/rooms.webp', quality=84, method=6)
     Image.fromarray((bump * 255 + 0.5).astype(np.uint8)).save(f'{OUT}/rooms-bump.webp', quality=80, method=6)
     print('mean colour of each layer (linear):')

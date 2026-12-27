@@ -78,9 +78,13 @@ export class RoomSheet {
     const data = this.map.image.data as Uint8Array;
     const page = this.size * this.size * 4;
     await Promise.all([
-      Promise.all(['rooms', 'rooms-bump'].map((n) => pixels(`textures/${n}.webp`, this.size, this.size * plain))).then(([colour, bump]) => {
-        data.set(colour);
-        for (let i = 3; i < colour.length; i += 4) data[i] = bump[i - 3];
+      // (each layer goes on for a few rows past its top and bottom, a 32nd of its size: see EDGE in tools/houses/stuff.py)
+      Promise.all(['rooms', 'rooms-bump'].map((n) => pixels(`textures/${n}.webp`, this.size, (this.size * plain * 17) / 16))).then(([colour, bump]) => {
+        for (let k = 0; k < plain; k++) {
+          const from = ((k * 17) / 16 + 1 / 32) * page;
+          data.set(colour.subarray(from, from + page), k * page);
+          for (let i = 3; i < page; i += 4) data[k * page + i] = bump[from + i - 3];
+        }
       }),
       // (the printed pages have no bumps of their own: dark ink lies a little lower)
       ...PAGES.map((p) =>
