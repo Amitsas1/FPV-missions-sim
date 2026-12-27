@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { depthAwareBlur } from 'three/addons/tsl/display/depthAwareBlur.js';
 import {
   abs,
   attribute,
@@ -20,12 +21,14 @@ import {
   normalWorld,
   normalWorldGeometry,
   pass,
+  rtt,
   positionWorld,
   screenUV,
   select,
   smoothstep,
   step,
   texture,
+  textureSize,
   time,
   uniform,
   uv,
@@ -73,7 +76,7 @@ const QUALITY = {
 } as const;
 
 /** Ultra's corner shading: how far round each point it looks for walls (metres), and how dark it gets. */
-const AO = { radius: 1.5, thickness: 1.5, scale: 1.6, resolution: 0.5 };
+const AO = { radius: 1.5, thickness: 0.4, scale: 1.6, resolution: 0.5 };
 
 /** How strongly each weathered surface gets stains and streaks (others stay clean). */
 const WEATHERED: Partial<Record<string, number>> = { plaster: 1, sandstone: 0.8, stone: 0.7, concrete: 1, roof: 0.8 };
@@ -730,8 +733,8 @@ export class TownLook {
         this.road.normalScale.setScalar(1);
         return apply(this.road, 'asphalt');
       }
-      const [map, normal, rough] = await Promise.all(['asphalt', 'asphalt-normal', 'asphalt-rough']
-        .map(file => this.load('../village/' + file + '.jpg')));
+      const [map, normal, rough] = await Promise.all(['asphalt.jpg', 'asphalt-normal.webp', 'asphalt-rough.jpg']
+        .map(file => this.load('../village/' + file)));
       if (this.mode !== mode) return;
       if (!map || !normal || !rough) return apply(this.road, 'asphalt');
       // Source albedo is a brightness multiplier on the lane's own tint.
@@ -826,7 +829,17 @@ export class TownLook {
     aoPass.thickness.value = AO.thickness;
     aoPass.scale.value = AO.scale;
     const nearPass = pass(this.scene, camera);
-    nearPass.contextNode = builtinAOContext(aoPass.getTextureNode().sample(screenUV).r);
+    // its samples follow a repeating 5 × 5 noise pattern: smooth that away, but not across edges
+    const depth = prePass.getTextureNode('depth');
+    const raw = aoPass.getTextureNode() as ShaderNode;
+    const pixel = vec2(1).div(vec2((textureSize as ShaderNode)(raw, 0)));
+    const smooth = (from: ShaderNode, along: ShaderNode): ShaderNode => {
+      const t = rtt((depthAwareBlur as ShaderNode)(from, depth, pixel.mul(along), camera, 4), null, null, { depthBuffer: false }) as ShaderNode;
+      t.setResolutionScale(AO.resolution);
+      return t;
+    };
+    const smoothed = smooth(smooth(raw, vec2(1, 0)), vec2(0, 1));
+    nearPass.contextNode = builtinAOContext(smoothed.sample(screenUV).r);
     this.farPicture = (farPass.getTextureNode() as ShaderNode).sample(screenUV);
     const pipeline = new THREE.RenderPipeline(this.renderer);
     // Apply mild lens falloff and reduce saturation before the filmic curve.

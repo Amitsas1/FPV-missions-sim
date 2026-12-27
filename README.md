@@ -387,10 +387,13 @@ over the streets and roofs, every link between them checked clear of walls, leav
   `src/render/landscape.ts`: the far mountains and the road surfaces. `src/render/trees.ts`: the trees'
   shapes, drawn instanced (one draw call per kind), detailed near you and simple far away.
   `src/render/furniture.ts`: loads the furniture and prop models and draws the pieces near you, instanced.
-  `src/render/trafficView.ts`: all the vehicles as one mesh, moved to where they are every frame.
-  `src/render/deliveryView.ts`: the delivery drones, instanced (one draw call each for the bodies, parcels and props).
+  `src/render/models.ts`: loads the cars, scooters, people and drones (four levels of detail each) and holds
+  their paint, glass, lamps and spinning propellers. `src/render/fleet.ts` draws the parked cars,
+  `src/render/trafficView.ts` the moving ones with their drivers and riders, `src/render/droneMesh.ts` the racing quads.
+  `src/render/deliveryView.ts`: the delivery drones and their parcels, instanced.
 - `public/textures/` — the baked textures and their credits; `tools/bake-textures.sh` made them, and
-  `tools/make-tiles.py` drew the floor tiles, `tools/make-wear.py` the worn plaster and `tools/trees/` grew the trees. `public/models/` — the furniture and prop models and their credits.
+  `tools/make-tiles.py` drew the floor tiles, `tools/make-wear.py` the worn plaster and `tools/trees/` grew the trees. `public/models/` — the furniture and prop models and their credits, and the
+  vehicles and drones (`models.bin`, `models-close.bin`), which `tools/vehicles/` made: `build.py make <kind>`, then `build.py pack`.
 - `src/game/` race code: `track.ts` (gates from the JSON files, their shapes and solid parts, and whether a
   path went through one), `gateRace.ts` (the race rules: countdown, laps, splits, missed gates),
   `ghost.ts` (recording the best lap 50 times a second, and packing it small for saving),

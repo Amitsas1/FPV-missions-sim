@@ -66,10 +66,9 @@ async function start(): Promise<void> {
   };
   respawn();
 
-  const mesh = new DroneMesh();
+  const mesh = new DroneMesh(lowQuality);
   level.scene.add(mesh.group);
-  // a shadow under the quad in chase view helps judge height (hidden in FPV view, so no shadow there)
-  mesh.group.traverse((o) => (o.castShadow = true));
+  // (its shadow helps judge height in the chase view; hidden in FPV view)
   // missions (gate races, balloon hunts): picked in the settings panel
   const placed = (): void => {
     input.resetSticks();
@@ -79,7 +78,7 @@ async function start(): Promise<void> {
   const sounds = new Sounds();
   const race = new RaceMode(level.scene, level.world, drone, placed);
   const hunt = new HuntMode(level.scene, drone, sounds, level.spawn, placed);
-  const tag = new TagMode(level.scene, level.world, drone, config, sounds, level.spawn, placed);
+  const tag = new TagMode(level.scene, level.world, drone, config, sounds, level.spawn, placed, lowQuality);
   const parcels = new ParcelMode(level.deliveries, drone, sounds, config.quad.radius, level.spawn, placed);
   const chase = new ChaseMode(level.deliveries, drone, sounds, config.quad.radius, level.spawn, placed);
   const rig = new CameraRig();
@@ -196,7 +195,7 @@ async function start(): Promise<void> {
 
   // The overlay is on by default while the project is young; ?debug=0 hides it.
   const overlay = params.get('debug') === '0' ? null : new DebugOverlay(ui, ctx.backend, ctx.renderer);
-  if (params.has('debug')) Object.assign(window, { fpv: { config, drone, rig, input, settings, look, renderer: ctx.renderer, level, race, hunt, tag, parcels, chase } });
+  if (params.has('debug')) Object.assign(window, { fpv: { config, drone, mesh, rig, input, settings, look, renderer: ctx.renderer, level, race, hunt, tag, parcels, chase } });
 
   const onResize = (): void => {
     ctx.resize();
@@ -293,8 +292,8 @@ async function start(): Promise<void> {
     mesh.group.position.copy(drawPos);
     mesh.group.quaternion.copy(drawRot);
     mesh.group.visible = rig.view !== 'fpv';
-    mesh.setMotorSpeeds(s.motor);
     rig.update(drawPos, drawRot, dt);
+    if (mesh.group.visible) mesh.update(s.motor, dt, drawPos.distanceTo(rig.camera.position));
     rig.fitNear(level.clearance(rig.camera.position));
     look.follow(drawPos, level.ground(drawPos.x, drawPos.z));
     // the camera brightens indoors and darkens outdoors, like a real FPV camera

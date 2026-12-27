@@ -1,96 +1,109 @@
 import * as THREE from 'three/webgpu';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { MOPED_COLOURS as C, type MopedLook } from '../world/town/moped';
+import type { Terrain } from '../world/terrain';
+import { MOPED_SIZE, type MopedLook } from '../world/town/moped';
 import type { Traffic, Vehicle } from '../world/town/traffic';
+import { GroundShade, drawnGround } from './groundShade';
+import { Herd, type Look, type Models, PLATES, plainBox, vehicleModels } from './models';
 
-// Bake each rider, chassis, fork and helmet into a single geometry. Wheels
-// stay separate so the spokes can turn at the actual speed of the bike.
-function parts() {
-  const all: THREE.BufferGeometry[] = [];
-  const add=(g:THREE.BufferGeometry,c:number)=>{
-    const tint = new THREE.Color(c);
-    const data=new Float32Array(g.getAttribute('position').count*3);
-    for(let i=0;i<data.length;i+=3) tint.toArray(data,i);
-    g.setAttribute('color',new THREE.BufferAttribute(data,3));
-    all.push(g);
-  };
-  const oval=(x:number,y:number,z:number,w:number,h:number,d:number,c:number,angle=0)=>
-    add(new THREE.SphereGeometry(1,12,8).scale(w,h,d).rotateX(angle).translate(x,y,z),c);
-  const tube=(a:number[],b:number[],r:number,c:number)=>{
-    const u=new THREE.Vector3().fromArray(a), v=new THREE.Vector3().fromArray(b);
-    const g=new THREE.CylinderGeometry(r,r,u.distanceTo(v),9);
-    const q=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),v.clone().sub(u).normalize());
-    const mid=u.lerp(v,0.5);
-    add(g.applyQuaternion(q).translate(mid.x,mid.y,mid.z),c);
-  };
-  return {add,oval,tube,finish:()=>mergeGeometries(all)};
+/** The scooter's wheels: radius and where the axles are (tools/vehicles/people.py). */
+const WHEEL = { r: 0.215, axles: [-0.6, 0.62] };
+const RANGE = { high: [7, 24, 60], low: [0, 10, 32] };
+/** How far a scooter may lean into a bend, radians: no further than its solid box is wide. */
+const LEAN = 0.13;
+
+interface Bike {
+  v: Vehicle;
+  look: Look;
+  at: THREE.Matrix4;
+  lean: number;
+  yaw: number;
 }
 
-function bike(look:MopedLook) {
-  const {oval,tube,finish}=parts();
-  oval(0,0.56,-0.42,0.22,0.212,0.48,look.paint);
-  oval(0,0.76,-0.39,0.213,0.089,0.412,C.dark);
-  oval(0,0.34,0.02,0.21,0.065,0.46,C.dark);
-  oval(0,0.67,0.45,0.238,0.36,0.092,look.paint,-0.19);
-  oval(0,1,0.424,0.2,0.128,0.155,look.paint);
-  oval(0,1,0.54,0.108,0.085,0.06,C.light);
-  oval(0,0.65,-0.83,0.126,0.052,0.061,0xb92713);
-  tube([-0.338,1,0.4],[0.338,1,0.4],0.024,C.dark);
-  for(const k of [-1,1]) {
-    tube([k*0.09,0.24,0.62],[k*0.09,1,0.4],0.026,0x929699);
-    tube([k*0.082,0.24,-0.6],[k*0.082,0.4,-0.18],0.049,C.dark);
-    tube([k*0.19,1,0.42],[k*0.29,1.2,0.43],0.012,C.dark);
-    oval(k*0.29,1.2,0.43,0.07,0.048,0.022,C.dark);
-    tube([k*0.096,0.86,-0.315],[k*0.153,0.76,0.16],0.102,C.trousers);
-    tube([k*0.153,0.76,0.16],[k*0.14,0.45,0.056],0.071,C.trousers);
-    oval(k*0.14,0.43,0.124,0.072,0.054,0.139,C.dark);
-    tube([k*0.149,1.29,-0.141],[k*0.231,1.04,0.074],0.077,look.jacket);
-    tube([k*0.231,1.04,0.074],[k*0.267,1.024,0.36],0.059,look.jacket);
-    oval(k*0.267,1.023,0.397,0.053,0.049,0.067,C.dark);
-  }
-  oval(0,1.115,-0.218,0.214,0.363,0.157,look.jacket,0.285);
-  oval(0,1.538,-0.086,0.151,0.177,0.173,look.helmet);
-  oval(0,1.548,0.013,0.148,0.092,0.108,0x182328);
-  return finish();
-}
-
-function wheel() {
-  const {add,tube,finish}=parts();
-  add(new THREE.TorusGeometry(0.188,0.052,8,20).rotateY(Math.PI/2),C.tyre);
-  add(new THREE.TorusGeometry(0.14,0.015,6,18).rotateY(Math.PI/2),0x9d9f9b);
-  for(let i=0;i<5;i++) {
-    const a=i*Math.PI/5;
-    const y=0.14*Math.cos(a),z=0.14*Math.sin(a);
-    tube([0,y,z],[0,-y,-z],0.009,0x939391);
-  }
-  tube([-0.083,0,0],[0.083,0,0],0.048,C.dark);
-  return finish();
-}
-
+/** The scooters and their riders: they lean into bends and their wheels turn as fast as they ride. */
 export class Scooters {
-  readonly group=new THREE.Group();
-  private riders: {v:Vehicle; bike:THREE.Mesh}[]=[];
-  constructor(traffic:Traffic) {
-    const mat=new THREE.MeshStandardNodeMaterial({vertexColors:true,roughness:0.52});
-    const rim=wheel();
-    for(const v of traffic.vehicles) if(v.spec.moped) {
-      const body=new THREE.Mesh(bike(v.spec.moped),mat);
-      body.castShadow=body.receiveShadow=true;
-      for(const z of [-0.6,0.62]) {
-        const tyre=new THREE.Mesh(rim,mat);
-        tyre.position.set(0,0.24,z);
-        tyre.castShadow=tyre.receiveShadow=true;
-        body.add(tyre);
-      }
-      this.riders.push({v,bike:body});
-      this.group.add(body);
-    }
+  readonly group = new THREE.Group();
+  readonly ready: Promise<void>;
+  private readonly bikes: Bike[] = [];
+  private readonly bodies: Herd;
+  private readonly wheels: Herd;
+  private readonly shade: GroundShade;
+  private readonly t = new THREE.Object3D();
+  private readonly m = new THREE.Matrix4();
+  private readonly p = new THREE.Vector3();
+  private time = 0;
+
+  constructor(traffic: Traffic, private readonly land: Terrain, low: boolean, models?: Models) {
+    this.t.rotation.order = 'YXZ';
+    traffic.vehicles.forEach((v, i) => {
+      const moped: MopedLook | undefined = v.spec.moped;
+      if (!moped) return;
+      const look: Look = { paint: new THREE.Color(moped.paint), age: 0.2 + 0.13 * (i % 5), plate: (i * 7 + 1) % PLATES, second: moped.jacket, third: moped.helmet, brake: 0 };
+      this.bikes.push({ v, look, at: new THREE.Matrix4(), lean: 0, yaw: v.yaw });
+    });
+    const range = low ? RANGE.low : RANGE.high;
+    this.bodies = new Herd('scooter', this.bikes.length, range);
+    this.wheels = new Herd('scooter wheel', 2 * this.bikes.length, range);
+    for (const b of this.bikes) this.stand(b);
+    this.shade = new GroundShade(this.bikes.map(({ at }) => ({ at, width: 0.55, length: 1.7, tyres: { x: 0, z: WHEEL.axles } })), land, 0.6);
+    this.group.add(this.bodies.group, this.wheels.group, this.shade.mesh);
+    const build = (from: Models): void => {
+      this.bodies.build(from);
+      this.wheels.build(from);
+    };
+    if (models) build(models);
+    this.ready = models ? Promise.resolve() : this.load(low, build);
   }
-  update() {
-    for (const {v,bike} of this.riders) {
-      bike.position.set(v.x,v.y,v.z);
-      bike.rotation.set(-v.pitch,v.yaw,0,'YXZ');
-      for(const wheel of bike.children) wheel.rotation.x=v.s/0.24;
-    }
+
+  private async load(low: boolean, build: (from: Models) => void): Promise<void> {
+    const { first, close } = vehicleModels(low);
+    const models = await first;
+    build(models.size ? models : new Map([['scooter far', plainBox(0.4, 1.2, MOPED_SIZE[0], 0.9)]]));
+    build(await close);
+  }
+
+  /** Where it stands on the road, upright. */
+  private stand({ v, at }: Bike): void {
+    this.t.position.set(v.x, v.y + drawnGround(this.land, v.x, v.z) - this.land.surface(v.x, v.z), v.z);
+    this.t.rotation.set(-v.pitch, v.yaw, 0);
+    this.t.scale.setScalar(1);
+    this.t.updateMatrix();
+    at.copy(this.t.matrix);
+  }
+
+  update(camera: THREE.Vector3, now = performance.now() / 1000): void {
+    const dt = Math.min(0.1, Math.max(0, now - this.time));
+    this.time = now;
+    const { t, m, p } = this;
+    this.bodies.start();
+    this.wheels.start();
+    this.bikes.forEach((b, i) => {
+      const { v, at, look } = b;
+      if (dt > 0) {
+        const turn = Math.atan2(Math.sin(v.yaw - b.yaw), Math.cos(v.yaw - b.yaw)) / dt;
+        const aim = Math.max(-LEAN, Math.min(LEAN, -Math.atan((turn * v.v) / 9.81)));
+        b.lean += (aim - b.lean) * (1 - Math.exp(-dt * 4));
+        b.yaw = v.yaw;
+        look.brake = v.v < 0.05 ? 1 : 0;
+      }
+      this.stand(b);
+      this.shade.lay(i);
+      const d = p.set(v.x, v.y, v.z).distanceTo(camera);
+      // the bike tips over about the line its tyres stand on
+      t.position.set(0, 0, 0);
+      t.rotation.set(0, 0, b.lean);
+      t.scale.setScalar(1);
+      t.updateMatrix();
+      const body = m.multiplyMatrices(at, t.matrix).clone();
+      this.bodies.add(body, look, d);
+      t.scale.setScalar(WHEEL.r);
+      for (const z of WHEEL.axles) {
+        t.position.set(0, WHEEL.r, z);
+        t.rotation.set(v.s / WHEEL.r, 0, 0);
+        t.updateMatrix();
+        this.wheels.add(m.multiplyMatrices(body, t.matrix), look, d);
+      }
+    });
+    this.bodies.done();
+    this.wheels.done();
   }
 }

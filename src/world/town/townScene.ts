@@ -9,6 +9,7 @@ import { GrassView } from '../../render/grass';
 import { DeliveryView } from '../../render/deliveryView';
 import { Fleet } from '../../render/fleet';
 import { courtyards } from '../../render/courtyards';
+import { vehicleMaterials } from '../../render/models';
 import { Scooters } from '../../render/trafficView';
 import { Produce, streetProps } from '../../render/marketFront';
 import { frontages } from '../../render/village';
@@ -157,10 +158,12 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   const deliveries = new Deliveries(DELIVERY_ROUTES as DeliveryRouteData[], DELIVERY_ENTRIES as DeliveryEntryData[]);
   deliveries.setGround(deliveryGround(world, traffic.route, layout.spawn));
   world.movers = [...traffic.movers, ...deliveries.movers];
-  const deliveryView = new DeliveryView(deliveries);
+  const low = opts.landDetail < 1;
+  vehicleMaterials(low);
+  const deliveryView = new DeliveryView(deliveries, low);
   scene.add(deliveryView.group);
-  const fleet = new Fleet(pieces, traffic, land, opts.landDetail >= 1 ? 74 : 34);
-  const scooters = new Scooters(traffic);
+  const fleet = new Fleet(pieces, traffic, land, low);
+  const scooters = new Scooters(traffic, land, low);
   scene.add(fleet.group, scooters.group);
   return {
     scene,
@@ -179,8 +182,8 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
       furnitureView.update(camera);
       produce.update(camera);
       fleet.update(camera);
-      scooters.update();
-      deliveryView.update();
+      scooters.update(camera);
+      deliveryView.update(camera);
     },
     step: (dt) => {
       traffic.step(dt);
