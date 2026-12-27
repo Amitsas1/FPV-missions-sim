@@ -82,6 +82,8 @@ function holesOn(s: Side, walls: readonly InnerWall[], house: HousePlan): (Openi
 }
 
 const CASING = { wide: 0.09, deep: 0.022 };
+/** Mouldings that furniture stands against take the light this often along the wall, metres. */
+const LIT = 0.45;
 
 function drawRoom(k: Kit, s: Space, look: RoomLook, y: number, top: number, cut: { floor: Rect[]; ceiling: Rect[] }, walls: readonly InnerWall[], house: HousePlan): void {
   const box: Room = { a0: s.box.s0, a1: s.box.s1, b0: s.box.t0, b1: s.box.t1, y0: y, y1: top };
@@ -95,18 +97,18 @@ function drawRoom(k: Kit, s: Space, look: RoomLook, y: number, top: number, cut:
     // (a finger past the ceiling, so no light comes in along the corner)
     k.wall(r, side.wall, look.walls, holes, dado, top + 0.012);
   }
-  const run = (profile: readonly P2[], at: number, f: Finish, gap?: number): void => {
+  const run = (profile: readonly P2[], at: number, f: Finish, step?: number): void => {
     const [low, high] = [at + Math.min(...profile.map((p) => p[1])), at + Math.max(...profile.map((p) => p[1]))];
-    k.round(s.ring, sides.map(({ holes }) => holes.filter((h) => h.y0 < high - 1e-6 && h.y1 + (gap ?? h.gap) > low + 1e-6).map((h) => [h.s - h.w / 2 - (gap ?? h.gap), h.s + h.w / 2 + (gap ?? h.gap)])), at, profile, f);
+    k.round(s.ring, sides.map(({ holes }) => holes.filter((h) => h.y0 < high - 1e-6 && h.y1 + h.gap > low + 1e-6).map((h) => [h.s - h.w / 2 - h.gap, h.s + h.w / 2 + h.gap])), at, profile, f, step);
   };
-  if (look.skirting === 'wood') run(PROFILE.skirting, y, house.joinery);
-  if (look.skirting === 'stone') run(PROFILE.tileSkirting, y, finish('slab', 0xb9a98f, 0.3));
+  if (look.skirting === 'wood') run(PROFILE.skirting, y, house.joinery, LIT);
+  if (look.skirting === 'stone') run(PROFILE.tileSkirting, y, finish('slab', 0xb9a98f, 0.3), LIT);
   if (look.cornice !== 'none') run(look.cornice === 'deep' ? PROFILE.cornice : PROFILE.smallCornice, top, CEILING);
   if (look.dado) {
     const [, f] = look.dado;
-    if (f.stuff === 'wood') run(PROFILE.dado, dado - 0.03, f);
-    else if (f.stuff === 'glaze') run(PROFILE.capTile, dado - 0.02, finish('smooth', 0x5b7480, 0.15));
-    else run(PROFILE.line, dado - 0.012, LINE);
+    if (f.stuff === 'wood') run(PROFILE.dado, dado - 0.03, f, LIT);
+    else if (f.stuff === 'glaze') run(PROFILE.capTile, dado - 0.02, finish('smooth', 0x5b7480, 0.15), LIT);
+    else run(PROFILE.line, dado - 0.012, LINE, LIT);
   }
   if (look.band) paintedBand(k, box, top);
 }
@@ -153,13 +155,16 @@ function fitOpening(k: Kit, panes: Pane[], o: ShellOpening, t: number, house: Ho
     const [q0, q1] = [at(o.s - o.w / 2 - 0.12, 0, o.y0 - 0.035), at(o.s + o.w / 2 + 0.12, deep, o.y0 + 0.002)];
     k.mesh.box(q0[0], q1[0], q0[1], q1[1], q0[2], q1[2], SILL, { bevel: 0.006 });
     if (deep > 0.1) k.solid(Math.min(q0[0], q1[0]), Math.max(q0[0], q1[0]), Math.min(q0[1], q1[1]), Math.max(q0[1], q1[1]), q0[2], q1[2]);
+    k.mesh.front = true;
     if (o.kind !== 'hatch') openWindow(k, panes, r, w, o, t, house.joinery, { folded: o.kind === 'stair' });
+    k.mesh.front = false;
     return;
   }
   // doors: two leaves open against the sides of a deep reveal
   const lw = o.w / 2 - 0.05;
   // (over an arched one's leaves is a bar, and a fixed light above that)
   const h = o.y1 - (o.rise ?? 0) - o.y0 - (o.rise ? 0.09 : 0.05);
+  k.mesh.front = true;
   if (o.rise) {
     const y = o.y1 - o.rise;
     const [p, q] = [at(o.s - o.w / 2, -0.12, y - 0.045), at(o.s + o.w / 2, -0.06, y)];
@@ -170,6 +175,7 @@ function fitOpening(k: Kit, panes: Pane[], o: ShellOpening, t: number, house: Ho
     const s0 = o.s + (e * o.w) / 2;
     doorLeaf(k, (s, d, y) => at(s0 - e * (0.004 + d), -0.05 + s, y), lw, o.y0, h, o.kind === 'door' ? house.timber : house.joinery, o.kind === 'door' ? {} : { panes, face: [-Kit.along(w)[0] * e, -Kit.along(w)[1] * e, 0] });
   }
+  k.mesh.front = false;
 }
 
 /** The floor above the stairs, as rectangles round the open well. */

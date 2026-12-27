@@ -1,5 +1,5 @@
 import type { Frame } from './frame';
-import { type Rect, clipHoles, cutHoles } from './rects';
+import { type Rect, cutHoles } from './rects';
 
 /**
  * What the insides of the houses are drawn with. Unlike the rest of the
@@ -91,8 +91,8 @@ export interface Finish {
 
 export const finish = (stuff: StuffName, colour = 0xffffff, roughness?: number): Finish => ({ stuff, colour, roughness });
 
-/** Which mesh a face goes in: the rooms themselves, or the small things in them (not drawn from afar). */
-export type Layer = 'shell' | 'fit';
+/** Which mesh a face goes in: the rooms themselves, what shows on the outside (railings, doors, window sashes), or the small things inside (not drawn from afar). */
+export type Layer = 'shell' | 'front' | 'fit';
 
 export interface RoomFace {
   /** Corners in order round the edge (convex), in the building's own x, y, z. */
@@ -109,16 +109,22 @@ export interface RoomFace {
 
 /** Faces with less than this to a side are lit by the air around them, metres. */
 const SMALL = 0.24;
+/** Slivers no higher than this are left out, metres: too thin to see, they glint through what is in front of them. */
+const SLIVER = 0.0005;
+/** Points lie on a grid this fine (1/65536 m, which a 32-bit number holds exactly), so a corner worked out in two ways is one corner. */
+const GRID = 65536;
 
+/** (as Math.hypot, but quicker, and the same to the last digit in every browser) */
+const norm = (x: number, y: number, z = 0): number => Math.sqrt(x * x + y * y + z * z);
 const sub = (p: P3, q: P3): [number, number, number] => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
 const add = (p: P3, q: P3, k = 1): [number, number, number] => [p[0] + q[0] * k, p[1] + q[1] * k, p[2] + q[2] * k];
 const dot = (p: readonly number[], q: readonly number[]): number => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
 const cross = (p: readonly number[], q: readonly number[]): [number, number, number] => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
 const unit = (p: readonly number[]): [number, number, number] => {
-  const l = Math.hypot(p[0], p[1], p[2]) || 1;
+  const l = norm(p[0], p[1], p[2]) || 1;
   return [p[0] / l, p[1] / l, p[2] / l];
 };
-const lengthOf = (p: P3): number => Math.hypot(p[0], p[1], p[2]);
+const lengthOf = (p: P3): number => norm(p[0], p[1], p[2]);
 
 export interface PlaneOptions {
   holes?: Rect[];
@@ -141,6 +147,8 @@ export interface BoxOptions {
   skip?: readonly BoxSide[];
   loose?: boolean;
   uv0?: P2;
+  /** The way its grain runs (0 along a, 1 along b, 2 up), if not along its longest side. */
+  grain?: 0 | 1 | 2;
 }
 /** Sides of a box: low and high along a, b and y. */
 export type BoxSide = 'a0' | 'a1' | 'b0' | 'b1' | 'y0' | 'y1';
@@ -163,6 +171,8 @@ export class RoomMesh {
   readonly panes: Pane[] = [];
   /** Where the light is wanted for things that are 3D models: a place and a direction each. */
   readonly stands: Spot[] = [];
+  /** While true, small things are part of the house's outside: they are drawn from afar too. */
+  front = false;
 
   /** `into`: another mesh whose faces, charts and lamps this one adds to (a piece of furniture drawing in its own coordinates). */
   constructor(readonly frame: Pick<Frame, 'local' | 'dir'>, into?: RoomMesh) {
@@ -173,6 +183,7 @@ export class RoomMesh {
     this.lamps = into.lamps;
     this.panes = into.panes;
     this.stands = into.stands;
+    this.front = into.front;
   }
 
   /** Reserves a place `w` by `h` metres on the picture of the light. */
@@ -198,33 +209,46 @@ export class RoomMesh {
     return [x, d[2], z];
   }
 
+  /** The same for the way something faces: one metre long. */
+  private facing(d: readonly number[]): number[] {
+    const l = norm(d[0], d[1], d[2]) || 1;
+    const [x, z] = this.frame.dir(d[0], d[1]);
+    return [x / l, d[2] / l, z / l];
+  }
+
   /**
    * A flat convex face facing `out`. `normals` (one per corner) makes it part
    * of something round.
    */
   face(points: P3[], out: readonly number[], f: Finish, uv: [number, number][], layer: Layer = 'shell', chart: number | null = null, st: [number, number][] = [], normals?: readonly (readonly number[])[]): void {
-    const world = points.map((p) => this.frame.local(p[0], p[1], p[2]) as number[]);
-    const n = this.turn(out);
-    // corners always run counter-clockwise seen from the side it faces
-    const m = [0, 0, 0];
-    for (let i = 0; i < world.length; i++) {
-      const [p, q] = [world[i], world[(i + 1) % world.length]];
-      m[0] += (p[1] - q[1]) * (p[2] + q[2]);
-      m[1] += (p[2] - q[2]) * (p[0] + q[0]);
-      m[2] += (p[0] - q[0]) * (p[1] + q[1]);
-    }
-    if (Math.hypot(m[0], m[1], m[2]) < 1e-9) return;
-    const flip = dot(m, n) < 0;
-    const order = <T>(l: readonly T[]): T[] => (flip ? [...l].reverse() : [...l]);
-    this.faces.push({
-      points: order(world),
-      normals: normals ? order(normals.map((v) => this.turn(v))) : [n],
-      uv: order(uv),
-      finish: f,
-      layer,
-      chart,
-      st: order(st),
+    const world = points.map((p) => {
+      const q = this.frame.local(p[0], p[1], p[2]) as number[];
+      q[0] = Math.round(q[0] * GRID) / GRID;
+      q[1] = Math.round(q[1] * GRID) / GRID;
+      q[2] = Math.round(q[2] * GRID) / GRID;
+      return q;
     });
+    const n = this.facing(out);
+    // which way round the corners run, and (twice) the area between them
+    let [mx, my, mz, longest] = [0, 0, 0, 0];
+    for (let i = 0; i < world.length; i++) {
+      const p = world[i];
+      const q = world[(i + 1) % world.length];
+      mx += (p[1] - q[1]) * (p[2] + q[2]);
+      my += (p[2] - q[2]) * (p[0] + q[0]);
+      mz += (p[0] - q[0]) * (p[1] + q[1]);
+      longest = Math.max(longest, (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2);
+    }
+    if (norm(mx, my, mz) <= SLIVER * Math.sqrt(longest)) return;
+    const turned: number[][] = normals?.map((v) => this.facing(v)) ?? [n];
+    // corners always run counter-clockwise seen from the side it faces
+    if (mx * n[0] + my * n[1] + mz * n[2] < 0) {
+      world.reverse();
+      turned.reverse();
+      uv = uv.slice().reverse();
+      st = st.slice().reverse();
+    }
+    this.faces.push({ points: world, normals: turned, uv, finish: f, layer: this.front && layer === 'fit' ? 'front' : layer, chart, st });
   }
 
   /**
@@ -238,10 +262,12 @@ export class RoomMesh {
     const [du, dv] = [unit(u), unit(v)];
     const chart = opt.loose || Math.min(w, h) < SMALL ? null : this.chart(w, h);
     const [u0, v0] = opt.uv0 ?? [0, 0];
-    for (const r of cutHoles({ s0: 0, s1: w, t0: 0, t1: h }, opt.holes ?? [])) {
-      const st: [number, number][] = [[r.s0, r.t0], [r.s1, r.t0], [r.s1, r.t1], [r.s0, r.t1]];
+    const pieces = cutHoles({ s0: 0, s1: w, t0: 0, t1: h }, opt.holes ?? []).map((r): P2[] => [[r.s0, r.t0], [r.s1, r.t0], [r.s1, r.t1], [r.s0, r.t1]]);
+    // (`fill`: the corners of the rectangular holes that are not open, over an arch)
+    for (const corners of joined([...pieces, ...(opt.fill ?? [])])) {
+      const st = corners.map(([s, t]): [number, number] => [s, t]);
       this.face(
-        st.map(([s, t]) => add(add(o, du, s), dv, t)),
+        st.map(([s, t]): P3 => [o[0] + du[0] * s + dv[0] * t, o[1] + du[1] * s + dv[1] * t, o[2] + du[2] * s + dv[2] * t]),
         out,
         f,
         st.map(([s, t]) => (opt.turned ? [t + v0, s + u0] : [s + u0, t + v0])),
@@ -250,49 +276,18 @@ export class RoomMesh {
         chart === null ? [] : st,
       );
     }
-    // the corners of the rectangular holes that are not open (over an arch)
-    for (const corners of opt.fill ?? []) {
-      const st = corners.map(([s, t]): [number, number] => [s, t]);
-      this.face(st.map(([s, t]) => add(add(o, du, s), dv, t)), out, f, st.map(([s, t]) => (opt.turned ? [t + v0, s + u0] : [s + u0, t + v0])), opt.layer, chart, chart === null ? [] : st);
-    }
   }
 
-  /**
-   * A wall `t` thick with its two faces and the insides of its holes:
-   * from `o` along `u`, up `h`, thickness towards `out` from the near face.
-   * `near`/`far`: what each face is finished with (null: not drawn).
-   */
-  wall(o: P3, u: P3, h: number, through: P3, near: Finish | null, far: Finish | null, reveal: Finish | null, holes: Rect[] = []): void {
-    const w = lengthOf(u);
-    const du = unit(u);
-    const back = unit(through);
-    const front: P3 = [-back[0], -back[1], -back[2]];
-    const uv0: P2 = [Math.abs(du[0]) > 0.5 ? o[0] : o[1], o[2]];
-    if (near) this.plane(o, u, [0, 0, h], front, near, { holes, uv0 });
-    if (far) this.plane(add(o, through), u, [0, 0, h], back, far, { holes, uv0 });
-    if (!reveal) return;
-    const d = lengthOf(through);
-    for (const r of clipHoles({ s0: 0, s1: w, t0: 0, t1: h }, holes)) {
-      const at = (s: number, t: number): P3 => add(add(o, du, s), [0, 0, 1], t);
-      const [sw, sh] = [r.s1 - r.s0, r.t1 - r.t0];
-      const back1: P3 = [du[0], du[1], 0];
-      if (r.s0 > 1e-6) this.plane(at(r.s0, r.t0), through, [0, 0, sh], back1, reveal, { loose: d < SMALL });
-      if (r.s1 < w - 1e-6) this.plane(at(r.s1, r.t0), through, [0, 0, sh], [-du[0], -du[1], 0], reveal, { loose: d < SMALL });
-      if (r.t0 > 1e-6) this.plane(at(r.s0, r.t0), [du[0] * sw, du[1] * sw, 0], through, [0, 0, 1], reveal, { loose: d < SMALL });
-      if (r.t1 < h - 1e-6) this.plane(at(r.s0, r.t1), [du[0] * sw, du[1] * sw, 0], through, [0, 0, -1], reveal, { loose: d < SMALL });
-    }
-  }
-
-  /** A box, its edges chamfered if `bevel`, its grain along its longest side. */
+  /** A box, its edges chamfered if `bevel`, its grain along its longest side (or `grain`). */
   box(a0: number, a1: number, b0: number, b1: number, y0: number, y1: number, f: Finish, opt: BoxOptions = {}): void {
     const lo = [Math.min(a0, a1), Math.min(b0, b1), Math.min(y0, y1)];
     const hi = [Math.max(a0, a1), Math.max(b0, b1), Math.max(y0, y1)];
-    const size = hi.map((v, k) => v - lo[k]);
-    const e = Math.min(opt.bevel ?? 0, ...size.map((s) => s / 2.5));
+    const dim = hi.map((v, k) => v - lo[k]);
+    const e = Math.min(opt.bevel ?? 0, ...dim.map((s) => s / 2.5));
     const layer = opt.layer ?? 'fit';
     const names: [BoxSide, BoxSide][] = [['a0', 'a1'], ['b0', 'b1'], ['y0', 'y1']];
     const skip = new Set(opt.skip ?? []);
-    const long = size.indexOf(Math.max(...size));
+    const long = opt.grain ?? dim.indexOf(Math.max(...dim));
     // (where a side is left out, its neighbours run right up to what hides it)
     const cut = (k: number, side: 0 | 1): number => (skip.has(names[k][side]) ? 0 : e);
     for (let k = 0; k < 3; k++) {
@@ -305,10 +300,10 @@ export class RoomMesh {
         o[j] = lo[j] + cut(j, 0);
         const u = [0, 0, 0];
         const v = [0, 0, 0];
-        // along the longest side the picture runs lengthwise
-        const [p, q] = j === long || (i !== long && size[j] > size[i]) ? [j, i] : [i, j];
-        u[p] = size[p] - cut(p, 0) - cut(p, 1);
-        v[q] = size[q] - cut(q, 0) - cut(q, 1);
+        // along the grain the picture runs lengthwise (on a side that does not hold it, along the longer way)
+        const [p, q] = j === long || (i !== long && dim[j] > dim[i]) ? [j, i] : [i, j];
+        u[p] = dim[p] - cut(p, 0) - cut(p, 1);
+        v[q] = dim[q] - cut(q, 0) - cut(q, 1);
         const out = [0, 0, 0];
         out[k] = side ? 1 : -1;
         const uv0: P2 = opt.uv0 ?? [o[p], o[q]];
@@ -359,7 +354,7 @@ export class RoomMesh {
    * whose corners are mitred. `side` is which way "out" points at each leg:
    * +1 to the left of the way walked (seen from above), -1 to the right.
    */
-  moulding(profile: readonly P2[], path: readonly P3[], side: 1 | -1, f: Finish, opt: { closed?: boolean; layer?: Layer; smooth?: boolean; mapped?: boolean } = {}): void {
+  moulding(profile: readonly P2[], path: readonly P3[], side: 1 | -1, f: Finish, opt: { closed?: boolean; layer?: Layer; smooth?: boolean } = {}): void {
     const n = path.length;
     const legs = opt.closed ? n : n - 1;
     const dir = Array.from({ length: legs }, (_, i) => unit(sub(path[(i + 1) % n], path[i])));
@@ -376,18 +371,15 @@ export class RoomMesh {
     const along = [0];
     for (let i = 0; i < legs; i++) along.push(along[i] + lengthOf(sub(path[(i + 1) % n], path[i])));
     const across = [0];
-    for (let k = 0; k + 1 < profile.length; k++) across.push(across[k] + Math.hypot(profile[k + 1][0] - profile[k][0], profile[k + 1][1] - profile[k][1]));
-    const total = across[across.length - 1];
+    for (let k = 0; k + 1 < profile.length; k++) across.push(across[k] + norm(profile[k + 1][0] - profile[k][0], profile[k + 1][1] - profile[k][1]));
     const normalOf = (k: number): P2 => {
       const [p, q] = [profile[k], profile[k + 1]];
-      const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+      const l = norm(q[0] - p[0], q[1] - p[1]) || 1;
       return [(q[1] - p[1]) / l, -(q[0] - p[0]) / l];
     };
     for (let i = 0; i < legs; i++) {
       const [m0, m1] = [mitre(i), mitre((i + 1) % n)];
       const out = left(dir[i]);
-      const len = along[i + 1] - along[i];
-      const chart = opt.mapped && len > SMALL && total > 0.1 ? this.chart(len, total) : null;
       const at = (end: 0 | 1, k: number): P3 => add(add(end ? path[(i + 1) % n] : path[i], end ? m1 : m0, profile[k][0]), [0, 0, 1], profile[k][1]);
       for (let k = 0; k + 1 < profile.length; k++) {
         const flat = normalOf(k);
@@ -399,12 +391,12 @@ export class RoomMesh {
           const o = normalOf(other);
           // (a real edge stays an edge)
           if (o[0] * flat[0] + o[1] * flat[1] < 0.5) return flat;
-          const l = Math.hypot(o[0] + flat[0], o[1] + flat[1]);
+          const l = norm(o[0] + flat[0], o[1] + flat[1]);
           return [(o[0] + flat[0]) / l, (o[1] + flat[1]) / l];
         };
         const [n0, n1] = [turn(round(k)), turn(round(k + 1))];
-        const st: [number, number][] = [[0, across[k]], [len, across[k]], [len, across[k + 1]], [0, across[k + 1]]];
-        this.face([at(0, k), at(1, k), at(1, k + 1), at(0, k + 1)], turn(flat), f, st.map(([s, t]) => [s + along[i], t]), opt.layer ?? 'fit', chart, chart === null ? [] : st, [n0, n0, n1, n1]);
+        const [u0, u1, v0, v1] = [along[i], along[i + 1], across[k], across[k + 1]];
+        this.face([at(0, k), at(1, k), at(1, k + 1), at(0, k + 1)], turn(flat), f, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], opt.layer ?? 'fit', null, [], [n0, n0, n1, n1]);
       }
     }
   }
@@ -434,7 +426,7 @@ export class RoomMesh {
     });
     corners.forEach((p, i) => {
       const q = corners[(i + 1) % corners.length];
-      const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      const l = norm(q[0] - p[0], q[1] - p[1]);
       const [ns, nt] = [((q[1] - p[1]) / l) * Math.sign(turn), (-(q[0] - p[0]) / l) * Math.sign(turn)];
       const n = add([u[0] * ns, u[1] * ns, u[2] * ns], v, nt);
       this.face([at(p, 0), at(q, 0), at(q, d), at(p, d)], n, opt.edge ?? f, [[0, 0], [l, 0], [l, d], [0, d]], layer);
@@ -476,19 +468,19 @@ export class RoomMesh {
     let run = 0;
     const seg = (k: number): P2 => {
       const [p, q] = [profile[k], profile[k + 1]];
-      const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+      const l = norm(q[0] - p[0], q[1] - p[1]) || 1;
       return [(q[1] - p[1]) / l, (p[0] - q[0]) / l];
     };
     for (let k = 0; k + 1 < profile.length; k++) {
       const [[r0, y0], [r1, y1]] = [profile[k], profile[k + 1]];
-      const len = Math.hypot(r1 - r0, y1 - y0);
+      const len = norm(r1 - r0, y1 - y0);
       if (len < 1e-6) continue;
       const own = seg(k);
       const blend = (o: number): P2 => {
         if (!smooth || o < 0 || o + 1 >= profile.length) return own;
         const q = seg(o);
         if (q[0] * own[0] + q[1] * own[1] < 0.6) return own;
-        const l = Math.hypot(q[0] + own[0], q[1] + own[1]);
+        const l = norm(q[0] + own[0], q[1] + own[1]);
         return [(q[0] + own[0]) / l, (q[1] + own[1]) / l];
       };
       const [low, high] = [blend(k - 1), blend(k + 1)];
@@ -516,8 +508,9 @@ export class RoomMesh {
   /**
    * A curved sheet: rows of points (all rows as long), smooth, facing the
    * side `out` points to; one chart for all of it. For vaults and arches.
+   * `picture`: where on its picture a point lies, from how far it is along its row and down the rows, metres.
    */
-  sheet(rows: readonly (readonly P3[])[], out: (row: number, col: number) => readonly number[], f: Finish, layer: Layer = 'shell'): void {
+  sheet(rows: readonly (readonly P3[])[], out: (row: number, col: number) => readonly number[], f: Finish, layer: Layer = 'shell', picture: (along: number, down: number) => [number, number] = (s, t) => [s, t]): void {
     const [n, m] = [rows.length, rows[0].length];
     const down = [0];
     for (let i = 1; i < n; i++) down.push(down[i - 1] + Math.max(...rows[i].map((p, k) => lengthOf(sub(p, rows[i - 1][k])))));
@@ -531,7 +524,7 @@ export class RoomMesh {
         const dv = sub(rows[Math.min(n - 1, i + 1)][k], rows[Math.max(0, i - 1)][k]);
         const c = cross(du, dv);
         const want = out(i, k);
-        if (Math.hypot(...c) < 1e-9) return unit(want);
+        if (norm(c[0], c[1], c[2]) < 1e-9) return unit(want);
         const u = unit(c);
         return dot(u, want) < 0 ? ([-u[0], -u[1], -u[2]] as [number, number, number]) : u;
       }),
@@ -544,11 +537,37 @@ export class RoomMesh {
         const pts = cells.map(([r, c]) => rows[r][c]);
         // two triangles: the four corners need not lie flat
         for (const t of [[0, 1, 2], [0, 2, 3]]) {
-          this.face(t.map((q) => pts[q]), unit(ns.reduce((s: P3, v) => add(s, v), [0, 0, 0] as P3)), f, t.map((q) => st[q]), layer, chart, chart === null ? [] : t.map((q) => st[q]), t.map((q) => ns[q]));
+          this.face(t.map((q) => pts[q]), unit(ns.reduce((s: P3, v) => add(s, v), [0, 0, 0] as P3)), f, t.map((q) => picture(...st[q])), layer, chart, chart === null ? [] : t.map((q) => st[q]), t.map((q) => ns[q]));
         }
       }
     }
   }
+}
+
+/**
+ * Pieces of one plane (corners [s, t], convex), made so that they meet
+ * corner to corner: where one's corner lies along another's edge, thin
+ * cracks of light would come and go. Such a piece is cut like a cake, from
+ * its middle to every corner on its edge, its neighbours' too.
+ */
+function joined(pieces: readonly (readonly P2[])[]): (readonly P2[])[] {
+  if (pieces.length < 2) return [...pieces];
+  const corners = pieces.flat();
+  return pieces.flatMap((piece) => {
+    const edge = piece.flatMap((p, i): P2[] => {
+      const q = piece[(i + 1) % piece.length];
+      const [ds, dt] = [q[0] - p[0], q[1] - p[1]];
+      const l = norm(ds, dt);
+      const on = corners
+        .map((c): [number, P2] => [((c[0] - p[0]) * ds + (c[1] - p[1]) * dt) / l, c])
+        .filter(([along, c]) => along > 1e-6 && along < l - 1e-6 && Math.abs((c[0] - p[0]) * dt - (c[1] - p[1]) * ds) < 1e-6 * l)
+        .sort((a, b) => a[0] - b[0]);
+      return [p, ...on.filter(([along], k) => !k || along - on[k - 1][0] > 1e-6).map(([, c]) => c)];
+    });
+    if (edge.length === piece.length) return [piece];
+    const mid: P2 = [piece.reduce((s, p) => s + p[0], 0) / piece.length, piece.reduce((s, p) => s + p[1], 0) / piece.length];
+    return edge.map((p, i) => [mid, p, edge[(i + 1) % edge.length]]);
+  });
 }
 
 /** Where every house's charts lie on the one picture of the light. */
@@ -571,7 +590,7 @@ export function packAtlas(houses: readonly { charts: readonly [number, number][]
   for (let density = 24; density > 2; density *= 0.985) {
     const boxes = all.map((c) => ({ ...c, pw: Math.ceil(c.w * density) + 1 + 2 * GUTTER, ph: Math.ceil(c.d * density) + 1 + 2 * GUTTER }));
     if (boxes.some((b) => b.pw > size.width || b.ph > size.height)) continue;
-    // tallest first, in rows (the very first corner is kept black: see roomScene.ts)
+    // tallest first, in rows (the very first corner is kept black: faces without a chart point there; see roomGeometry in render/roomLook.ts and tools/houses/finish.py)
     boxes.sort((p, q) => q.ph - p.ph || q.pw - p.pw || p.i - q.i || p.k - q.k);
     const places: [number, number][][] = houses.map((h) => h.charts.map(() => [0, 0]));
     let [x, y, row] = [8, 0, Math.max(8, boxes[0]?.ph ?? 0)];
@@ -605,73 +624,101 @@ export type Spot = [number[], number[]];
 
 /** Small things this near each other, facing the same way, share their light, metres. */
 const SPOT = 0.14;
-/** The directions told apart (a cube's faces and its corners). */
-const FACING: number[][] = [
-  [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
-  ...[1, -1].flatMap((x) => [1, -1].flatMap((y) => [1, -1].map((z) => [x / Math.sqrt(3), y / Math.sqrt(3), z / Math.sqrt(3)]))),
-];
 
 /**
- * The spots of a house: for every face without a chart, which spot lights
- * each of its corners (`of[face][corner]`; faces with a chart have none).
- * The mesh's `stands` come last.
+ * Which spot lights each corner of each face without a chart (`of[face][corner]`;
+ * faces with a chart have none), and how many spots there are, the mesh's
+ * `stands` last. The game needs no more than this: where they are is spotsOf.
  */
-export function spotsOf(mesh: RoomMesh): { spots: Spot[]; of: (number[] | null)[] } {
-  const found = new Map<string, number>();
-  const sum: { all: number[][]; n: number[] }[] = [];
+export function spotIds(mesh: RoomMesh): { count: number; of: (number[] | null)[] } {
+  const found = new Map<number, number>();
   const of = mesh.faces.map((f) => {
     if (f.chart !== null) return null;
-    // (a corner touches what it stands on: the light is taken a little way in, and off the face)
-    const mid = [0, 1, 2].map((k) => f.points.reduce((s, p) => s + p[k], 0) / f.points.length);
-    // (on a big face the corners count for less: its whole width takes their light)
-    const wide = Math.sqrt(Math.max(...f.points.map((p) => (p[0] - mid[0]) ** 2 + (p[1] - mid[1]) ** 2 + (p[2] - mid[2]) ** 2)));
-    const pull = 0.12 + 0.3 * Math.min(1, Math.max(0, (wide - 0.05) / 0.2));
     return f.points.map((p, i) => {
-      const n = f.normals[f.normals.length > 1 ? i : 0];
-      let best = 0;
-      let most = -2;
-      FACING.forEach((d, k) => {
-        const c = dot(d, n) + (k < 6 ? 0.03 : 0);
-        if (c > most) [best, most] = [k, c];
-      });
-      const at = p.map((v, k) => v + (mid[k] - v) * pull + n[k] * 0.012);
-      const key = `${best}/${p.map((v) => Math.round(v / SPOT)).join('/')}`;
+      const key = ((octant(f.normals[f.normals.length > 1 ? i : 0]) * CELLS + cell(p[0])) * CELLS + cell(p[1])) * CELLS + cell(p[2]);
       let id = found.get(key);
-      if (id === undefined) {
-        id = sum.length;
-        found.set(key, id);
-        sum.push({ all: [], n: [0, 0, 0] });
-      }
-      const s = sum[id];
-      s.all.push(at);
-      for (let k = 0; k < 3; k++) s.n[k] += n[k];
+      if (id === undefined) found.set(key, (id = found.size));
       return id;
     });
   });
-  const spots = sum.map(({ all, n }): Spot => {
-    const out = unit(n);
-    const mid = [0, 1, 2].map((k) => all.reduce((s, p) => s + p[k], 0) / all.length);
-    // (the middle of the points on something round is inside it, where it is dark: out to the furthest of them)
-    const reach = all.reduce((most, p) => Math.max(most, (p[0] - mid[0]) * out[0] + (p[1] - mid[1]) * out[1] + (p[2] - mid[2]) * out[2]), 0);
-    return [mid.map((v, k) => v + out[k] * reach), out];
-  });
-  return { spots: [...spots, ...mesh.stands], of };
+  return { count: found.size + mesh.stands.length, of };
 }
 
-/** Everything the light depends on, boiled down to one number: the baked light belongs to these rooms and no others. */
+/** Room for this many cells of SPOT to a side: 573 m each way from the middle, more than any building's own coordinates. */
+const CELLS = 8192;
+const cell = (v: number): number => Math.round(v / SPOT) + CELLS / 2;
+
+/** The directions told apart: a cube's faces (0 to 5) and its corners (6 to 13). A face wins a close call. */
+function octant(n: readonly number[]): number {
+  const [x, y, z] = [Math.abs(n[0]), Math.abs(n[1]), Math.abs(n[2])];
+  const k = x >= y && x >= z ? 0 : y >= z ? 1 : 2;
+  if (Math.max(x, y, z) + 0.03 >= (x + y + z) / Math.sqrt(3)) return 2 * k + (n[k] < 0 ? 1 : 0);
+  return 6 + (n[0] < 0 ? 4 : 0) + (n[1] < 0 ? 2 : 0) + (n[2] < 0 ? 1 : 0);
+}
+
+/** The spots of a house, for the baker: each in the middle of the corners it lights (see spotIds). */
+export function spotsOf(mesh: RoomMesh): { spots: Spot[]; of: (number[] | null)[] } {
+  const { count, of } = spotIds(mesh);
+  const own = count - mesh.stands.length;
+  const mid = Array.from({ length: own }, () => [0, 0, 0]);
+  const way = Array.from({ length: own }, () => [0, 0, 0]);
+  const many = new Uint32Array(own);
+  const each = (put: (id: number, p: number[], n: readonly number[]) => void): void => {
+    mesh.faces.forEach((f, k) => {
+      const ids = of[k];
+      if (!ids) return;
+      // (a corner touches what it stands on: the light is taken a little way in, and off the face)
+      const c = [0, 1, 2].map((q) => f.points.reduce((s, p) => s + p[q], 0) / f.points.length);
+      // (on a big face the corners count for less: its whole width takes their light)
+      const wide = Math.max(...f.points.map((p) => norm(p[0] - c[0], p[1] - c[1], p[2] - c[2])));
+      const pull = 0.12 + 0.3 * Math.min(1, Math.max(0, (wide - 0.05) / 0.2));
+      f.points.forEach((p, i) => {
+        const n = f.normals[f.normals.length > 1 ? i : 0];
+        put(ids[i], p.map((v, q) => v + (c[q] - v) * pull + n[q] * 0.012), n);
+      });
+    });
+  };
+  each((id, p, n) => {
+    many[id]++;
+    for (let q = 0; q < 3; q++) {
+      mid[id][q] += p[q];
+      way[id][q] += n[q];
+    }
+  });
+  const out = way.map(unit);
+  mid.forEach((m, id) => m.forEach((v, q) => (m[q] = v / many[id])));
+  // (the middle of the points on something round is inside it, where it is dark: out to the furthest of them)
+  const reach = new Float64Array(own);
+  each((id, p) => (reach[id] = Math.max(reach[id], (p[0] - mid[id][0]) * out[id][0] + (p[1] - mid[id][1]) * out[id][1] + (p[2] - mid[id][2]) * out[id][2])));
+  return { spots: [...mid.map((m, id): Spot => [m.map((v, q) => v + out[id][q] * reach[id]), out[id]]), ...mesh.stands], of };
+}
+
+/**
+ * What the light depends on, boiled down to one number: the baked light
+ * belongs to these rooms and no others. Not covered: the houses next door,
+ * the trees, the 3D models, and the pictures things wear.
+ */
 export function roomsKey(houses: readonly RoomMesh[]): string {
   let h = 2166136261;
   const eat = (v: number): void => {
-    h = Math.imul(h ^ (Math.round(v * 1000) | 0), 16777619);
+    // (a quarter of a millimetre off: round numbers never lie on the edge between two)
+    h = Math.imul(h ^ (Math.round(v * 1000 + 0.25) | 0), 16777619);
   };
+  const all = (l: readonly number[]): void => l.forEach(eat);
   for (const m of houses) {
     eat(m.faces.length);
     for (const f of m.faces) {
-      for (const p of f.points) p.forEach(eat);
+      f.points.forEach(all);
+      f.normals.forEach(all);
       eat(f.finish.colour);
-      eat(STUFF[f.finish.stuff].layer);
+      eat(f.finish.stuff === 'glow' ? -1 : STUFF[f.finish.stuff].layer);
+      eat(f.chart ?? -1);
+      f.st.forEach(all);
     }
-    for (const s of m.stands) s.flat().forEach(eat);
+    m.charts.forEach(all);
+    for (const s of m.stands) s.forEach(all);
+    for (const l of m.lamps) all([...l.at, l.power, l.colour]);
+    for (const p of m.portals) all([...p.at, ...p.u, ...p.v, ...p.into]);
   }
   return (h >>> 0).toString(16);
 }

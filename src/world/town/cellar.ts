@@ -18,7 +18,7 @@ export interface Cellar {
   passage: number;
   /** Steps up at the far end of the passage: [from this far out, height]. */
   steps?: readonly (readonly [number, number])[];
-  /** The passage's walls step down with the ground: [to this far out, height of the top]; `low` is the side of smaller a or b. */
+  /** The passage's walls step down with the ground: [to this far out, height of the top], the last to the end of the paving; `low` is the side of smaller a or b. */
   tops: { low: readonly (readonly [number, number])[]; high: readonly (readonly [number, number])[] };
   /** Barrel: one long vault. Groin: two crossing vaults. Timber and steel: flat, on beams. */
   ceiling: 'barrel' | 'groin' | 'timber' | 'steel';

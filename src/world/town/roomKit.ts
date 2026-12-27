@@ -1,7 +1,7 @@
 import type { Built } from './built';
 import type { Frame } from './frame';
 import { type Rect, cutHoles } from './rects';
-import { type Finish, type Layer, type P2, type P3, RoomMesh, finish } from './rooms';
+import { type Finish, type Layer, type P2, type P3, RoomMesh } from './rooms';
 
 /**
  * What a joiner, a mason and a smith would make for a house: walls with
@@ -112,27 +112,40 @@ export class Kit {
     this.mesh.plane(o, [u[0] * (s1 - s0), u[1] * (s1 - s0), 0], [0, 0, y1 - y0], Kit.into(w), f, { holes, fill, uv0: [s0, y0] });
   }
 
-  /** The inside of an opening: its sides, its top (curved if it is), and what lies at the bottom. `d` deep, away from the room. */
+  /**
+   * The inside of an opening: its sides, its top (curved if it is), and what lies at the bottom. `d` deep, away from the room.
+   * The pictures run on round the corner from the wall and from the floor, so courses and slabs do too.
+   */
   reveal(r: Room, w: Wall, o: Opening, d: number, sides: Finish, sill: Finish | null): void {
     const into = Kit.into(w);
     const back: P3 = [-into[0] * d, -into[1] * d, 0];
     const u = Kit.along(w);
-    const at = (s: number, y: number): P3 => this.on(r, w, s, 0, y);
+    const at = (s: number, y: number, k = 0): P3 => {
+      const p = this.on(r, w, s, 0, y);
+      return [p[0] + back[0] * k, p[1] + back[1] * k, p[2]];
+    };
     const [s0, s1] = [o.s - o.w / 2, o.s + o.w / 2];
     const top = o.y1 - (o.rise ?? 0);
-    this.mesh.plane(at(s0, o.y0), back, [0, 0, top - o.y0], u, sides);
-    this.mesh.plane(at(s1, o.y0), back, [0, 0, top - o.y0], [-u[0], -u[1], 0], sides);
-    if (sill) this.mesh.plane(at(s0, o.y0), [u[0] * o.w, u[1] * o.w, 0], back, [0, 0, 1], sill);
+    this.mesh.plane(at(s0, o.y0), back, [0, 0, top - o.y0], u, sides, { uv0: [s0, o.y0] });
+    this.mesh.plane(at(s1, o.y0, 1), [-back[0], -back[1], 0], [0, 0, top - o.y0], [-u[0], -u[1], 0], sides, { uv0: [s1 - d, o.y0] });
+    if (sill) {
+      const [p, q] = [at(s0, o.y0), at(s1, o.y0, 1)];
+      this.flat({ a0: Math.min(p[0], q[0]), a1: Math.max(p[0], q[0]), b0: Math.min(p[1], q[1]), b1: Math.max(p[1], q[1]) }, o.y0, 1, sill, []);
+    }
     if (!o.rise) {
       this.mesh.plane(at(s0, o.y1), [u[0] * o.w, u[1] * o.w, 0], back, [0, 0, -1], sides);
       return;
     }
     const line = archLine(o.w, o.rise, ARCH_STEPS);
-    const rows = [0, 1].map((k) => line.map(([s, y]): P3 => {
-      const p = at(o.s + s, top + y);
-      return [p[0] + back[0] * k, p[1] + back[1] * k, p[2]];
-    }));
-    this.mesh.sheet(rows, (_, c) => [-line[c][0] * u[0], -line[c][0] * u[1], -line[c][1] - 0.2], sides);
+    const round = line.slice(1).reduce((l, [s, y], i) => l + Math.hypot(s - line[i][0], y - line[i][1]), 0);
+    // (real arch stones: their joints run across the curve, and they go up from both sides to the one in the middle)
+    this.mesh.sheet(
+      [0, 1].map((k) => line.map(([s, y]) => at(o.s + s, top + y, k))),
+      (_, c) => [-line[c][0] * u[0], -line[c][0] * u[1], -line[c][1] - 0.2],
+      sides,
+      'shell',
+      (along, deep) => [s0 + deep, top + Math.min(along, round - along)],
+    );
   }
 
   /** The solid of a wall between depths b0..b1 (or a0..a1 for a side wall): boxes round its openings. */
@@ -168,36 +181,30 @@ export class Kit {
     this.flat(r, y, -1, f, holes);
   }
 
-  private flat(r: Room, y: number, up: 1 | -1, f: Finish, holes: readonly Rect[]): void {
+  private flat(r: Omit<Room, 'y0' | 'y1'>, y: number, up: 1 | -1, f: Finish, holes: readonly Rect[]): void {
     this.mesh.plane([r.a0, r.b0, y], [r.a1 - r.a0, 0, 0], [0, r.b1 - r.b0, 0], [0, 0, up], f, { holes: holes.map((h) => ({ s0: h.s0 - r.a0, s1: h.s1 - r.a0, t0: h.t0 - r.b0, t1: h.t1 - r.b0 })), uv0: [r.a0, r.b0] });
-  }
-
-  /** A moulding along a wall of the room, broken where openings cross it. */
-  run(r: Room, w: Wall, profile: readonly P2[], y: number, f: Finish, openings: readonly Opening[] = [], layer: Layer = 'fit', gap = 0): void {
-    const [s0, s1] = Kit.span(r, w);
-    const top = y + Math.max(...profile.map((p) => p[1]));
-    const low = y + Math.min(...profile.map((p) => p[1]));
-    const cuts = openings.filter((o) => o.y0 < top - 1e-6 && o.y1 > low + 1e-6).map((o): [number, number] => [o.s - o.w / 2 - gap, o.s + o.w / 2 + gap]).sort((p, q) => p[0] - q[0]);
-    let from = s0;
-    for (const [c0, c1] of [...cuts, [s1, s1] as [number, number]]) {
-      if (c0 > from + 0.02) this.strip(this.on(r, w, from, 0, y), this.on(r, w, c0, 0, y), Kit.into(w), profile, f, layer, from > s0, c0 < s1);
-      from = Math.max(from, c1);
-    }
   }
 
   /**
    * A moulding round a whole room, mitred at every corner. `ring`: its corners, the room on the left;
-   * `cuts[i]`: where openings break it along the side from corner i (in a or b).
+   * `cuts[i]`: where openings break it along the side from corner i (in a or b). `step`: it is made in pieces
+   * no longer than this, each with its own light, so what stands against it shades only what is behind it.
    */
-  round(ring: readonly P2[], cuts: readonly (readonly (readonly [number, number])[])[], y: number, profile: readonly P2[], f: Finish, layer: Layer = 'fit'): void {
+  round(ring: readonly P2[], cuts: readonly (readonly (readonly [number, number])[])[], y: number, profile: readonly P2[], f: Finish, step = Infinity): void {
     let line: P3[] = [[ring[0][0], ring[0][1], y]];
+    const go = (to: P3): void => {
+      const from = line[line.length - 1];
+      const n = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / step));
+      for (let i = 1; i < n; i++) line.push([from[0] + ((to[0] - from[0]) * i) / n, from[1] + ((to[1] - from[1]) * i) / n, y]);
+      line.push(to);
+    };
     let cutStart = false;
     const end = (cutEnd: boolean): void => {
       const [p, q] = [line[0], line[line.length - 1]];
       if (line.length > 1 && (line.length > 2 || Math.hypot(q[0] - p[0], q[1] - p[1]) > 0.02)) {
-        this.mesh.moulding(profile, line, 1, f, { layer, smooth: true });
-        if (cutStart) this.cap(p, line[1], profile, f, layer, 1);
-        if (cutEnd) this.cap(q, line[line.length - 2], profile, f, layer, -1);
+        this.mesh.moulding(profile, line, 1, f, { smooth: true });
+        if (cutStart) this.cap(p, line[1], profile, f, 1);
+        if (cutEnd) this.cap(q, line[line.length - 2], profile, f, -1);
       }
     };
     ring.forEach((p, i) => {
@@ -210,50 +217,34 @@ export class Kit {
         const [from, to] = up ? [inside(c0), inside(c1)] : [inside(c1), inside(c0)];
         const last = line[line.length - 1];
         const to0 = on(from);
-        if (Math.hypot(to0[0] - last[0], to0[1] - last[1]) > 1e-6) line.push(to0);
+        if (Math.hypot(to0[0] - last[0], to0[1] - last[1]) > 1e-6) go(to0);
         end(true);
         line = [on(to)];
         cutStart = true;
       }
       const last = line[line.length - 1];
-      if (Math.hypot(q[0] - last[0], q[1] - last[1]) > 1e-6) line.push([q[0], q[1], y]);
+      if (Math.hypot(q[0] - last[0], q[1] - last[1]) > 1e-6) go([q[0], q[1], y]);
     });
     end(false);
   }
 
   /** Closes the end of a moulding at `e`; `on`: the next point along it, `way` +1 if that is forward. */
-  private cap(e: P3, on: P3, profile: readonly P2[], f: Finish, layer: Layer, way: 1 | -1): void {
+  private cap(e: P3, on: P3, profile: readonly P2[], f: Finish, way: 1 | -1): void {
     const l = Math.hypot(on[0] - e[0], on[1] - e[1]);
     const d: P3 = [(on[0] - e[0]) / l, (on[1] - e[1]) / l, 0];
     const into: P2 = [-d[1] * way, d[0] * way];
     const pts = profile.map(([o, y]): P3 => [e[0] + into[0] * o, e[1] + into[1] * o, e[2] + y]);
     // (a fan from the wall: the profiles are never deeply hollow)
     const mid: P3 = [e[0], e[1], e[2] + (profile[0][1] + profile[profile.length - 1][1]) / 2];
-    for (let i = 0; i + 1 < pts.length; i++) this.mesh.face([mid, pts[i], pts[i + 1]], [-d[0], -d[1], 0], f, [[0, 0], [0.01, 0], [0.01, 0.01]], layer);
-  }
-
-  /** A moulding from p to q on a wall that faces `into`; its ends closed where they show. */
-  strip(p: P3, q: P3, into: P3, profile: readonly P2[], f: Finish, layer: Layer = 'fit', capP = true, capQ = true): void {
-    const way: P3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
-    const left = -way[1] * into[0] + way[0] * into[1] > 0;
-    this.mesh.moulding(profile, [p, q], left ? 1 : -1, f, { layer, smooth: true });
-    for (const [show, e, s] of [[capP, p, -1], [capQ, q, 1]] as const) {
-      if (!show) continue;
-      // (a fan from the wall: the profiles are never deeply hollow)
-      const pts = profile.map(([d, y]): P3 => [e[0] + into[0] * d, e[1] + into[1] * d, e[2] + y]);
-      const l = Math.hypot(way[0], way[1], way[2]);
-      const out = way.map((v) => (v / l) * s);
-      const mid: P3 = [e[0], e[1], e[2] + (profile[0][1] + profile[profile.length - 1][1]) / 2];
-      for (let i = 0; i + 1 < pts.length; i++) this.mesh.face([mid, pts[i], pts[i + 1]], out, f, [[0, 0], [0.01, 0], [0.01, 0.01]], layer);
-    }
+    for (let i = 0; i + 1 < pts.length; i++) this.mesh.face([mid, pts[i], pts[i + 1]], [-d[0], -d[1], 0], f, [[0, 0], [0.01, 0], [0.01, 0.01]], 'fit');
   }
 
   /** A flat board framing an opening on the room's side: two uprights and a head, with a bead on the inner edge. */
   casing(r: Room, w: Wall, o: Opening, f: Finish, wide = 0.09, deep = 0.022, foot = o.y0): void {
     const into = Kit.into(w);
     const at = (s: number, y: number): P3 => this.on(r, w, s, 0, y);
-    // from the opening outwards: a bead, a flat, a raised back edge
-    const profile: P2[] = [[0, 0], [deep * 0.7, 0.002], [deep * 0.62, 0.016], [deep * 0.72, wide * 0.72], [deep * 1.1, wide * 0.8], [deep * 1.1, wide], [0, wide]];
+    // from the opening outwards: a bead (it starts a hair behind the wall and inside the opening, so no light shows between), a flat, a raised back edge
+    const profile: P2[] = [[-0.004, -0.001], [deep * 0.7, 0.002], [deep * 0.62, 0.016], [deep * 0.72, wide * 0.72], [deep * 1.1, wide * 0.8], [deep * 1.1, wide], [0, wide]];
     const u = Kit.along(w);
     const [s0, s1] = [o.s - o.w / 2, o.s + o.w / 2];
     const top = o.y1 - (o.rise ?? 0);
@@ -330,13 +321,10 @@ export const PROFILE = {
   /** The painted line, or the row of rounded tiles, along the top of a wall's lower part. */
   line: [[0, 0], [0.004, 0.001], [0.004, 0.023], [0, 0.024]],
   capTile: [[0, 0], [0.012, 0.002], [0.016, 0.012], [0.016, 0.028], [0.01, 0.038], [0, 0.042]],
-  picture: [[0, 0], [0.01, 0.006], [0.02, 0.02], [0.014, 0.032], [0, 0.036]],
   /** Plaster cornice: up the wall, a hollow, out to the ceiling (its top at 0). */
   cornice: [[0, -0.17], [0.014, -0.166], [0.018, -0.15], [0.018, -0.14], [0.028, -0.13], [0.034, -0.105], [0.05, -0.078], [0.076, -0.056], [0.106, -0.046], [0.106, -0.034], [0.122, -0.026], [0.13, -0.012], [0.13, 0]],
   smallCornice: [[0, -0.075], [0.01, -0.07], [0.016, -0.045], [0.032, -0.024], [0.056, -0.014], [0.062, 0]],
 } as const satisfies Record<string, readonly P2[]>;
-
-export const WHITE = finish('smooth', 0xefebe1, 0.42);
 
 /** Tells the baker that daylight comes in here. */
 export function skylight(k: Kit, r: Room, w: Wall, o: Opening, t: number): void {

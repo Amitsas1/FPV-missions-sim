@@ -1,0 +1,220 @@
+import { describe, expect, it } from 'vitest';
+import { shellPlan } from './buildingGen';
+import { CELLAR } from './cellar';
+import { Frame } from './frame';
+import type { BuildingSpec } from './layout';
+import { GUTTER, type P2, type RoomFace, RoomMesh, finish, roomsKey, spotIds, spotsOf } from './rooms';
+import LIGHT from './roomsLight.json';
+import { townRooms } from './townRooms';
+import { townWorld } from './townWorld';
+
+const { pieces, layout, land } = townWorld();
+const { houses, atlas } = townRooms(pieces);
+const triangles = (faces: readonly RoomFace[]): number => faces.reduce((s, f) => s + f.points.length - 2, 0);
+
+/** An empty mesh in plain coordinates: a, b, y are x, -z, y. */
+const blank = (): RoomMesh => new RoomMesh(new Frame({ x0: 0, x1: 10, z0: -10, z1: 0, front: 's' } as unknown as BuildingSpec));
+const PLAIN = finish('paint');
+
+describe('the light worked out for the houses', () => {
+  // if one of these fails, the rooms were changed after the light was made: tools/houses/export.mjs, bake.py, finish.py
+  it('belongs to these very rooms', () => {
+    expect(roomsKey(houses.map((h) => h.mesh))).toBe(LIGHT.key);
+  });
+
+  it('has a place for every spot and every chart', () => {
+    expect(houses.reduce((s, h) => s + spotIds(h.mesh).count, 0)).toBe(LIGHT.spots);
+    expect(houses.reduce((s, h) => s + h.mesh.charts.length, 0)).toBe(LIGHT.gains.length);
+    expect(atlas.density).toBe(LIGHT.density);
+  });
+});
+
+describe('the picture of the light', () => {
+  it('holds every chart with room round it, none over another', () => {
+    const boxes = houses.flatMap((h, i) =>
+      h.mesh.charts.map(([w, d], k) => {
+        const [x, y] = atlas.places[i][k];
+        return { x0: x - GUTTER, y0: y - GUTTER, x1: x + Math.ceil(w * atlas.density) + 1 + GUTTER, y1: y + Math.ceil(d * atlas.density) + 1 + GUTTER };
+      }),
+    );
+    const taken = new Uint8Array(atlas.width * atlas.height);
+    let [out, twice] = [0, 0];
+    for (const b of boxes) {
+      if (b.x0 < 0 || b.y0 < 0 || b.x1 > atlas.width || b.y1 > atlas.height) out++;
+      for (let y = b.y0; y < b.y1; y++) for (let x = b.x0; x < b.x1; x++) if (taken[y * atlas.width + x]++) twice++;
+    }
+    expect(boxes.length).toBeGreaterThan(1000);
+    expect([out, twice]).toEqual([0, 0]);
+    // (the very first point stays black)
+    expect(taken[0]).toBe(0);
+  });
+
+  it('is fine enough to show a shadow', () => {
+    expect(atlas.density).toBeGreaterThan(12);
+  });
+
+  it('is asked only for places on the charts themselves', () => {
+    for (const { mesh, id } of houses) {
+      let off = 0;
+      for (const f of mesh.faces) {
+        if (f.chart === null) continue;
+        const [w, h] = mesh.charts[f.chart];
+        if (f.st.length !== f.points.length) off++;
+        for (const [s, t] of f.st) if (!(s > -1e-6 && t > -1e-6 && s < w + 1e-6 && t < h + 1e-6)) off++;
+      }
+      expect(off, id).toBe(0);
+    }
+  });
+});
+
+describe('the rooms', () => {
+  it('are sound: every number a number, every normal one long, a normal and a place on the picture for every corner', () => {
+    for (const { mesh, id } of houses) {
+      let bad = 0;
+      for (const f of mesh.faces) {
+        if (![f.points, f.normals, f.uv].every((l) => l.every((p) => p.every(Number.isFinite)))) bad++;
+        if (f.normals.some((n) => Math.abs(Math.hypot(...n) - 1) > 1e-6)) bad++;
+        if (f.uv.length !== f.points.length || (f.normals.length > 1 && f.normals.length !== f.points.length)) bad++;
+      }
+      expect(bad, id).toBe(0);
+    }
+  });
+
+  it('draw no more small things than a phone can take', () => {
+    for (const { mesh, id } of houses) {
+      expect(triangles(mesh.faces.filter((f) => f.layer === 'fit')), id).toBeLessThan(80000);
+      // what is always drawn: the rooms, and the doors, sashes and railings that show outside
+      expect(triangles(mesh.faces.filter((f) => f.layer !== 'fit')), id).toBeLessThan(25000);
+      expect(mesh.faces.some((f) => f.layer === 'front'), id).toBe(true);
+    }
+  });
+
+  it('has the same spots for the game as for the baker', () => {
+    const { mesh } = houses[0];
+    const [game, baker] = [spotIds(mesh), spotsOf(mesh)];
+    expect(baker.spots.length).toBe(game.count);
+    expect(baker.of).toEqual(game.of);
+    expect(baker.spots.flat(2).every(Number.isFinite)).toBe(true);
+    // the stands come last
+    expect(baker.spots.slice(game.count - mesh.stands.length)).toEqual(mesh.stands);
+    // every one of them lights something, and every face without a chart is lit
+    const used = new Set(game.of.flatMap((ids) => ids ?? []));
+    expect([used.size, Math.min(...used), Math.max(...used)]).toEqual([game.count - mesh.stands.length, 0, game.count - mesh.stands.length - 1]);
+    expect(mesh.faces.filter((f, k) => (f.chart === null ? game.of[k]?.length !== f.points.length : game.of[k] !== null))).toHaveLength(0);
+  });
+});
+
+describe('the key of the light', () => {
+  const one = (change: (m: RoomMesh) => void = () => {}): string => {
+    const m = blank();
+    m.plane([0, 0, 0], [3, 0, 0], [0, 0, 2], [0, -1, 0], PLAIN);
+    m.lamp([1, 1, 1], 10);
+    m.portal([0, 0, 0], [1, 0, 0], [0, 0, 1], [0, 1, 0]);
+    change(m);
+    return roomsKey([m]);
+  };
+
+  it('changes with all the light depends on', () => {
+    const plain = one();
+    expect(one()).toBe(plain);
+    const changes: ((m: RoomMesh) => void)[] = [
+      (m) => (m.faces[0].points[0][0] += 0.002),
+      (m) => (m.lamps[0].power = 11),
+      (m) => (m.lamps[0].at[1] += 0.01),
+      (m) => (m.lamps[0].colour = 0xffffff),
+      (m) => (m.portals[0].u[0] = 1.1),
+      (m) => (m.charts[0][0] += 0.01),
+      (m) => (m.faces[0].chart = null),
+      (m) => (m.faces[0].st[1][0] += 0.01),
+      (m) => (m.faces[0].finish = finish('paint', 0x123456)),
+      (m) => (m.faces[0].finish = finish('lime')),
+      (m) => m.stands.push([[0, 0, 0], [0, 1, 0]]),
+    ];
+    expect(new Set([plain, ...changes.map(one)]).size).toBe(changes.length + 1);
+  });
+
+  it('does not change with which mesh a face is drawn in', () => {
+    expect(one((m) => (m.faces[0].layer = 'front'))).toBe(one());
+  });
+});
+
+describe('a wall with openings', () => {
+  it('is made of pieces that meet corner to corner, with no hole between them', () => {
+    const m = blank();
+    // a window, a door reaching the floor, and an arch whose corners are filled
+    const arch: P2[] = [[6, 1.5], [6.2, 1.9], [6.5, 2], [6.8, 1.9], [7, 1.5]];
+    m.plane([0, 0, 0], [8, 0, 0], [0, 0, 3], [0, -1, 0], PLAIN, {
+      holes: [{ s0: 1, s1: 2, t0: 1, t1: 2.2 }, { s0: 3, s1: 4, t0: 0, t1: 2.1 }, { s0: 6, s1: 7, t0: 0, t1: 2 }],
+      fill: [[[6, 2], arch[0], arch[1]], [[6, 2], arch[1], arch[2]], [[7, 2], arch[2], arch[3]], [[7, 2], arch[3], arch[4]]],
+    });
+    let area = 0;
+    let gaps = 0;
+    const corners = m.faces.flatMap((f) => f.points);
+    for (const { points } of m.faces) {
+      points.forEach((p, i) => {
+        const q = points[(i + 1) % points.length];
+        area += (p[0] * q[1] - q[0] * p[1]) / 2;
+        const [dx, dy] = [q[0] - p[0], q[1] - p[1]];
+        const l = Math.hypot(dx, dy);
+        for (const c of corners) {
+          const along = ((c[0] - p[0]) * dx + (c[1] - p[1]) * dy) / l;
+          if (along > 1e-4 && along < l - 1e-4 && Math.abs((c[0] - p[0]) * dy - (c[1] - p[1]) * dx) / l < 1e-4) gaps++;
+        }
+      });
+    }
+    expect(gaps).toBe(0);
+    // the whole wall, less a window, a door and what is open under the arch
+    const open = arch.reduce((s, [a, h], i) => (i ? s + ((a - arch[i - 1][0]) * (h + arch[i - 1][1])) / 2 : 0), 0);
+    expect(area).toBeCloseTo(8 * 3 - 1.2 - 2.1 - open, 3);
+  });
+
+  it('leaves out slivers too thin to see', () => {
+    const m = blank();
+    m.face([[0, 0, 0], [1, 0, 0], [0.5, 0, 0.0002]], [0, -1, 0], PLAIN, [[0, 0], [1, 0], [0.5, 0]]);
+    expect(m.faces).toHaveLength(0);
+    m.face([[0, 0, 0], [1, 0, 0], [0.5, 0, 0.002]], [0, -1, 0], PLAIN, [[0, 0], [1, 0], [0.5, 0]]);
+    expect(m.faces).toHaveLength(1);
+  });
+
+  it('runs the grain of a box where it is told to', () => {
+    const grain = (g?: 2): [number, number][] => {
+      const m = blank();
+      m.box(0, 2, 0, 0.1, 0, 1, PLAIN, { skip: ['a0', 'a1', 'b1', 'y0', 'y1'], grain: g });
+      return m.faces[0].uv;
+    };
+    const wide = (uv: [number, number][]): number => Math.max(...uv.map((q) => q[0])) - Math.min(...uv.map((q) => q[0]));
+    expect(wide(grain())).toBeCloseTo(2);
+    expect(wide(grain(2))).toBeCloseTo(1);
+  });
+});
+
+describe('the ways into the cellars', () => {
+  const cellars = layout.buildings.filter((b) => b.cellar);
+
+  it('end on the ground outside, with nothing open below their sill', () => {
+    expect(cellars).toHaveLength(4);
+    for (const b of cellars) {
+      const c = b.cellar as NonNullable<BuildingSpec['cellar']>;
+      const { frame: f } = shellPlan(b);
+      const soil = (d: number, s: number): number => {
+        const [x, y, z] = c.side === 'R' ? f.point(f.W + d, c.at + s, 0) : c.side === 'L' ? f.point(-d, c.at + s, 0) : f.point(c.at + s, f.D + d, 0);
+        return land.height(x, z) - y;
+      };
+      const end = c.passage + CELLAR.apron;
+      const sill = c.steps?.length ? c.steps[c.steps.length - 1][1] : c.floor;
+      for (let s = -1; s <= 1; s += 0.25) {
+        expect(soil(end + 0.01, s), `${b.name}, ${s}`).toBeLessThan(sill + 0.02);
+        expect(soil(end + 0.01, s), `${b.name}, ${s}`).toBeGreaterThan(sill - 1);
+      }
+      // the walls beside them reach the end, and are higher than the soil they hold
+      for (const [e, tops] of [[-1, c.tops.low], [1, c.tops.high]] as const) {
+        expect(tops[tops.length - 1][0], b.name).toBeCloseTo(end);
+        let from = 0;
+        for (const [to, top] of tops) {
+          for (let d = from + 0.05; d < to; d += 0.05) expect(soil(d, e * (CELLAR.passage / 2 + CELLAR.wall + 0.05)), `${b.name}, ${d.toFixed(2)} out`).toBeLessThan(top);
+          from = to;
+        }
+      }
+    }
+  });
+});

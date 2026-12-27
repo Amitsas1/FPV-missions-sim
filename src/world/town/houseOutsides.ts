@@ -20,10 +20,12 @@ const IRON = finish('iron', 0x2c2d2e, 0.5);
 
 export function houseOutside(out: Built, f: Frame, house: HousePlan, floorHeight: number, mesh: RoomMesh): void {
   const k = new Kit(f, out, mesh);
+  mesh.front = true;
   balcony(k, house, floorHeight);
   signs(k, house.signs);
   if (house.outsideStair) stairOutside(k, house.outsideStair, floorHeight);
-  if (house.cellar) cellarPassage(out, f, house.cellar, mesh);
+  if (house.cellar) cellarPassage(k, house.cellar);
+  mesh.front = false;
 }
 
 /** The bracket's outline: [out from the wall, down from the slab], along the underside. */

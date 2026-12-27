@@ -3,6 +3,9 @@ import { Kit, type Opening, type Room, type Wall, archLine } from './roomKit';
 
 /** Windows, doors, stairs and railings (see roomKit.ts). */
 
+/** The edges of joinery are planed off this much, metres; a rail runs this far into its uprights, or one could see in beside it. */
+const BEVEL = 0.004;
+
 /**
  * A window: a wooden frame set in the wall, and two glazed leaves standing
  * open into the room (or folded back against the wall). You fly through it.
@@ -19,15 +22,15 @@ export function openWindow(k: Kit, panes: Pane[], r: Room, w: Wall, o: Opening, 
   const bar = (a0: number, a1: number, y0: number, y1: number, skip: readonly BoxSide[], d0 = -back - 0.06, d1 = -back): void => {
     const p = k.on(r, w, a0, d0, y0);
     const q = k.on(r, w, a1, d1, y1);
-    k.mesh.box(p[0], q[0], p[1], q[1], y0, y1, paint, { bevel: 0.004, skip });
+    k.mesh.box(p[0], q[0], p[1], q[1], y0, y1, paint, { bevel: BEVEL, skip });
     k.solid(Math.min(p[0], q[0]), Math.max(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[1], q[1]), y0, y1);
   };
   const ends: readonly BoxSide[] = [`${along}0`, `${along}1`];
   const spring = o.y1 - (o.rise ?? 0);
   bar(s0, s0 + t, o.y0, spring, ['y0', 'y1', `${along}0`]);
   bar(s1 - t, s1, o.y0, spring, ['y0', 'y1', `${along}1`]);
-  bar(s0 + t, s1 - t, spring - t, spring, o.rise ? ends : [...ends, 'y1']);
-  bar(s0 + t, s1 - t, o.y0, o.y0 + 0.03, [...ends, 'y0']);
+  bar(s0 + t - BEVEL, s1 - t + BEVEL, spring - t, spring, o.rise ? ends : [...ends, 'y1']);
+  bar(s0 + t - BEVEL, s1 - t + BEVEL, o.y0, o.y0 + 0.03, [...ends, 'y0']);
   if (o.rise) fanlight(k, panes, r, w, o, -back - 0.03, paint);
   // the leaves
   const lw = (o.w - 2 * t) / 2 - 0.004;
@@ -77,14 +80,14 @@ export function fanlight(k: Kit, panes: Pane[], r: Room, w: Wall, o: Opening, d:
 function leaf(k: Kit, panes: Pane[], at: (s: number, d: number, y: number) => P3, along: 'a' | 'b', face: P3, w: number, y0: number, y1: number, f: Finish, bars: number): void {
   const [stile, thick] = [0.052, 0.034];
   const ends: readonly BoxSide[] = [`${along}0`, `${along}1`];
-  const piece = (s0: number, s1: number, a: number, b: number, d0 = 0, d1 = thick, skip: readonly BoxSide[] = ends, bevel = 0.004): void => {
+  const piece = (s0: number, s1: number, a: number, b: number, d0 = 0, d1 = thick, skip: readonly BoxSide[] = ends, bevel = BEVEL): void => {
     const [p, q] = [at(s0, d0, a), at(s1, d1, b)];
     k.mesh.box(p[0], q[0], p[1], q[1], a, b, f, { bevel, skip });
   };
   piece(0, stile, y0, y1, 0, thick, []);
   piece(w - stile, w, y0, y1, 0, thick, []);
-  piece(stile, w - stile, y0, y0 + 0.08);
-  piece(stile, w - stile, y1 - stile, y1);
+  piece(stile - BEVEL, w - stile + BEVEL, y0, y0 + 0.08);
+  piece(stile - BEVEL, w - stile + BEVEL, y1 - stile, y1);
   for (let i = 1; i <= bars; i++) {
     const y = y0 + 0.08 + ((y1 - stile - y0 - 0.08) * i) / (bars + 1);
     piece(stile, w - stile, y - 0.011, y + 0.011, 0.006, thick - 0.006, ends, 0);
@@ -116,15 +119,15 @@ export function doorLeaf(k: Kit, at: (s: number, d: number, y: number) => P3, w:
   const [o, e] = [at(0, 0, 0), at(1, 0, 0)];
   const ends: readonly BoxSide[] = Math.abs(e[0] - o[0]) > 0.5 ? ['a0', 'a1'] : ['b0', 'b1'];
   const all: readonly BoxSide[] = [...ends, 'y0', 'y1'];
-  const piece = (s0: number, s1: number, a: number, b: number, d0: number, d1: number, bevel: number, g = f, skip: readonly BoxSide[] = []): void => {
+  const piece = (s0: number, s1: number, a: number, b: number, d0: number, d1: number, bevel: number, g = f, skip: readonly BoxSide[] = [], grain?: 2): void => {
     const [p, q] = [at(s0, d0, a), at(s1, d1, b)];
-    k.mesh.box(p[0], q[0], p[1], q[1], a, b, g, { bevel, skip });
+    k.mesh.box(p[0], q[0], p[1], q[1], a, b, g, { bevel, skip, grain });
   };
   const stile = 0.105;
   const rails = [y0 + 0.008, y0 + 0.2, y0 + h * 0.42, y0 + h * 0.42 + 0.13, y0 + h - 0.11, y0 + h];
-  piece(0, stile, rails[0], rails[5], 0, thick, 0.004);
-  piece(w - stile, w, rails[0], rails[5], 0, thick, 0.004);
-  for (const i of [0, 2, 4]) piece(stile, w - stile, rails[i], rails[i + 1], 0, thick, 0.004, f, ends);
+  piece(0, stile, rails[0], rails[5], 0, thick, BEVEL);
+  piece(w - stile, w, rails[0], rails[5], 0, thick, BEVEL);
+  for (const i of [0, 2, 4]) piece(stile - BEVEL, w - stile + BEVEL, rails[i], rails[i + 1], 0, thick, BEVEL, f, ends);
   for (const i of [1, 3]) {
     const [a, b] = [rails[i], rails[i + 1]];
     if (i === 3 && opt.panes) {
@@ -133,9 +136,9 @@ export function doorLeaf(k: Kit, at: (s: number, d: number, y: number) => P3, w:
       piece(w / 2 - 0.012, w / 2 + 0.012, a, b, 0.008, thick - 0.008, 0, f, ['y0', 'y1']);
       piece(stile, w - stile, (a + b) / 2 - 0.012, (a + b) / 2 + 0.012, 0.0125, thick - 0.0125, 0, f, ends);
     } else {
-      // a sunk panel with a raised field
-      piece(stile, w - stile, a, b, thick * 0.32, thick * 0.68, 0, f, all);
-      piece(stile + 0.045, w - stile - 0.045, a + 0.045, b - 0.045, thick * 0.12, thick * 0.88, 0.01);
+      // a sunk panel with a raised field, its grain upright whatever its shape
+      piece(stile, w - stile, a, b, thick * 0.32, thick * 0.68, 0, f, all, 2);
+      piece(stile + 0.045, w - stile - 0.045, a + 0.045, b - 0.045, thick * 0.12, thick * 0.88, 0.01, f, [], 2);
     }
   }
   for (const d of [-1, 1]) {
@@ -192,7 +195,7 @@ export function flight(k: Kit, s: Flight, tread: Finish, riser: Finish, under: F
     const run = i * s.going;
     const last = i === s.steps - 1;
     // the riser
-    k.mesh.plane(at(run, 0, top - s.rise + (i ? 0 : 0)), [over[0] * s.width, over[1] * s.width, 0], [0, 0, s.rise - th], back, riser, { loose: true });
+    k.mesh.plane(at(run, 0, top - s.rise), [over[0] * s.width, over[1] * s.width, 0], [0, 0, s.rise - th], back, riser, { loose: true });
     // the tread and its nose (the top one belongs to the landing: only its nose)
     const deep = last ? 0.06 : s.going + 0.002;
     k.mesh.plane(at(run - nosing + 0.012, 0, top), [over[0] * s.width, over[1] * s.width, 0], [way[0] * (deep + nosing - 0.012), way[1] * (deep + nosing - 0.012), 0], [0, 0, 1], tread, { uv0: [i * 0.37, i * 0.61] });
@@ -321,6 +324,8 @@ export function bulkhead(k: Kit, p: P3, out: P2, power: number): void {
   m.lathe(g[0], g[1], g[2], [[0, -0.085], [0.03, -0.078], [0.042, -0.05], [0.042, 0.05], [0.03, 0.078], [0, 0.085]], GLOW, 10);
   for (const s of [-0.03, 0.03]) m.tube([q(0.03, s * 1.9, 0.095), q(0.12, s, 0.075), q(0.13, s, 0), q(0.12, s, -0.075), q(0.03, s * 1.9, -0.095)], 0.004, IRON, 5);
   m.lamp(q(0.24, 0, 0), power);
+  const [lo, hi] = [q(0, -0.075, -0.11), q(0.13, 0.075, 0.11)];
+  k.solid(Math.min(lo[0], hi[0]), Math.max(lo[0], hi[0]), Math.min(lo[1], hi[1]), Math.max(lo[1], hi[1]), lo[2], hi[2]);
 }
 
 const GLOW = finish('glow', 0xffd9a0);

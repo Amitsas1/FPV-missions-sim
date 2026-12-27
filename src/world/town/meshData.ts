@@ -27,10 +27,10 @@ export interface WallSpec {
   only?: 1 | -1;
 }
 
-/** How a colour is drawn: which surface (material) and how many metres one texture copy covers. */
 /** What a face of the 'window' surface shows. */
 export type Fit = 'glass' | 'shutter' | 'door' | 'water';
 
+/** How a colour is drawn: which surface (material) and how many metres one texture copy covers. */
 export interface Look {
   surface: number;
   tile: readonly [number, number];
