@@ -173,6 +173,8 @@ export class RoomMesh {
   readonly stands: Spot[] = [];
   /** While true, small things are part of the house's outside: they are drawn from afar too. */
   front = false;
+  /** Where furniture touches the floor: from and to along the building's own x and z, and the floor's height. */
+  readonly feet: [number, number, number, number, number][] = [];
 
   /** `into`: another mesh whose faces, charts and lamps this one adds to (a piece of furniture drawing in its own coordinates). */
   constructor(readonly frame: Pick<Frame, 'local' | 'dir'>, into?: RoomMesh) {
@@ -183,6 +185,7 @@ export class RoomMesh {
     this.lamps = into.lamps;
     this.panes = into.panes;
     this.stands = into.stands;
+    this.feet = into.feet;
     this.front = into.front;
   }
 

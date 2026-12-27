@@ -6,7 +6,7 @@ import { Frame } from '../../src/world/town/frame';
 import type { BuildingSpec } from '../../src/world/town/layout';
 import { stand } from '../../src/world/town/pieces/piece';
 import { RoomMesh, finish, packAtlas, spotsOf } from '../../src/world/town/rooms';
-import { LIGHT_TOP, RoomSheet, roomGeometry, roomMaterial } from '../../src/render/roomLook';
+import { LIGHT_TOP, RoomSheet, lightUp, roomGeometry, roomMaterial } from '../../src/render/roomLook';
 
 const canvas = document.createElement('canvas');
 document.body.append(canvas);
@@ -113,7 +113,9 @@ async function look(file: string, name: string, size: number[], kind: number, vi
   const { spots, of } = spotsOf(mesh);
   const glims = new Uint8ClampedArray(spots.length * 4);
   spots.forEach(([p, n], i) => glims.set([...lightAt(p, n).map(code), 255], i * 4));
-  const body = new THREE.Mesh(roomGeometry(mesh, mesh.faces.map((face, k) => ({ face, spots: of[k] })), atlas, 0, glims, 0, mesh.charts.map(() => 255)), roomMaterial(sheet.map, light, false));
+  const shape = roomGeometry(mesh.faces.map((face, k) => ({ face, spots: of[k] })), atlas, 0, { spots: 0, charts: 0 });
+  lightUp(shape, glims, mesh.charts.map(() => 255));
+  const body = new THREE.Mesh(shape, roomMaterial(sheet.map, light, false));
   body.castShadow = body.receiveShadow = true;
   scene.add(body);
   // a little sun through the window, so shapes and shine show

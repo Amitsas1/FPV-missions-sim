@@ -6,20 +6,23 @@ import {
   dFdy,
   float,
   fwidth,
+  max,
   mix,
   normalView,
   normalWorld,
   output,
   positionView,
   positionWorld,
+  reflect,
   smoothstep,
   texture,
   uv,
   varying,
+  vec2,
   vec3,
   vec4,
 } from 'three/tsl';
-import { type Atlas, LAYERS, PAGES, type RoomFace, type RoomMesh, STUFF, isPage, lightPlace } from '../world/town/rooms';
+import { type Atlas, LAYERS, PAGES, type RoomFace, STUFF, isPage, lightPlace } from '../world/town/rooms';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ShaderNode = any;
@@ -73,22 +76,29 @@ export class RoomSheet {
     this.map.needsUpdate = true;
   }
 
+  /** Fetches the pictures. One that does not come leaves its things a plain grey: never a hole in a house. */
   async load(): Promise<void> {
     const plain = Math.min(...PAGES.map((p) => STUFF[p].layer));
     const data = this.map.image.data as Uint8Array;
     const page = this.size * this.size * 4;
+    const got = (file: string, layers: number): Promise<Uint8ClampedArray | null> =>
+      pixels(`textures/${file}.webp`, this.size, this.size * layers).catch((err: unknown) => {
+        console.warn(`The picture ${file} did not load: what is made of it stays grey.`, err);
+        return null;
+      });
     await Promise.all([
       // (each layer goes on for a few rows past its top and bottom, a 32nd of its size: see EDGE in tools/houses/stuff.py)
-      Promise.all(['rooms', 'rooms-bump'].map((n) => pixels(`textures/${n}.webp`, this.size, (this.size * plain * 17) / 16))).then(([colour, bump]) => {
+      Promise.all(['rooms', 'rooms-bump'].map((file) => got(file, (plain * 17) / 16))).then(([colour, bump]) => {
         for (let k = 0; k < plain; k++) {
           const from = ((k * 17) / 16 + 1 / 32) * page;
-          data.set(colour.subarray(from, from + page), k * page);
-          for (let i = 3; i < page; i += 4) data[k * page + i] = bump[from + i - 3];
+          if (colour) for (let i = 0; i < page; i += 4) for (let c = 0; c < 3; c++) data[k * page + i + c] = colour[from + i + c];
+          if (bump) for (let i = 0; i < page; i += 4) data[k * page + i + 3] = bump[from + i];
         }
       }),
       // (the printed pages have no bumps of their own: dark ink lies a little lower)
       ...PAGES.map((p) =>
-        pixels(`textures/prints/${p}.webp`, this.size, this.size).then((colour) => {
+        got(`prints/${p}`, 1).then((colour) => {
+          if (!colour) return;
           const at = STUFF[p].layer * page;
           data.set(colour, at);
           for (let i = 3; i < page; i += 4) data[at + i] = (colour[i - 3] + colour[i - 2] + colour[i - 1]) / 3;
@@ -99,9 +109,13 @@ export class RoomSheet {
   }
 }
 
-/** A picture's points, shrunk to `width` by `height` (0: as it is). */
+/** A picture's points, shrunk to `width` by `height` (0: as it is). A lost connection gets a second chance. */
 export async function pixels(file: string, width = 0, height = 0): Promise<Uint8ClampedArray> {
-  const image = await new THREE.ImageLoader().loadAsync(`${import.meta.env.BASE_URL}${file}`);
+  const fetchIt = (): Promise<HTMLImageElement> => new THREE.ImageLoader().loadAsync(`${import.meta.env.BASE_URL}${file}`);
+  const image = await fetchIt().catch(async () => {
+    await new Promise((r) => setTimeout(r, 1000));
+    return fetchIt();
+  });
   const canvas = document.createElement('canvas');
   canvas.width = width || image.width;
   canvas.height = height || image.height;
@@ -110,6 +124,9 @@ export async function pixels(file: string, width = 0, height = 0): Promise<Uint8
   g.drawImage(image, 0, 0, canvas.width, canvas.height);
   return g.getImageData(0, 0, canvas.width, canvas.height).data;
 }
+
+/** Which way the two windows lie that shiny things in the rooms mirror (x and z). */
+const WINDOWS = [vec2(0.8, 0.6), vec2(-0.45, -0.893)] as ShaderNode[];
 
 export function roomMaterial(sheet: THREE.DataArrayTexture, light: THREE.Texture, low: boolean): THREE.MeshStandardNodeMaterial {
   const paint = attribute('tint', 'vec4') as ShaderNode;
@@ -125,8 +142,12 @@ export function roomMaterial(sheet: THREE.DataArrayTexture, light: THREE.Texture
   const coded = (texture(light, place) as ShaderNode).rgb.mul(own.w).add(own.rgb);
   const given = coded.mul(coded).mul(LIGHT_TOP).toVar() as ShaderNode;
   const m = new RoomMaterial(given);
+  // big walls of stone show the same blocks again and again: slow lighter and darker patches, out of step with them
+  // (the waves of the plaster, far too coarse to see as plaster), hide the rows
+  const patches = (texture(sheet, at.mul(0.23)) as ShaderNode).depth(STUFF.paint.layer).level(low ? 4 : 5).a as ShaderNode;
+  const slow = mix(float(1), patches.sub(0.5).mul(1.3).add(0.98).clamp(0.8, 1.12), layer.equal(STUFF.ashlar.layer).toFloat()) as ShaderNode;
   // (colours are kept as square roots too: a byte each)
-  const colour = picture.rgb.mul(paint.rgb.mul(paint.rgb)).toVar() as ShaderNode;
+  const colour = picture.rgb.mul(paint.rgb.mul(paint.rgb)).mul(slow).toVar() as ShaderNode;
   const metal = made.z as ShaderNode;
   // relief below a half; above it, how strongly the thing shines by itself
   const relief = made.w.mul(2).mul(made.w.lessThan(0.5).toFloat()) as ShaderNode;
@@ -153,13 +174,23 @@ export function roomMaterial(sheet: THREE.DataArrayTexture, light: THREE.Texture
     m.normalNode = normal;
   }
 
-  // shine: a room's own light, seen in what is glazed or polished (no picture of the room is kept: the light where it
-  // stands is what it mirrors, brighter from the side the windows are on: see tools/houses)
-  const look = (cameraPosition as ShaderNode).sub(positionWorld).normalize() as ShaderNode;
+  // shine: what is glazed or polished mirrors the room. No picture of it is kept, so it mirrors a drawn one, as bright as
+  // the light where it stands: a dark floor, a pale ceiling, and a tall window to either side, softer the rougher it is
+  const look = (cameraPosition as ShaderNode).sub(positionWorld).normalize().toVar() as ShaderNode;
+  const ray = reflect(look.negate(), normalWorld).toVar() as ShaderNode;
+  const soft = rough.mul(0.9).add(0.04).toVar() as ShaderNode;
+  const room = mix(float(0.45), float(1.15), smoothstep(soft.add(0.12).negate(), soft.add(0.12), ray.y)) as ShaderNode;
+  const across = ray.xz.div(ray.xz.length().max(0.001)).toVar() as ShaderNode;
+  const one = smoothstep(soft.negate(), soft, across.dot(WINDOWS[0]).sub(0.95)) as ShaderNode;
+  const two = smoothstep(soft.negate(), soft, across.dot(WINDOWS[1]).sub(0.97)).mul(0.6) as ShaderNode;
+  const tall = smoothstep(soft.negate(), soft, ray.y.add(0.12)).mul(smoothstep(soft.negate(), soft, ray.y.sub(0.55)).oneMinus()) as ShaderNode;
+  const mirrored = room.add(max(one, two).mul(tall).mul(rough.oneMinus().pow(2)).mul(6)) as ShaderNode;
+  // how much of it comes back, by the way you look at it and how rough it is (Karis's fit)
   const facing = look.dot(normalWorld).clamp(0, 1) as ShaderNode;
   const f0 = mix(vec3(0.04), colour, metal) as ShaderNode;
-  const fresnel = f0.add(rough.oneMinus().max(f0).sub(f0).mul(facing.oneMinus().pow(5))) as ShaderNode;
-  const shine = given.div(Math.PI).mul(fresnel).mul(mix(float(1), rough.oneMinus(), metal.oneMinus().mul(0.85))) as ShaderNode;
+  const edge = rough.oneMinus().pow(2).min(facing.mul(-9.28).exp2()).mul(rough.oneMinus()).add(rough.mul(-0.0275).add(0.0425)) as ShaderNode;
+  const back = f0.mul(edge.mul(-1.04).add(rough.mul(-0.572)).add(1.04)).add(edge.mul(1.04).add(rough.mul(0.022)).sub(0.04).max(0)) as ShaderNode;
+  const shine = given.div(Math.PI).mul(mirrored).mul(back) as ShaderNode;
   m.emissiveNode = shine.add(colour.mul(glow.mul(9)));
   return m;
 }
@@ -176,6 +207,22 @@ export function paneMaterial(): THREE.MeshStandardNodeMaterial {
   m.outputNode = vec4((output as ShaderNode).rgb, bend.mul(0.8).add(0.03));
   return m;
 }
+
+/**
+ * The soft dark where something touches the floor (see roomsView.ts): the
+ * picture of the light is too coarse for a chair's leg. `print`: how far from
+ * the middle of the mark, and half the size of what stands there, metres.
+ */
+export function footMaterial(): THREE.MeshBasicNodeMaterial {
+  const m = new THREE.MeshBasicNodeMaterial({ color: 0x000000, transparent: true, depthWrite: false, fog: false });
+  const print = attribute('print', 'vec4') as ShaderNode;
+  const off = print.xy.abs().sub(print.zw).max(0).length().div(FOOT_BLUR) as ShaderNode;
+  m.opacityNode = off.oneMinus().clamp(0, 1).pow(2).mul(0.62);
+  return m;
+}
+
+/** How far that dark reaches, metres. */
+export const FOOT_BLUR = 0.11;
 
 /** The look of a 3D model standing in a room: its own pictures, lit like the room (`lit`: from above, `side`: from the front) and by the sun. */
 class IndoorMaterial extends THREE.MeshStandardNodeMaterial {
@@ -210,8 +257,15 @@ export function indoors(from: THREE.MeshStandardMaterial): THREE.MeshStandardNod
 
 const _c = new THREE.Color();
 
-/** One house's faces (of one layer) as a geometry. `glims`: the ready-made light of its spots, square-rooted, 0 to 255; `gains`: how far each of its charts is turned down (none: the light does not fit these rooms, so everything gets the same). */
-export function roomGeometry(mesh: RoomMesh, faces: { face: RoomFace; spots: number[] | null }[], atlas: Atlas, house: number, glims: Uint8ClampedArray | null, first: number, gains: readonly number[] | null): THREE.BufferGeometry {
+/** Added to a corner's number where it is lit by a chart, not a spot. */
+const CHART = 2 ** 31;
+
+/**
+ * One house's faces (of one layer) as a geometry, in plain light the same all
+ * over: a house never waits for its light, which `lightUp` puts in when it
+ * comes. `first`: how many spots and charts the houses before it have.
+ */
+export function roomGeometry(faces: { face: RoomFace; spots: number[] | null }[], atlas: Atlas, house: number, first: { spots: number; charts: number }): THREE.BufferGeometry {
   const corners = faces.reduce((s, f) => s + f.face.points.length, 0);
   const tris = faces.reduce((s, f) => s + f.face.points.length - 2, 0);
   const position = new Float32Array(corners * 3);
@@ -221,6 +275,7 @@ export function roomGeometry(mesh: RoomMesh, faces: { face: RoomFace; spots: num
   const tint = new Uint8Array(corners * 4);
   const made = new Uint8Array(corners * 4);
   const glim = new Uint8Array(corners * 4);
+  const lamp = new Uint32Array(corners);
   const index = new Uint32Array(tris * 3);
   let [v, t] = [0, 0];
   for (const { face: f, spots } of faces) {
@@ -239,15 +294,13 @@ export function roomGeometry(mesh: RoomMesh, faces: { face: RoomFace; spots: num
       at[k * 2 + 1] = printed ? f.uv[i][1] : f.uv[i][1] / s.tile[1];
       tint.set([...rgb, 255], k * 4);
       made.set(how, k * 4);
-      if (f.chart !== null && gains) {
-        glim[k * 4 + 3] = gains[f.chart];
+      glim.set([90, 88, 84, 255], k * 4);
+      if (f.chart !== null) {
         const [x, y] = lightPlace(atlas, house, f.chart, f.st[i]);
         spot[k * 2] = Math.round(x * 65535);
         spot[k * 2 + 1] = Math.round(y * 65535);
-      } else if (spots && glims) {
-        const g = (first + spots[i]) * 4;
-        glim.set([glims[g], glims[g + 1], glims[g + 2], 255], k * 4);
-      } else glim.set([90, 88, 84, 255], k * 4);
+        lamp[k] = CHART + first.charts + f.chart;
+      } else if (spots) lamp[k] = first.spots + spots[i];
     });
     for (let i = 1; i + 1 < f.points.length; i++) index.set([v, v + i, v + i + 1], (t++) * 3);
     v += f.points.length;
@@ -262,6 +315,18 @@ export function roomGeometry(mesh: RoomMesh, faces: { face: RoomFace; spots: num
   g.setAttribute('glim', new THREE.BufferAttribute(glim, 4, true));
   g.setIndex(new THREE.BufferAttribute(index, 1));
   g.computeBoundingSphere();
-  void mesh;
+  g.userData.lamp = lamp;
   return g;
+}
+
+/** Puts the ready-made light in. `glims`: the light of every spot, square-rooted, 0 to 255; `gains`: how far each chart is turned down. */
+export function lightUp(g: THREE.BufferGeometry, glims: ArrayLike<number>, gains: ArrayLike<number>): void {
+  const glim = g.getAttribute('glim') as THREE.BufferAttribute;
+  const lamp = g.userData.lamp as Uint32Array;
+  lamp.forEach((n, k) => {
+    if (n >= CHART) glim.array.set([0, 0, 0, gains[n - CHART]], k * 4);
+    else glim.array.set([glims[n * 4], glims[n * 4 + 1], glims[n * 4 + 2], 255], k * 4);
+  });
+  glim.needsUpdate = true;
+  delete g.userData.lamp; // (done with: half a megabyte a house)
 }

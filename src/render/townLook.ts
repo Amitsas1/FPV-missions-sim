@@ -40,8 +40,9 @@ import {
 
 import { FAR_HALF, LAND_WARP, SEA_LEVEL, farLandGeometry, loadFarHeights } from './landscape';
 import { WALL_LINE } from '../world/terrain';
-import { VillageShadow } from './villageShadow';
+import { SHADE_LAYER, VillageShadow } from './villageShadow';
 import { LIGHT, SKY_GLOW, SUN_DIRECTION, Sky } from './sky';
+import { softEdge } from './softEdge';
 import { roadWear } from './marketRoad';
 import { groundMask, PLOT_SIZE } from './plots';
 import { createVillage } from '../world/town/layout';
@@ -222,6 +223,8 @@ export class TownLook {
     cam.updateProjectionMatrix();
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.04;
+    (this.sun.shadow as unknown as { filterNode: ShaderNode }).filterNode = softEdge;
+    this.sun.shadow.camera.layers.enable(SHADE_LAYER);
     scene.add(this.sun, this.sun.target);
     renderer.shadowMap.enabled = true;
     this.village = new VillageShadow();

@@ -8,6 +8,8 @@ type ShaderNode = any;
 
 /** Things on this layer are drawn into the village's own shadow map (some, like the tree stand-ins, only there). */
 const LAYER = 3;
+/** Things on this one are drawn into the sharp shadows near the drone, and nowhere else. */
+export const SHADE_LAYER = 4;
 /** How much of the land it covers: this far each way from its middle, across the sunbeams (metres). */
 const HALF = 560;
 /** The middle of what it covers. */

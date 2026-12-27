@@ -25,6 +25,9 @@ import { Sounds } from './ui/sound';
 import { createTown } from './world/town/townScene';
 import { AutoExposure, isInside } from './world/zones';
 
+/** How long the game waits for the pictures and the light in the houses before it starts without them, ms. */
+const ROOMS_WAIT = 15000;
+
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const ui = document.getElementById('ui') as HTMLDivElement;
@@ -178,7 +181,9 @@ async function start(): Promise<void> {
   loading.className = 'loading';
   loading.textContent = 'Loading town…';
   ui.appendChild(loading);
-  await Promise.all([look.setQuality(quality.mode), level.terrain.ready(drone.state.p)]);
+  // (the houses too, as they are right by the start; on a very slow line they get their pictures and light in flight)
+  const rooms = Promise.race([level.roomsReady, new Promise((r) => setTimeout(r, ROOMS_WAIT))]);
+  await Promise.all([look.setQuality(quality.mode), level.terrain.ready(drone.state.p), rooms]);
   loading.remove();
   const view = params.get('view');
   if (view) {

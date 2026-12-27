@@ -36,7 +36,7 @@ import { Traffic, villageRoute } from './traffic';
 /** Kept off the clearance for slopes and for what stands beside the spot below, metres. */
 const CLEARANCE_MARGIN = 10;
 
-export function createTown(look: TownLook, opts: { landDetail: number } = { landDetail: 1 }): Level & { terrain: TerrainView; traffic: Traffic; deliveries: Deliveries } {
+export function createTown(look: TownLook, opts: { landDetail: number } = { landDetail: 1 }): Level & { terrain: TerrainView; traffic: Traffic; deliveries: Deliveries; roomsReady: Promise<unknown> } {
   const { layout, land, trees, pieces, courts, world, tallest } = townWorld();
   const zones = interiorZones(layout);
   const scene = look.scene;
@@ -186,6 +186,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
     terrain,
     traffic,
     deliveries,
+    roomsReady: rooms.ready,
     ground: (x, z) => land.height(x, z),
     clearance: (p) => p.y - land.height(p.x, p.z) - tallest - CLEARANCE_MARGIN,
     update: (camera) => {

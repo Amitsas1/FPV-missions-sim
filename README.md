@@ -141,8 +141,8 @@ maps, softer shadows, a simpler ground and modelled trees only within 80 m; **Hi
 blades of grass near you and modelled trees within 150 m (further off, trees are pictures that turn to you); **Ultra** (computers only: a phone set to Ultra gets High) adds soft
 shading in corners and creases, where the sky's light doesn't reach (ambient occlusion: it draws the
 near scene twice, so it needs a good graphics card). Furniture is drawn within 30 m on Low and 50 m on
-High and Ultra; the outdoor props within 55 m and 85 m. The shadow, tree and model detail change on the
-next page load. The models (about 2 MB, free CC0 models from Poly Haven, see `public/models/CREDITS.md`)
+High and Ultra, the other small things in the houses within 40 m and 60 m, the outdoor props within 55 m and 85 m.
+The shadow, tree and model detail, and the insides of the houses, change on the next page load. The models (about 2 MB, free CC0 models from Poly Haven, see `public/models/CREDITS.md`)
 load after the village; until then plain boxes stand in for them.
 
 **Crashes.** Scraping along a wall or skidding on the floor is fine: the quad bounces off. It only
@@ -396,7 +396,11 @@ over the streets and roofs, every link between them checked clear of walls, leav
   `src/render/landscape.ts`: the far mountains and the road surfaces. `src/render/trees.ts`: the trees'
   shapes, drawn instanced (one draw call per kind), detailed near you and simple far away.
   `src/render/furniture.ts`: loads the furniture and prop models and draws the pieces near you, instanced.
-  `src/render/roomsView.ts` and `roomLook.ts`: the insides of the houses, one draw call each, with their ready-made light.
+  `src/render/roomsView.ts` and `roomLook.ts`: the insides of the houses, three draw calls each (the rooms, what shows
+  on the outside, the small things near you), plus one for all the glass, one for the soft dark where furniture stands on the floor
+  and one for the walls' shadows. They are built from the plans alone; their pictures and ready-made light go on when they
+  have loaded, which the game waits for (15 s at most), so a lost download leaves plain grey or plain light, never a hollow house.
+  `src/render/softEdge.ts`: how the edges of the sun's shadows are smoothed.
   `src/render/models.ts`: loads the cars, scooters, people and drones (four levels of detail each) and holds
   their paint, glass, lamps and spinning propellers. `src/render/fleet.ts` draws the parked cars,
   `src/render/trafficView.ts` the moving ones with their drivers and riders, `src/render/droneMesh.ts` the racing quads.

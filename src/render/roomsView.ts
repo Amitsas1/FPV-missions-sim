@@ -1,86 +1,164 @@
 import * as THREE from 'three/webgpu';
 import type { TownPiece } from '../world/town/buildingGen';
 import type { Built } from '../world/town/built';
-import { roomsKey, spotsOf } from '../world/town/rooms';
+import { type Layer, roomsKey, spotsOf } from '../world/town/rooms';
 import LIGHT from '../world/town/roomsLight.json';
 import { townRooms } from '../world/town/townRooms';
 import { placePoint } from '../world/town/place';
-import { LIGHT_TOP, RoomSheet, paneMaterial, pixels, roomGeometry, roomMaterial } from './roomLook';
-
-/** The small things in the rooms are drawn only this near the camera, metres (High, Low). */
-const FITTINGS = { high: 48, low: 30 };
+import { SHADE_LAYER } from './villageShadow';
+import { FOOT_BLUR, LIGHT_TOP, RoomSheet, footMaterial, lightUp, paneMaterial, pixels, roomGeometry, roomMaterial } from './roomLook';
 
 /**
- * The insides of the houses you can fly into: two meshes each, the rooms
- * themselves (always drawn, as they show through the windows) and the
- * small things in them (only from near). All share one material.
+ * How near the camera each part of a house is drawn, metres (High, Low). The
+ * rooms show through the windows from anywhere, and the railings and doors on
+ * the outside from as far as you can tell them apart.
+ */
+const SEEN: Record<Layer, { high: number; low: number }> = {
+  shell: { high: Infinity, low: Infinity },
+  front: { high: 130, low: 130 },
+  fit: { high: 60, low: 40 },
+};
+/** They throw live shadows only this near, metres: a chair's is lost in its room beyond, and so is the soft dark at its feet. */
+const SHADED: Record<Layer, number> = { shell: 0, front: 60, fit: 25 };
+/** Once drawn, a part stays this much further, so hovering at the limit does not make it blink, metres. */
+const LINGER = 2;
+
+/** The light the 3D models in a house stand in: from above, and at the front. */
+type Stood = Map<Built, [THREE.Color, THREE.Color][]>;
+type Houses = ReturnType<typeof townRooms>['houses'];
+
+/**
+ * The insides of the houses you can fly into: a mesh for each part of each
+ * house (see Layer), all in one material, and one mesh for all their glass.
+ *
+ * They are built from the plans alone, one house after the other, so whatever
+ * happens to a download there is never a hole where a house should be: its
+ * pictures and its light go on when they come.
  */
 export class RoomsView {
   readonly group = new THREE.Group();
-  private readonly fittings: { mesh: THREE.Mesh; x: number; y: number; z: number }[] = [];
-  private readonly range: number;
-  /** The light the 3D models in each house stand in (from above, and at the front), once it has loaded; none if it is out of date. */
-  readonly lit: Promise<Map<Built, [THREE.Color, THREE.Color][]>>;
+  private readonly feet: THREE.Mesh;
+  private readonly parts: { mesh: THREE.Mesh; x: number; y: number; z: number; range: number; shaded: number }[] = [];
+  /** The light the 3D models in each house stand in, once it has loaded; none if it is out of date. */
+  readonly lit: Promise<Stood>;
+  /** The rooms are there, with their pictures and their light (or it is certain that some will not come). */
+  readonly ready: Promise<unknown>;
 
-  constructor(pieces: readonly TownPiece[], low: boolean) {
-    this.range = low ? FITTINGS.low : FITTINGS.high;
+  /** (Uses the rooms up: `pieces` can be drawn once only. See build.) */
+  constructor(pieces: readonly TownPiece[], private readonly low: boolean) {
     const { houses, atlas } = townRooms(pieces);
     const sheet = new RoomSheet(low ? 256 : 512);
-    const light = new THREE.Texture();
+    // (black until the light comes: see roomGeometry)
+    const canvas = document.createElement('canvas');
+    canvas.width = atlas.width;
+    canvas.height = atlas.height;
+    const picture = canvas.getContext('2d') as CanvasRenderingContext2D;
+    picture.fillRect(0, 0, atlas.width, atlas.height);
+    const light = new THREE.CanvasTexture(canvas);
     light.flipY = false;
     light.generateMipmaps = false;
     light.minFilter = light.magFilter = THREE.LinearFilter;
-    const material = roomMaterial(sheet.map, light, low);
+    this.feet = footmarks(houses);
+    this.group.add(shades(pieces), glazing(houses), this.feet);
+
     const fresh = LIGHT.key === roomsKey(houses.map((h) => h.mesh));
-    if (!fresh) console.warn('The light in the houses is out of date: run tools/houses/export.mjs and bake.py.');
-    this.group.add(shades(pieces), glazing(houses));
-    this.lit = Promise.all([sheet.load(), pixels('textures/rooms-light.webp'), pixels('textures/rooms-spots.webp')])
-      .then(([, lit, glims]) => {
-        light.image = lightCanvas(lit, atlas.width, atlas.height);
-        light.needsUpdate = true;
-        const stood = new Map<Built, [THREE.Color, THREE.Color][]>();
-        let first = 0;
-        let chart = 0;
-        for (const [i, h] of houses.entries()) {
-          const { spots, of } = spotsOf(h.mesh);
-          const all = h.mesh.faces.map((face, k) => ({ face, spots: of[k] }));
-          for (const layer of ['shell', 'fit'] as const) {
-            const faces = all.filter((q) => q.face.layer === layer);
-            if (!faces.length) continue;
-            const mesh = new THREE.Mesh(roomGeometry(h.mesh, faces, atlas, i, fresh ? glims : null, first, fresh ? LIGHT.gains.slice(chart, chart + h.mesh.charts.length) : null), material);
-            mesh.position.set(h.place.x, h.place.y, h.place.z);
-            mesh.rotation.y = h.place.yaw;
-            mesh.receiveShadow = true;
-            mesh.castShadow = layer === 'fit' && !low;
-            this.group.add(mesh);
-            if (layer === 'fit') this.fittings.push({ mesh, x: h.place.x, y: h.place.y + 2, z: h.place.z });
-          }
-          if (fresh) {
-            const read = (i: number): THREE.Color => {
-              const at = (first + spots.length - h.mesh.stands.length + i) * 4;
-              const [r, g, b] = [0, 1, 2].map((k) => (glims[at + k] / 255) ** 2 * LIGHT_TOP);
-              return new THREE.Color(r, g, b);
-            };
-            stood.set(h.built, h.mesh.stands.flatMap((_, i) => (i % 2 ? [] : [[read(i), read(i + 1)] as [THREE.Color, THREE.Color]])));
-          }
-          first += spots.length;
-          chart += h.mesh.charts.length;
-        }
-        return stood;
-      })
-      .catch((err) => {
-        console.warn('The rooms did not load.', err);
-        return new Map<Built, [THREE.Color, THREE.Color][]>();
+    // (named after the rooms they belong to: a browser never pairs these with the light of older ones it has kept)
+    const come = fresh ? Promise.all(['light', 'spots'].map((n) => pixels(`textures/rooms-${n}.webp?v=${LIGHT.key}`))) : Promise.resolve(null);
+    come.catch(() => null); // (dealt with below, once the houses stand)
+    const built = this.build(houses, atlas, roomMaterial(sheet.map, light, low));
+    this.lit = built.then(async ({ spots, charts, stands }) => {
+      const got = await come.catch((err: unknown) => {
+        console.warn('The light in the houses did not load: they stay in plain light.', err);
+        return undefined;
       });
+      const stood: Stood = new Map();
+      if (got === undefined) return stood;
+      // the light is laid out by counting: one spot more or less, and all of it would lie on the wrong things
+      if (!got || spots !== LIGHT.spots || charts !== LIGHT.gains.length || got[1].length < spots * 4 || got[0].length !== atlas.width * atlas.height * 4) {
+        console.warn('The light in the houses is out of date: run tools/houses/export.mjs and bake.py.');
+        return stood;
+      }
+      const [lit, glims] = got;
+      picture.putImageData(new ImageData(new Uint8ClampedArray(lit), atlas.width, atlas.height), 0, 0);
+      light.needsUpdate = true;
+      for (const { mesh } of this.parts) lightUp(mesh.geometry, glims, LIGHT.gains);
+      const read = (spot: number): THREE.Color => {
+        const [r, g, b] = [0, 1, 2].map((k) => (glims[spot * 4 + k] / 255) ** 2 * LIGHT_TOP);
+        return new THREE.Color(r, g, b);
+      };
+      for (const { of, first, count } of stands) stood.set(of, Array.from({ length: count / 2 }, (_, i) => [read(first + i * 2), read(first + i * 2 + 1)]));
+      return stood;
+    });
+    this.ready = Promise.all([sheet.load(), this.lit]);
+  }
+
+  /** Builds the houses' meshes, one house at a time: the page keeps answering in between. Tells how much light they want, and where that of their 3D models is. */
+  private async build(houses: Houses, atlas: ReturnType<typeof townRooms>['atlas'], material: THREE.Material): Promise<{ spots: number; charts: number; stands: { of: Built; first: number; count: number }[] }> {
+    const first = { spots: 0, charts: 0 };
+    const stands: { of: Built; first: number; count: number }[] = [];
+    for (const [i, { mesh: rooms, place, built }] of houses.entries()) {
+      await new Promise((r) => setTimeout(r));
+      const { spots, of } = spotsOf(rooms);
+      const all = rooms.faces.map((face, k) => ({ face, spots: of[k] }));
+      for (const layer of Object.keys(SEEN) as Layer[]) {
+        const faces = all.filter((q) => q.face.layer === layer);
+        if (!faces.length) continue;
+        const mesh = new THREE.Mesh(roomGeometry(faces, atlas, i, first), material);
+        mesh.position.set(place.x, place.y, place.z);
+        mesh.rotation.y = place.yaw;
+        mesh.receiveShadow = true;
+        this.group.add(mesh);
+        this.parts.push({ mesh, x: place.x, y: place.y + 2, z: place.z, range: SEEN[layer][this.low ? 'low' : 'high'], shaded: this.low ? 0 : SHADED[layer] });
+      }
+      stands.push({ of: built, first: first.spots + spots.length - rooms.stands.length, count: rooms.stands.length });
+      first.spots += spots.length;
+      first.charts += rooms.charts.length;
+      // (nothing reads the faces again, and those of all the houses take 180 MB)
+      rooms.faces.length = 0;
+    }
+    return { ...first, stands };
   }
 
   update(camera: THREE.Vector3): void {
-    for (const f of this.fittings) f.mesh.visible = Math.hypot(camera.x - f.x, camera.y - f.y, camera.z - f.z) < this.range;
+    this.feet.visible = false;
+    for (const f of this.parts) {
+      const away = Math.hypot(camera.x - f.x, camera.y - f.y, camera.z - f.z);
+      f.mesh.visible = away < f.range + (f.mesh.visible ? LINGER : 0);
+      f.mesh.castShadow = away < f.shaded;
+      if (away < SHADED.fit) this.feet.visible = true;
+    }
   }
 }
 
+/** The soft dark round everything that stands on a floor, for all the houses in one mesh. */
+function footmarks(houses: Houses): THREE.Mesh {
+  const at: number[] = [];
+  const print: number[] = [];
+  const index: number[] = [];
+  for (const { mesh, place } of houses) {
+    for (const [x0, x1, z0, z1, y] of mesh.feet) {
+      const n = at.length / 3;
+      const [w, d] = [(x1 - x0) / 2, (z1 - z0) / 2];
+      for (const [i, j] of [[-1, -1], [-1, 1], [1, 1], [1, -1]]) {
+        const [x, z] = [i * (w + FOOT_BLUR), j * (d + FOOT_BLUR)];
+        // (just over the thickness of a rug, as many of them stand on one)
+        at.push(...placePoint(place, (x0 + x1) / 2 + x, y + 0.015, (z0 + z1) / 2 + z));
+        print.push(x, z, w, d);
+      }
+      index.push(n, n + 1, n + 2, n, n + 2, n + 3);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  g.setAttribute('print', new THREE.Float32BufferAttribute(print, 4));
+  g.setIndex(index);
+  const m = new THREE.Mesh(g, footMaterial());
+  m.renderOrder = 1;
+  return m;
+}
+
 /** All the window panes of these houses, in one mesh. */
-function glazing(houses: ReturnType<typeof townRooms>['houses']): THREE.Mesh {
+function glazing(houses: Houses): THREE.Mesh {
   const at: number[] = [];
   const normal: number[] = [];
   const index: number[] = [];
@@ -123,15 +201,8 @@ function shades(pieces: readonly TownPiece[]): THREE.Mesh {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
   g.setIndex(index);
-  const mesh = new THREE.Mesh(g, new THREE.MeshBasicNodeMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }));
+  const mesh = new THREE.Mesh(g, new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }));
+  mesh.layers.set(SHADE_LAYER);
   mesh.castShadow = true;
   return mesh;
-}
-
-function lightCanvas(data: Uint8ClampedArray, width: number, height: number): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  if (data.length === width * height * 4) (canvas.getContext('2d') as CanvasRenderingContext2D).putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0);
-  return canvas;
 }

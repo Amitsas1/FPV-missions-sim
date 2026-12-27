@@ -4,7 +4,7 @@ import { PIECES } from './pieces';
 import { stand as drawPiece } from './pieces/piece';
 import { bulb, pendant } from './roomJoinery';
 import type { Kit, Wall } from './roomKit';
-import { type P2, finish } from './rooms';
+import { type P2, type RoomMesh, finish } from './rooms';
 
 /** Puts the things of a house plan in its rooms: pieces drawn in code, and 3D models (furniture.ts). */
 
@@ -19,11 +19,50 @@ const SOLID: Partial<Record<FurnitureKind, [number, number, number, number][]>> 
   plasticChair: [[0, 0.62, 0, 0.46], [0, 0.09, 0.46, 0.88]],
 };
 
+/** Where the 3D models touch the floor: [from, to] across and [from, to] from the back, as parts of their size. (Pieces drawn in code: see feetOf.) */
+const FEET: Partial<Record<FurnitureKind, [number, number, number, number][]>> = {
+  sofa: [[0, 0.03, 0.9, 0.98], [0.49, 0.51, 0.93, 1], [0.97, 1, 0.9, 0.98], [0.02, 0.05, 0.13, 0.19], [0.95, 0.98, 0.13, 0.19]],
+  armchair: [[0.02, 0.07, 0.93, 0.98], [0.93, 0.98, 0.93, 0.98], [0.14, 0.19, 0.11, 0.16], [0.81, 0.86, 0.11, 0.16]],
+  chair: [[0.12, 0.19, 0.17, 0.23], [0.81, 0.89, 0.17, 0.23], [0.06, 0.13, 0.87, 0.94], [0.87, 0.94, 0.87, 0.94]],
+  plasticChair: [[0, 0.09, 0.91, 1], [0.91, 1, 0.91, 1], [0.13, 0.22, 0.06, 0.14], [0.78, 0.87, 0.06, 0.14]],
+  sideboard: [[0.02, 0.97, 0.02, 0.85]],
+  nightstand: [[0.06, 0.11, 0.06, 0.11], [0.9, 0.94, 0.06, 0.11], [0.06, 0.11, 0.87, 0.92], [0.9, 0.94, 0.87, 0.92]],
+  plant: [[0.39, 0.75, 0.44, 0.83]],
+  cementBag: [[0.02, 0.98, 0.02, 0.98]],
+};
+
+/** Feet nearer each other than this make one mark on the floor, metres. */
+const APART = 0.03;
+
+/** Where the faces drawn since the `from`th touch the floor. */
+function feetOf(mesh: RoomMesh, from: number, floor: number): void {
+  const found: [number, number, number, number][] = [];
+  for (let i = from; i < mesh.faces.length; i++) {
+    const low = mesh.faces[i].points.filter((p) => Math.abs(p[1] - floor) < 0.02);
+    if (!low.length) continue;
+    const [x, z] = [low.map((p) => p[0]), low.map((p) => p[2])];
+    let foot: (typeof found)[0] = [Math.min(...x), Math.max(...x), Math.min(...z), Math.max(...z)];
+    // (it may bridge two feet found before)
+    for (let j = found.length - 1; j >= 0; j--) {
+      const o = found[j];
+      if (o[0] - APART > foot[1] || foot[0] - APART > o[1] || o[2] - APART > foot[3] || foot[2] - APART > o[3]) continue;
+      found.splice(j, 1);
+      foot = [Math.min(o[0], foot[0]), Math.max(o[1], foot[1]), Math.min(o[2], foot[2]), Math.max(o[3], foot[3])];
+      j = found.length;
+    }
+    found.push(foot);
+  }
+  for (const f of found) mesh.feet.push([...f, floor]);
+}
+
 export function stand(k: Kit, [name, a0, a1, b0, b1, h, back, more]: Item, floor: number): void {
   const y = floor + (more?.y ?? 0);
   const make = PIECES[name];
   if (make) {
+    const from = k.mesh.faces.length;
     drawPiece(k.mesh, k.out, make, { a0, a1, b0, b1, y, h, front: FRONT[back] }, { kind: more?.kind, turn: more?.turn });
+    // (a rug lies flat: it touches everywhere and throws no shade)
+    if (y === floor && h > 0.03) feetOf(k.mesh, from, floor);
     return;
   }
   if (!(name in FURNITURE)) {
@@ -38,6 +77,16 @@ export function stand(k: Kit, [name, a0, a1, b0, b1, h, back, more]: Item, floor
     const [lo, hi] = fa + fb > 0 ? [p, q] : [deep - q, deep - p];
     const box = fa ? k.f.box(a0 + lo, a0 + hi, b0, b1, y + y0, y + y1) : k.f.box(a0, a1, b0 + lo, b0 + hi, y + y0, y + y1);
     k.out.parts.push({ b: box, colour: 0x8b6a4a, solid: true, drawn: true, furniture: true });
+  }
+  if (y === floor) {
+    for (const [x0, x1, z0, z1] of FEET[kind] ?? []) {
+      // (left and right are alike, so only which end is the back matters)
+      const [d0, d1] = fa + fb > 0 ? [z0, z1] : [1 - z1, 1 - z0];
+      const { min, max } = fa
+        ? k.f.box(a0 + d0 * (a1 - a0), a0 + d1 * (a1 - a0), b0 + x0 * (b1 - b0), b0 + x1 * (b1 - b0), 0, 1)
+        : k.f.box(a0 + x0 * (a1 - a0), a0 + x1 * (a1 - a0), b0 + d0 * (b1 - b0), b0 + d1 * (b1 - b0), 0, 1);
+      k.mesh.feet.push([min.x, max.x, min.z, max.z, y]);
+    }
   }
   // its light: from above, and what comes from the room in front (taken over its top: before it may stand a table)
   const top = y + FURNITURE[kind].size[1];
