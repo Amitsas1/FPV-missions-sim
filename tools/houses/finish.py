@@ -78,6 +78,29 @@ for h in info['houses']:
     if flat[q].any():
         flat[q] = even(flat[q], np.fromfile(f"{DATA}/{h['id']}-spots.bin", np.float32).reshape(-1, 6))
 spots = flat.reshape(spots.shape)
+
+
+def fill(a):
+    """Points of a wall that lie inside something standing against it are black, and would bleed out from under it: they take the light around them."""
+    grey = a.mean(2)
+    seen = grey > 0
+    for r in (6, 6, 12):
+        blur = lambda v: cv2.GaussianBlur(v.astype(np.float32), (0, 0), r, borderType=cv2.BORDER_REFLECT)
+        around = blur(grey * seen) / np.maximum(blur(seen), 1e-4)
+        seen = seen & (grey > 0.07 * around)
+    if seen.all() or not seen.any():
+        return a
+    soft = np.zeros_like(a)
+    total = np.zeros(a.shape[:2], np.float32)
+    for r in (1.2, 3, 8, 24, 80):
+        w = cv2.GaussianBlur(seen.astype(np.float32), (0, 0), r, borderType=cv2.BORDER_REFLECT)
+        c = cv2.GaussianBlur((a * seen[..., None]).astype(np.float32), (0, 0), r, borderType=cv2.BORDER_REFLECT)
+        take = np.clip(w * 4, 0, 1) * (1 - total)
+        soft += (c / np.maximum(w, 1e-5)[..., None]) * take[..., None]
+        total += take
+    return np.where(seen[..., None], a, soft / np.maximum(total, 1e-5)[..., None])
+
+
 code = lambda a: np.sqrt(np.clip(lift(a) / TOP, 0, 1)).astype(np.float32)
 
 rng = np.random.default_rng(7)
@@ -85,7 +108,7 @@ out = np.zeros_like(light, dtype=np.float32)
 gains = []
 for x, y, w, h in info['charts']:
     # each face by itself, so no light crosses from one to its neighbour on the picture
-    q = denoise(cv2.copyMakeBorder(light[y : y + h, x : x + w], 16, 16, 16, 16, cv2.BORDER_REFLECT))[16:-16, 16:-16]
+    q = denoise(cv2.copyMakeBorder(fill(light[y : y + h, x : x + w]).astype(np.float32), 16, 16, 16, 16, cv2.BORDER_REFLECT))[16:-16, 16:-16]
     q = code(q)
     # a dark face is stored brighter (the game turns it down again), so its shades are not eight steps of grey
     gain = next((g for g in (32, 64, 128) if q.max() * 255 / g <= 1), 255)

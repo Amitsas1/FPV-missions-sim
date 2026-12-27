@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { FURNITURE, type FurnitureKind, isOutdoor } from '../world/town/furniture';
-import { INDOOR_SHADE } from '../world/zones';
+import { indoors } from './roomLook';
 
 /** One piece of furniture in the world: where its bottom centre is, which way it faces, how big it is. */
 export interface FurniturePiece {
@@ -14,6 +14,10 @@ export interface FurniturePiece {
   yaw: number;
   /** [width, height, depth] in its own frame (front to back is depth). */
   size: readonly [number, number, number];
+  /** It stands in a house (not on a terrace): lit by the light of its room. */
+  indoor?: boolean;
+  /** That light, from above and at its front (see roomsView.ts). */
+  lit?: readonly [THREE.Color, THREE.Color];
 }
 
 /**
@@ -28,11 +32,18 @@ const RESORT = 4;
 
 /** The parts of one model, ready to draw many times. */
 interface Kind {
+  kind: FurnitureKind;
+  indoor: boolean;
   pieces: FurniturePiece[];
   meshes: THREE.InstancedMesh[];
   /** Each mesh's own transform, inside a model squeezed to a 1 m cube (bottom centre at the origin). */
   offsets: THREE.Matrix4[];
+  /** The light of the pieces drawn, two colours each (indoors). */
+  light: THREE.InstancedBufferAttribute[];
 }
+
+/** The light of a room without its own (the assembly hall). */
+const PLAIN = [new THREE.Color(0.85, 0.8, 0.72), new THREE.Color(0.7, 0.66, 0.6)] as const;
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -50,13 +61,15 @@ const UP = new THREE.Vector3(0, 1, 0);
 export class FurnitureView {
   readonly group = new THREE.Group();
   readonly ready: Promise<boolean>;
-  private readonly kinds = new Map<FurnitureKind, Kind>();
+  private readonly kinds = new Map<string, Kind>();
   private readonly last = new THREE.Vector3(Infinity, 0, 0);
 
   constructor(pieces: FurniturePiece[], private readonly range: FurnitureRange = FURNITURE_RANGE.high) {
     for (const p of pieces) {
-      let k = this.kinds.get(p.kind);
-      if (!k) this.kinds.set(p.kind, (k = { pieces: [], meshes: [], offsets: [] }));
+      const indoor = p.indoor === true;
+      const key = `${p.kind}${indoor ? ' indoors' : ''}`;
+      let k = this.kinds.get(key);
+      if (!k) this.kinds.set(key, (k = { kind: p.kind, indoor, pieces: [], meshes: [], offsets: [], light: [] }));
       k.pieces.push(p);
     }
     this.group.visible = false;
@@ -67,7 +80,8 @@ export class FurnitureView {
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
     const results = await Promise.all(
-      [...this.kinds].map(async ([kind, k]) => {
+      [...this.kinds.values()].map(async (k) => {
+        const { kind } = k;
         try {
           const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}models/${FURNITURE[kind].file}.glb`);
           this.build(kind, k, gltf.scene);
@@ -98,8 +112,6 @@ export class FurnitureView {
       if (!mesh.isMesh) return;
       for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
         const m = material as THREE.MeshStandardMaterial;
-        // indoors the sky light does not reach: as dark as the room's walls (see zones.ts)
-        if (m.color && !isOutdoor(kind)) m.color.multiplyScalar(INDOOR_SHADE);
         // the scanned boulder is reddish; the stones here are pale limestone
         if (kind === 'rock') {
           m.map = null;
@@ -111,7 +123,19 @@ export class FurnitureView {
           m.emissiveIntensity = 1.5;
         }
       }
-      const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, k.pieces.length);
+      let geometry = mesh.geometry;
+      let material = mesh.material;
+      if (k.indoor) {
+        // (indoors the sky does not reach: each piece is lit by its room)
+        geometry = new THREE.BufferGeometry();
+        for (const [name, a] of Object.entries(mesh.geometry.attributes)) geometry.setAttribute(name, a);
+        geometry.setIndex(mesh.geometry.index);
+        if (!k.light.length) k.light = [0, 1].map(() => new THREE.InstancedBufferAttribute(new Float32Array(k.pieces.length * 3), 3));
+        geometry.setAttribute('lit', k.light[0]);
+        geometry.setAttribute('side', k.light[1]);
+        material = Array.isArray(material) ? material.map((m) => indoors(m as THREE.MeshStandardMaterial)) : indoors(material as THREE.MeshStandardMaterial);
+      }
+      const inst = new THREE.InstancedMesh(geometry, material, k.pieces.length);
       inst.count = 0;
       inst.frustumCulled = false; // the nearby pieces are picked on the CPU instead
       inst.receiveShadow = true;
@@ -123,13 +147,19 @@ export class FurnitureView {
     });
   }
 
+  /** Works out the nearby pieces again on the next update (their light has loaded). */
+  refresh(): void {
+    this.last.set(Infinity, 0, 0);
+  }
+
   /** Shows the pieces near the camera (call every frame; it only works when the camera has moved a few metres). */
   update(camera: THREE.Vector3): void {
     if (!this.group.visible) return;
     const c = camera;
     if (c.distanceToSquared(this.last) < RESORT * RESORT) return;
     this.last.copy(c);
-    for (const [kind, k] of this.kinds) {
+    for (const k of this.kinds.values()) {
+      const { kind } = k;
       const r = kind === 'rock' ? 46 : isOutdoor(kind) ? this.range.outdoor : this.range.indoor;
       const r2 = r * r;
       let n = 0;
@@ -142,8 +172,10 @@ export class FurnitureView {
         k.meshes.forEach((mesh, i) => {
           mesh.setMatrixAt(n, _m.clone().multiply(k.offsets[i]));
         });
+        k.light.forEach((a, i) => (p.lit ?? PLAIN)[i].toArray(a.array, n * 3));
         n++;
       }
+      for (const a of k.light) a.needsUpdate = true;
       for (const mesh of k.meshes) {
         mesh.count = n;
         mesh.visible = n > 0;

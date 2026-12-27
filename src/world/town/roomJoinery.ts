@@ -1,14 +1,7 @@
-import { type BoxSide, type Finish, type P2, type P3, finish } from './rooms';
+import { type BoxSide, type Finish, type P2, type P3, type Pane, finish } from './rooms';
 import { Kit, type Opening, type Room, type Wall, archLine } from './roomKit';
 
 /** Windows, doors, stairs and railings (see roomKit.ts). */
-
-/** A pane of glass: drawn see-through by itself, and solid. */
-export interface Pane {
-  /** Corners in the building's own x, y, z. */
-  points: number[][];
-  out: number[];
-}
 
 /**
  * A window: a wooden frame set in the wall, and two glazed leaves standing

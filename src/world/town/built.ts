@@ -35,6 +35,8 @@ export interface ModelPlacement {
   kind: FurnitureKind;
   box: AABB;
   yaw: number;
+  /** Which of its house's `stands` it is (rooms.ts): the ready-made light it stands in. */
+  stand?: number;
 }
 
 /** A sloped slab running along z: top surface at height yz0 where z = z0, yz1 where z = z1. */

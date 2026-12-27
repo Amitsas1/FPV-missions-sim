@@ -300,6 +300,7 @@ function shellParts(spec: BuildingSpec, out: Built): void {
   // roof over everything: a thin light ceiling underneath, roof colour on top
   // (the ceiling's hidden top stays well below the roof's, so they never flicker)
   parts.push({ b: box(spec.x0, h - 0.3, spec.z0, spec.x1, h - 0.24, spec.z1), colour: SLAB_COLOUR, solid: true, drawn: !roomed });
+  if (roomed) parts.push({ b: box(spec.x0 + 0.02, h - 0.3, spec.z0 + 0.02, spec.x1 - 0.02, h - 0.02, spec.z1 - 0.02), colour: SLAB_COLOUR, solid: false, drawn: false, shade: true });
   parts.push({ b: box(spec.x0, h - 0.24, spec.z0, spec.x1, h, spec.z1), colour: spec.roof, solid: true, drawn: true });
   if (!tall) flatTop(out, spec, h);
   if (tall) {

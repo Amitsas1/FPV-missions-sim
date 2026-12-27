@@ -6,9 +6,9 @@ import type { HousePlan, RoomLook, Storey } from './housePlans';
 import { WELL, type Well, wellOf, wellWalls } from './houseWell';
 import { type InteriorPlan, CEILING_PAINT, ceilingOver } from './interiors';
 import { type Rect, cutHoles } from './rects';
-import { type Finish, type P2, type P3, finish } from './rooms';
+import { type Finish, type P2, type P3, type Pane, finish } from './rooms';
 import { Kit, type Opening, PROFILE, type Room, type Wall, skylight } from './roomKit';
-import { HANDRAIL, type Pane, RISER, TREAD, doorLeaf, fanlight, flight, openWindow, railing } from './roomJoinery';
+import { HANDRAIL, RISER, TREAD, doorLeaf, fanlight, flight, openWindow, railing } from './roomJoinery';
 import { type InnerHole, type InnerWall, type Side, type Space, sideRoom, spacesOf, within } from './spaces';
 
 /**
@@ -31,10 +31,10 @@ const CEILING = finish('paint', 0xf3f0e6);
 const LINE = finish('paint', 0x5c5348, 0.5);
 
 /** Builds the rooms of one house into `out`. */
-export function buildRooms(out: Built, f: Frame, plan: InteriorPlan, house: HousePlan): Pane[] {
+export function buildRooms(out: Built, f: Frame, plan: InteriorPlan, house: HousePlan): void {
   const k = new Kit(f, out);
   out.rooms = k.mesh;
-  const panes: Pane[] = [];
+  const panes = k.mesh.panes;
   const t = plan.wallT;
   const { W, D } = f;
   const well = wellOf(f);
@@ -62,7 +62,6 @@ export function buildRooms(out: Built, f: Frame, plan: InteriorPlan, house: Hous
     buildCellar(k, house.cellar, well);
     furnish(k, { walls: [], rooms: [], items: house.cellar.items, lamps: [] }, house.cellar.floor, 0);
   }
-  return panes;
 }
 
 function furnish(k: Kit, s: Storey, y: number, top: number): void {

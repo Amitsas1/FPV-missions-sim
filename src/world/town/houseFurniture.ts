@@ -39,7 +39,13 @@ export function stand(k: Kit, [name, a0, a1, b0, b1, h, back, more]: Item, floor
     const box = fa ? k.f.box(a0 + lo, a0 + hi, b0, b1, y + y0, y + y1) : k.f.box(a0, a1, b0 + lo, b0 + hi, y + y0, y + y1);
     k.out.parts.push({ b: box, colour: 0x8b6a4a, solid: true, drawn: true, furniture: true });
   }
-  k.out.models.push({ kind, box: k.f.box(a0, a1, b0, b1, y, y + FURNITURE[kind].size[1]), yaw: k.f.yaw(fa, fb) });
+  // its light: from above, and what comes from the room in front (taken over its top: before it may stand a table)
+  const top = y + FURNITURE[kind].size[1];
+  const [a, b] = [(a0 + a1) / 2, (b0 + b1) / 2];
+  const [ux, uz] = k.f.dir(fa, fb);
+  const lit = k.mesh.stands.length;
+  k.mesh.stands.push([k.f.local(a, b, top + 0.2), [0, 1, 0]], [k.f.local(a, b, top + 0.12), [ux, 0, uz]]);
+  k.out.models.push({ kind, box: k.f.box(a0, a1, b0, b1, y, top), yaw: k.f.yaw(fa, fb), stand: lit });
 }
 
 /** Pieces asked for that nobody drew (a test checks there are none). */
@@ -59,7 +65,10 @@ export function hang(k: Kit, [kind, a, b]: Lamp, top: number): void {
     return;
   }
   const [w, h, d] = FURNITURE.chandelier.size;
-  k.out.models.push({ kind, box: k.f.box(a - w / 2, a + w / 2, b - d / 2, b + d / 2, top - h, top), yaw: k.f.yaw(0, 1) });
+  const lit = k.mesh.stands.length;
+  const [ux, uz] = k.f.dir(0, 1);
+  k.mesh.stands.push([k.f.local(a, b + d / 2 + 0.1, top - 0.15), [0, 1, 0]], [k.f.local(a, b + d / 2 + 0.1, top - h / 2), [ux, 0, uz]]);
+  k.out.models.push({ kind, box: k.f.box(a - w / 2, a + w / 2, b - d / 2, b + d / 2, top - h, top), yaw: k.f.yaw(0, 1), stand: lit });
   k.out.parts.push({ b: k.f.box(a - w / 2 + 0.08, a + w / 2 - 0.08, b - d / 2 + 0.08, b + d / 2 - 0.08, top - h, top), colour: 0x9aa0a6, solid: true, drawn: true, furniture: true });
   // the plaster rose it hangs from
   k.mesh.lathe(a, b, top, [[0.07, -0.03], [0.12, -0.026], [0.15, -0.012], [0.27, -0.014], [0.31, -0.03], [0.35, -0.026], [0.38, 0]], PLASTER, 20);

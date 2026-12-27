@@ -34,7 +34,7 @@ export const STUFF = {
   /** Honed stone slabs, no joints: treads, sills, worktops. */
   slab: { layer: 3, tile: [1.6, 1.6], roughness: 0.45, relief: 0.2 },
   /** Squared stone blocks in courses. */
-  ashlar: { layer: 4, tile: [2.4, 2.4], roughness: 0.92, relief: 1 },
+  ashlar: { layer: 4, tile: [2.1, 2.1], roughness: 0.92, relief: 1 },
   /** Old flagstones on the ground. */
   flags: { layer: 5, tile: [2.4, 2.4], roughness: 0.8, relief: 1 },
   /** Patterned cement tiles, 20 cm. */
@@ -143,12 +143,24 @@ export interface BoxOptions {
 /** Sides of a box: low and high along a, b and y. */
 export type BoxSide = 'a0' | 'a1' | 'b0' | 'b1' | 'y0' | 'y1';
 
+/** A pane of glass: drawn see-through by itself, and solid. */
+export interface Pane {
+  /** Corners in the building's own x, y, z. */
+  points: number[][];
+  out: number[];
+}
+
 export class RoomMesh {
   readonly faces: RoomFace[] = [];
   /** Size of every chart, metres. */
   readonly charts: [number, number][] = [];
   /** Openings the sky looks in through: a corner, two edges, and the way in (own x, y, z). The baker aims its light at them. */
   readonly portals: { at: number[]; u: number[]; v: number[]; into: number[] }[] = [];
+
+  /** Panes of glass, drawn see-through by themselves. */
+  readonly panes: Pane[] = [];
+  /** Where the light is wanted for things that are 3D models: a place and a direction each. */
+  readonly stands: Spot[] = [];
 
   /** `into`: another mesh whose faces, charts and lamps this one adds to (a piece of furniture drawing in its own coordinates). */
   constructor(readonly frame: Pick<Frame, 'local' | 'dir'>, into?: RoomMesh) {
@@ -157,6 +169,8 @@ export class RoomMesh {
     this.charts = into.charts;
     this.portals = into.portals;
     this.lamps = into.lamps;
+    this.panes = into.panes;
+    this.stands = into.stands;
   }
 
   /** Reserves a place `w` by `h` metres on the picture of the light. */
@@ -596,6 +610,7 @@ const FACING: number[][] = [
 /**
  * The spots of a house: for every face without a chart, which spot lights
  * each of its corners (`of[face][corner]`; faces with a chart have none).
+ * The mesh's `stands` come last.
  */
 export function spotsOf(mesh: RoomMesh): { spots: Spot[]; of: (number[] | null)[] } {
   const found = new Map<string, number>();
@@ -604,6 +619,9 @@ export function spotsOf(mesh: RoomMesh): { spots: Spot[]; of: (number[] | null)[
     if (f.chart !== null) return null;
     // (a corner touches what it stands on: the light is taken a little way in, and off the face)
     const mid = [0, 1, 2].map((k) => f.points.reduce((s, p) => s + p[k], 0) / f.points.length);
+    // (on a big face the corners count for less: its whole width takes their light)
+    const wide = Math.sqrt(Math.max(...f.points.map((p) => (p[0] - mid[0]) ** 2 + (p[1] - mid[1]) ** 2 + (p[2] - mid[2]) ** 2)));
+    const pull = 0.12 + 0.3 * Math.min(1, Math.max(0, (wide - 0.05) / 0.2));
     return f.points.map((p, i) => {
       const n = f.normals[f.normals.length > 1 ? i : 0];
       let best = 0;
@@ -612,7 +630,7 @@ export function spotsOf(mesh: RoomMesh): { spots: Spot[]; of: (number[] | null)[
         const c = dot(d, n) + (k < 6 ? 0.03 : 0);
         if (c > most) [best, most] = [k, c];
       });
-      const at = p.map((v, k) => v + (mid[k] - v) * 0.12 + n[k] * 0.012);
+      const at = p.map((v, k) => v + (mid[k] - v) * pull + n[k] * 0.012);
       const key = `${best}/${p.map((v) => Math.round(v / SPOT)).join('/')}`;
       let id = found.get(key);
       if (id === undefined) {
@@ -633,7 +651,7 @@ export function spotsOf(mesh: RoomMesh): { spots: Spot[]; of: (number[] | null)[
     const reach = all.reduce((most, p) => Math.max(most, (p[0] - mid[0]) * out[0] + (p[1] - mid[1]) * out[1] + (p[2] - mid[2]) * out[2]), 0);
     return [mid.map((v, k) => v + out[k] * reach), out];
   });
-  return { spots, of };
+  return { spots: [...spots, ...mesh.stands], of };
 }
 
 /** Everything the light depends on, boiled down to one number: the baked light belongs to these rooms and no others. */
@@ -649,6 +667,7 @@ export function roomsKey(houses: readonly RoomMesh[]): string {
       eat(f.finish.colour);
       eat(STUFF[f.finish.stuff].layer);
     }
+    for (const s of m.stands) s.flat().forEach(eat);
   }
   return (h >>> 0).toString(16);
 }

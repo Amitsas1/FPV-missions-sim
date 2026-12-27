@@ -73,7 +73,7 @@ describe('furniture models', () => {
 
   it('paints the front rooms\' ceilings', () => {
     for (const b of shells.filter((x) => x.interior !== 'church')) {
-      expect(buildBuilding(b).polys.filter((p) => p.colour === CEILING_PAINT.band).length, b.name).toBeGreaterThan(3);
+      expect(buildBuilding(b).rooms?.faces.filter((q) => q.finish.colour === CEILING_PAINT.band).length, b.name).toBeGreaterThan(3);
     }
   });
 

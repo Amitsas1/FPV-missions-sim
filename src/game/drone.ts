@@ -144,7 +144,14 @@ export class Drone {
     if (this.trailTimer < 0.25) return;
     this.trailTimer = 0;
     const s = this.state;
-    if (world.sphereContacts(s.p, 0.6, this.contacts) > 0 || world.foliageAt(s.p) > 0) return;
+    if (world.foliageAt(s.p) > 0) return;
+    if (world.sphereContacts(s.p, 0.6, this.contacts) > 0) {
+      // on a staircase or in a small room there is never that much room: a tighter spot is remembered
+      // when the last good one is a few metres back (or it would put you out in the street)
+      const last = this.trail[this.trail.length - 1];
+      const near = last !== undefined && Math.hypot(last.x - s.p.x, last.y - s.p.y, last.z - s.p.z) < 2;
+      if (near || world.sphereContacts(s.p, 0.28, this.contacts) > 0) return;
+    }
     let yaw: number;
     if (Math.hypot(s.v.x, s.v.z) > 1) {
       yaw = Math.atan2(-s.v.x, -s.v.z);

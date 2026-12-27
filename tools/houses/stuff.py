@@ -86,12 +86,12 @@ ring = lambda q: smooth(0.15, 0.93, q % 1) * smooth(1.0, 0.95, q % 1)
 band = 0.62 - 1.0 * ring(rings * 13 + 0.5 * noise(0.6, 3, seed=36)) - 0.55 * ring(rings * 37 + 0.3) + 0.35 * noise(0.8, 9, seed=37)
 fibre = 0.6 * noise(3, 130, 0.5, 33) + 0.6 * noise(6, 230, 0.4, 38)
 pore = smooth(0.75, 1.1, noise(7, 190, 0.4, 34))
-g = 0.66 + 0.13 * band + 0.10 * fibre - 0.20 * pore + 0.05 * noise(1.2, 3, seed=35)
+g = 0.66 + 0.10 * band + 0.055 * fibre - 0.07 * pore + 0.05 * noise(1.2, 3, seed=35)
 for (kx, ky, r) in [(0.27, 0.3, 0.02), (0.78, 0.74, 0.013)]:
     d = np.hypot(((u - kx + 0.5) % 1 - 0.5) * 2.2, ((v - ky + 0.5) % 1 - 0.5))
     g = g * (1 - 0.5 * np.exp(-((d / r) ** 2)))
 warm = np.clip(g, 0.2, 1)
-L[2] = (np.stack([warm ** 0.92, warm ** 1.06, warm ** 1.24], 2), 0.6 + 0.12 * fibre - 0.4 * pore)
+L[2] = (np.stack([warm ** 0.92, warm ** 1.06, warm ** 1.24], 2), 0.6 + 0.05 * fibre + 0.05 * band - 0.08 * pore)
 
 # 3 honed limestone slab: clouds, thin veins, tiny shells
 cloud = fbm(3, 5, 0.55, 41)
@@ -101,6 +101,28 @@ shell = smooth(1.2, 1.5, noise(60, seed=44))
 c = paint(0.80 + 0.045 * cloud - 0.10 * line - 0.05 * shell) * np.array([1, 0.965, 0.895])
 L[3] = (c, 0.6 + 0.05 * cloud - 0.25 * line - 0.15 * shell)
 
+
+def scan(name):
+    """A photo with its colours (linear, average 1)."""
+    a = (np.asarray(Image.open(f'{OUT}/{name}.webp').convert('RGB').resize((N, N), Image.LANCZOS)) / 255.0) ** 2.2
+    return a / a.mean((0, 1))
+
+
+def soft(a, r):
+    """Blurred, and still repeating."""
+    k = np.hypot(np.fft.fftfreq(N)[:, None], np.fft.fftfreq(N)[None]) * N
+    return np.real(np.fft.ifft2(np.fft.fft2(a) * np.exp(-((k * r) ** 2) / 2 * (2 * np.pi / N) ** 2)))
+
+
+# 4 squared stone in courses (a photo): the grey stone made pale limestone, brushed clean, in lime mortar
+a = scan('stone')
+grey = np.maximum(a.mean(2), 0.02)
+mortar = smooth(0.06, 0.24, soft((a[..., 0] - a[..., 2]) / grey, 1.2)) * smooth(1.25, 0.95, grey)
+even = grey / soft(grey, 40)
+face = 0.60 * np.clip(even, 0.2, 1.7) ** 0.62 * (1 + 0.10 * noise(5, 9, seed=52) + 0.05 * fbm(4, 4, 0.6, 54))
+c = np.stack([face, face * 0.925, face * (0.79 + 0.05 * noise(4, 8, seed=53))], 2)
+lime = paint(0.52 * np.clip(even, 0.25, 1.6) ** 0.85) * np.array([1, 0.93, 0.80])
+L[4] = (mix(c, lime, mortar), np.clip(0.36 + (1 - mortar) * 0.26 + 0.30 * (np.clip(even, 0.2, 1.6) - 1), 0, 1))
 
 def courses(rows, joint, seed, wobble=0.004, least=0.55):
     """Blocks in rows: which block each spot is in, and how far it is from a joint (0 to 1 is `joint` wide)."""
@@ -134,28 +156,17 @@ def courses(rows, joint, seed, wobble=0.004, least=0.55):
     return ident, dist / joint, k
 
 
-# 4 squared stone in courses, dressed with a point: pale limestone, lime mortar
-ident, d, k = courses([1, 0.86, 1.1, 0.92, 1.0, 0.88, 1.05], 0.0042, 50, 0.0022)
-r = np.random.default_rng(51)
-tone, hue = r.normal(0, 0.06, k)[ident], np.abs(r.normal(0, 0.035, k))[ident]
-stone = smooth(0.4, 1.6, d)
-tool = 0.5 * noise(48, 60, seed=52) + 0.5 * noise(110, seed=53)
-grain = photo('sandstone')
-body = 0.62 + tone + 0.055 * tool + 0.05 * fbm(5, 5, 0.6, 54) + 0.05 * (np.clip(grain, 0.4, 1.7) - 1)
-c = np.stack([body * (1 + hue), body * 0.925, body * (0.79 - hue)], 2)
-mortar = paint(0.40 + 0.05 * noise(80, seed=55)) * np.array([1, 0.95, 0.86])
-edge = smooth(5.0, 1.0, d)
-L[4] = (mix(mortar, c * (1 - 0.14 * edge)[..., None], stone), 0.18 + stone * (0.55 + 0.17 * tool + 0.12 * fbm(6, 4, 0.6, 56)) - 0.12 * edge)
-
-# 5 flagstones worn by feet: big slabs, dark earth joints
-ident, d, k = courses([1.15, 0.95, 1.2, 0.9], 0.0042, 60, 0.0042, 0.6)
+# 5 flagstones worn by feet: big slabs, hollowed and rounded at the edges, sand in the joints
+ident, d, k = courses([1.15, 0.95, 1.2, 0.9], 0.0026, 60, 0.0018, 0.6)
 r = np.random.default_rng(61)
-tone = r.normal(0, 0.06, k)[ident]
-stone = smooth(0.4, 1.8, d)
-body = 0.50 + tone + 0.05 * fbm(4, 6, 0.6, 62) + 0.02 * noise(100, seed=63)
-scuff = smooth(0.2, 0.9, fbm(3, 5, 0.6, 64))
-c = np.stack([body, body * 0.945, body * 0.85], 2) + 0.07 * scuff[..., None]
-L[5] = (mix(paint(0.17 + 0.03 * noise(70, seed=65)) * np.array([1, 0.88, 0.7]), c, stone), 0.1 + stone * (0.66 + 0.15 * fbm(5, 5, 0.6, 66)) - 0.12 * smooth(7, 1, d))
+tone, hue = r.normal(0, 0.045, k)[ident], r.normal(0, 0.02, k)[ident]
+stone = smooth(0.4, 2.2, d)
+rough = photo('concrete') - 1
+pits = smooth(0.9, 1.5, noise(70, spread=0.6, seed=67)) * smooth(-0.3, 0.8, noise(4, seed=68))
+hollow = np.clip(d / 26, 0, 1) ** 0.6
+body = 0.45 + tone + 0.045 * fbm(4, 6, 0.6, 62) + 0.16 * np.clip(rough, -0.5, 0.5) + 0.07 * hollow - 0.12 * pits
+c = np.stack([body * (1 + hue), body * 0.935, body * (0.82 - hue)], 2)
+L[5] = (mix(paint(0.27 + 0.03 * noise(70, seed=65)) * np.array([1, 0.92, 0.78]), c, stone), np.clip(0.34 + stone * (0.22 + 0.10 * fbm(5, 5, 0.6, 66) + 0.5 * np.clip(rough, -0.4, 0.4)) + 0.06 * smooth(1, 14, d) - 0.2 * pits, 0, 1))
 
 
 def tiles(n, joint, seed, uneven=0.03):

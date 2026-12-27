@@ -16,7 +16,8 @@ import { Produce, streetProps } from '../../render/marketFront';
 import { frontages } from '../../render/village';
 import type { TownLook } from '../../render/townLook';
 import type { Level } from '../level';
-import { faceShade, interiorZones } from '../zones';
+import { faceShade, interiorZones, isInside } from '../zones';
+import type { Built } from './built';
 import { CLUTTER_COLOURS } from './clutter';
 import { Deliveries, type DeliveryEntryData, type DeliveryRouteData, deliveryGround } from './deliveries';
 import DELIVERY_ROUTES from './deliveries.json';
@@ -76,6 +77,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
     shade,
   );
   // plain boxes standing in for the furniture until its 3D models have loaded
+  const lit: { piece: FurniturePiece; built: Built; stand: number }[] = [];
   const standIns = new MeshData(rgb, () => ({ surface: plain, tile: [1, 1] }), shade);
   const furniture: FurniturePiece[] = opts.landDetail >= 1 ? streetProps(layout.buildings, land) : [];
   if (opts.landDetail >= 1) scene.add(courtyards(courts, land, furniture, look.materials[surfaceIndex('concrete')]));
@@ -96,7 +98,9 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
       const sx = m.box.max.x - m.box.min.x;
       const sz = m.box.max.z - m.box.min.z;
       const [x, y, z] = placePoint(place, (m.box.min.x + m.box.max.x) / 2, m.box.min.y, (m.box.min.z + m.box.max.z) / 2);
-      furniture.push({ kind: m.kind, x, y, z, yaw: m.yaw + (place?.yaw ?? 0), size: [turned ? sz : sx, m.box.max.y - m.box.min.y, turned ? sx : sz] });
+      const piece: FurniturePiece = { kind: m.kind, x, y, z, yaw: m.yaw + (place?.yaw ?? 0), size: [turned ? sz : sx, m.box.max.y - m.box.min.y, turned ? sx : sz], indoor: isInside(zones, { x, y: y + 0.3, z }) };
+      furniture.push(piece);
+      if (m.stand !== undefined) lit.push({ piece, built, stand: m.stand / 2 });
     }
     for (const w of built.walls) data.wall(w);
     for (const r of built.ramps) data.ramp(r);
@@ -127,6 +131,10 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   boxes.receiveShadow = true;
   scene.add(boxes);
   const furnitureView = new FurnitureView(furniture, opts.landDetail < 1 ? FURNITURE_RANGE.low : FURNITURE_RANGE.high);
+  void rooms.lit.then((light) => {
+    for (const { piece, built, stand } of lit) piece.lit = light.get(built)?.[stand];
+    furnitureView.refresh();
+  });
   const produce = new Produce(opts.landDetail < 1 ? 12 : 27);
   scene.add(produce.mesh);
   const wireGeometry = new THREE.BufferGeometry();

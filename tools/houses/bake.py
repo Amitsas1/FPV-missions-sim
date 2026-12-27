@@ -184,6 +184,8 @@ def take(image):
 
 
 MODELS = {}
+# what glows gives next to no light by itself: the lamps do (two lights in one place only make the picture grainy)
+GLOW = 0.4
 
 
 def thing(k):
@@ -227,7 +229,15 @@ for h in info['houses']:
         if not len(t):
             continue
         col = albedo(m)
-        made.append(mesh(part, pos, t, col, mat, m[:, :3] * m[:, 4:5] * 9, uv[t.ravel()] if part == 'chart' else None))
+        made.append(mesh(part, pos, t, col, mat, m[:, :3] * m[:, 4:5] * GLOW, uv[t.ravel()] if part == 'chart' else None))
+        if part == 'loose':
+            # thin bars (railings) throw shadows too fine for the light's picture: they would come out as blotches
+            e = pos[t] - pos[np.roll(t, 1, 1)]
+            side = np.linalg.norm(e, axis=2).max(1)
+            thin = np.linalg.norm(np.cross(e[:, 0], e[:, 1]), axis=1) / np.maximum(side, 1e-6)
+            bar = (side > 0.25) & (thin < 0.024)
+            bpy.data.meshes.remove(made.pop().data)
+            made.append(mesh('loose', pos, t[~bar], col[~bar], mat, (m[:, :3] * m[:, 4:5] * GLOW)[~bar]))
     charted = made[0]
     town = flip(f32(f'{i}-town').reshape(-1, 3))
     made.append(mesh('town', town, np.arange(len(town)).reshape(-1, 3), np.minimum(f32(f'{i}-town-colour').reshape(-1, 3, 3)[:, 0], 0.85), plain))

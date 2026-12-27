@@ -9,6 +9,7 @@ import {
   mix,
   normalView,
   normalWorld,
+  output,
   positionView,
   positionWorld,
   smoothstep,
@@ -156,6 +157,50 @@ export function roomMaterial(sheet: THREE.DataArrayTexture, light: THREE.Texture
   const fresnel = f0.add(rough.oneMinus().max(f0).sub(f0).mul(facing.oneMinus().pow(5))) as ShaderNode;
   const shine = given.div(Math.PI).mul(fresnel).mul(mix(float(1), rough.oneMinus(), metal.oneMinus().mul(0.85))) as ShaderNode;
   m.emissiveNode = shine.add(colour.mul(glow.mul(9)));
+  return m;
+}
+
+/** Window glass: hardly there seen straight on, the sky and the sun on it from the side. */
+export function paneMaterial(): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true });
+  const look = (cameraPosition as ShaderNode).sub(positionWorld).normalize() as ShaderNode;
+  const bend = look.dot(normalWorld).abs().oneMinus().pow(5).mul(0.85).add(0.07) as ShaderNode;
+  m.colorNode = vec3(0.02, 0.025, 0.022);
+  m.roughnessNode = float(0.03);
+  m.metalnessNode = float(0);
+  // (what is mirrored is added whole; what is behind comes through in the measure that is not mirrored, a little green)
+  m.outputNode = vec4((output as ShaderNode).rgb, bend.mul(0.8).add(0.03));
+  return m;
+}
+
+/** The look of a 3D model standing in a room: its own pictures, lit like the room (`lit`: from above, `side`: from the front) and by the sun. */
+class IndoorMaterial extends THREE.MeshStandardNodeMaterial {
+  static get type(): string {
+    return 'IndoorMaterial';
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  setupAmbientOcclusion(): any {}
+
+  setupEnvironment(): null {
+    return null;
+  }
+
+  setupLightMap(): THREE.IrradianceNode {
+    const up = (normalWorld as ShaderNode).y as ShaderNode;
+    const [above, front] = [attribute('lit', 'vec3') as ShaderNode, attribute('side', 'vec3') as ShaderNode];
+    return new THREE.IrradianceNode(mix(front, above, up.max(0)).mul(up.min(0).mul(0.45).add(1)));
+  }
+}
+
+export function indoors(from: THREE.MeshStandardMaterial): THREE.MeshStandardNodeMaterial {
+  const m = new IndoorMaterial();
+  for (const k of ['name', 'map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'roughness', 'metalness', 'transparent', 'opacity', 'alphaTest', 'side', 'depthWrite', 'emissiveIntensity'] as const) (m as ShaderNode)[k] = from[k];
+  // (nothing is kept of what a metal would mirror here: half as metallic, it takes the room's light like the rest)
+  m.metalness = from.metalness * 0.4;
+  m.color.copy(from.color);
+  m.emissive.copy(from.emissive);
+  m.normalScale.copy(from.normalScale);
   return m;
 }
 
