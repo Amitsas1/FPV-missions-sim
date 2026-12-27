@@ -3,6 +3,7 @@ import type { Contact } from '../collision';
 import { shellPlan } from './buildingGen';
 import { missing } from './houseFurniture';
 import { HOUSE_PLANS } from './housePlans';
+import { wellOf } from './houseWell';
 import type { BuildingSpec } from './layout';
 import { townWorld } from './townWorld';
 import { flyWay } from './wayFlight';
@@ -72,6 +73,25 @@ describe('ways through the houses', () => {
       });
     }
   }
+
+  it('has a floor under every free place on the ground floor, right through the doors', () => {
+    const r = 0.11;
+    for (const [name, { cellar }] of Object.entries(HOUSE_PLANS)) {
+      const { frame } = shellPlan(house(name));
+      const { W, D } = frame;
+      const { down } = wellOf(frame);
+      for (let i = 0; i <= W * 10; i++) {
+        for (let j = 0; j <= D * 10; j++) {
+          const [a, b] = [i / 10, j / 10];
+          // (over the flight down to the cellar there is none)
+          if (cellar && a < down.s1 + r && b > down.t0 - r && b < down.t1 + r) continue;
+          const [x, y, z] = frame.point(a, b, 1);
+          if (world.sphereContacts({ x, y, z }, r, out) > 0) continue;
+          expect(world.floorBelow({ x, y, z }, r) - y + 1, `${name} at ${a}, ${b}`).toBeGreaterThan(r - 0.03);
+        }
+      }
+    }
+  });
 
   it('has every piece of furniture the plans ask for', () => {
     expect([...missing]).toEqual([]);

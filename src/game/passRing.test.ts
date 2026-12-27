@@ -164,8 +164,13 @@ describe('pass the ring', () => {
     const s1 = g.players[1].score;
     expect(s1 - s0).toBeGreaterThan(PASS.indoors - 0.1);
     expect(s1 - s0).toBeLessThan(PASS.indoors + 0.2);
+    // in the doorway with the ring still in the room behind it: nobody can get at it, so no points
+    fly(g, at, 1, { x: 0, y: 5, z: -19.5 });
+    wait(g, at, 2);
+    expect(g.hiding).toBe(true);
+    expect(g.players[1].score).toBe(s1);
     // out for a moment: it scores there, but has not got its 3 s indoors back
-    fly(g, at, 1, { x: 0, y: 5, z: -19 });
+    fly(g, at, 1, { x: 0, y: 5, z: -17 });
     const s2 = g.players[1].score;
     wait(g, at, 0.5);
     expect(g.hiding).toBe(false);
@@ -173,7 +178,7 @@ describe('pass the ring', () => {
     fly(g, at, 1, { x: 0, y: 5, z: -25 });
     wait(g, at, 5);
     expect(g.hiding).toBe(true);
-    expect(g.players[1].score - s2).toBeLessThan(1.6);
+    expect(g.players[1].score - s2).toBeLessThan(2);
   });
 
   it('a ring dropped indoors goes back to where it floats at the start, for anyone to take', () => {

@@ -159,7 +159,8 @@ export class PassRing {
       this.clock += dt;
       if (this.protect > 0) this.protect = Math.max(0, this.protect - dt);
       if (this.holder >= 0) {
-        const within = this.indoors(at[this.holder]);
+        // (the ring too: hovering outside with your back to a door leaves it in the room)
+        const within = this.indoors(at[this.holder]) || this.indoors(this.ring.c);
         this.hidden = within ? Math.min(PASS.indoors, this.hidden + dt) : Math.max(0, this.hidden - dt);
         if (!this.hiding) this.players[this.holder].score += dt * PASS.perSecond;
       }

@@ -144,17 +144,25 @@ export class Drone {
   /**
    * Where to go on from a safe point, and facing which way. Under a roof the
    * floor it was flying over counts: over a stairwell the floor below may be
-   * the cellar's, two storeys down, so then an older safe point near it is
-   * used that has a floor close under it (upstairs, or the hall it climbed
-   * from). In a hall as high as the bell tower there is none: straight down.
+   * the cellar's, two storeys down, so then another safe point near it is
+   * used that has a floor close under it: a newer one (it got upstairs), or
+   * else an older one (the hall it climbed from). In a hall as high as the
+   * bell tower there is none: straight down.
    */
   private landing(world: CollisionWorld, pick: SafePoint, r: number): Vec3 & { yaw: number } {
     if (underRoof(world, pick)) {
-      for (let i = this.trail.indexOf(pick); i >= 0; i--) {
-        const p = this.trail[i];
+      const i = this.trail.indexOf(pick);
+      for (const p of [...this.trail.slice(i), ...this.trail.slice(0, i).reverse()]) {
         if (Math.hypot(p.x - pick.x, p.z - pick.z) > INDOORS.back) break;
         const at = underRoof(world, p) ? levelSpot(world, p, r, true) : null;
         if (at) return { ...at, yaw: p.yaw };
+      }
+      // it hung in the stairwell all along: look over the rail for the floor beside it
+      for (let up = 0.3; up <= INDOORS.rail; up += 0.3) {
+        const over = { x: pick.x, y: pick.y + up, z: pick.z };
+        if (world.sphereContacts(over, r + 0.1, this.contacts, false) > 0) break;
+        const at = levelSpot(world, over, r, true);
+        if (at) return { ...at, yaw: pick.yaw };
       }
     }
     return { ...(levelSpot(world, pick, r) ?? { x: pick.x, y: world.floorBelow(pick, r), z: pick.z }), yaw: pick.yaw };
@@ -394,14 +402,15 @@ export const REST = { ny: 0.87, speed: 0.3 };
 /** How far round a continue spot to look for level ground, m, and how uneven it may be (height change over LEVEL.span), m. */
 export const LEVEL = { rings: [0, 0.5, 1, 1.5, 2, 3, 4, 5], span: 0.25, uneven: 0.05 };
 
-/** Indoors: how far up a roof counts, how far down the floor may be (a storey is 3.2), how far across to look, and how far back along the way it came, m. */
-const INDOORS = { roof: 6, drop: 3, across: 3, back: 6 };
+/** Indoors: how far up a roof counts, how far down the floor may be (a storey is 3.2), how far across to look, how far back along the way it came, and how far up to look over a rail, m. */
+const INDOORS = { roof: 6, drop: 3, across: 3, back: 6, rail: 1.5 };
 
 /**
  * Where to put the quad down near p: dropped straight onto whatever is below
  * p if that is level, or else onto the nearest level spot round it that p
  * can see straight across (clear of walls and leaves at p's height, so never
- * behind a wall or inside a house). With `indoors`, only onto the same
+ * behind a wall or inside a house), with nothing beside it touching it. With
+ * `indoors`, only onto the same
  * storey's floor and under a roof (not out through a window). Null if
  * nothing near is level.
  */
@@ -417,6 +426,7 @@ export function levelSpot(world: CollisionWorld, p: Vec3, r: number, indoors = f
       if (ring > 0 && !clearLine(world, p, q, r + 0.1, out)) continue;
       const y = world.floorBelow(q, r);
       if (indoors && p.y - y > INDOORS.drop) continue;
+      if (world.sphereContacts({ x: q.x, y: y + 0.03, z: q.z }, r, out, false) > 0) continue;
       let level = true;
       for (const [ox, oz] of [[L.span, 0], [-L.span, 0], [0, L.span], [0, -L.span]]) {
         if (Math.abs(world.floorBelow({ x: q.x + ox, y: q.y, z: q.z + oz }, r) - y) > L.uneven) {

@@ -151,9 +151,9 @@ about 17 km/h, Hard above about 13 km/h), or lies upside down for a moment. To c
 before the crash: press R, B on the gamepad, tap RESET on the phone, or flip the radio's arm switch off
 and on. The quad is put down on the floor straight below that spot (the ground, a floor inside, or a roof),
 never left in the air; if the ground there slopes, on the nearest level patch within 5 m that it can see
-from there, so it doesn't slide or roll away. Indoors you go on on the storey you were flying on (or, just up
-the stairs, from the hall you came from), never down the stairwell in the cellar; and if the way ahead is
-blocked, the quad is turned to where it can fly off. Sitting disarmed, it grips the ground like a real quad on grass
+from there, so it doesn't slide or roll away. Indoors that is the storey you were flying on (or, if you had
+only just come up the stairs, the hall below), never the cellar at the bottom of the stairwell; and if the way
+ahead is blocked, the quad is turned to where it can fly off. Sitting disarmed, it grips the ground like a real quad on grass
 (slopes up to about 30°). To go back to the start: Shift+R, hold B, or hold RESET.
 
 **The OSD** is laid out like Betaflight's: flight mode (AIR / ACRO / ANGL), height, g-force and speed top left,
@@ -339,8 +339,8 @@ Everyone starts on the village square; arm to start the 3-2-1 countdown. The bot
 - **Crash with the ring and you drop it:** it hangs where it was, white again, until someone flies through it
   (you too, once you continue).
 - The bots only fly outdoors, so **indoors the holder scores for 3 seconds and no more** (NO POINTS INDOORS)
-  until it is out again: flying through a house is fine, hiding in its cellar isn't. A ring dropped indoors
-  goes back over the fountain.
+  until it is out again: flying through a house is fine, hiding in its cellar (or on the way down to its door)
+  isn't. A ring dropped there goes back over the fountain.
 - A marker shows the ring with its distance when it's on the screen, and a yellow **arrow** at the edge
   points to it when it isn't. ◆ marks who has it, by their name and on the scoreboard.
 - **Green flash** when you take the ring, **red** when someone takes it from you. 5 minutes, most points wins.

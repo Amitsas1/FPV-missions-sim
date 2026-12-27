@@ -8,6 +8,8 @@ export interface Level {
   spawn: { x: number; y: number; z: number; yaw: number };
   /** Indoor spaces (for the camera's auto-exposure). */
   zones: AABB[];
+  /** The ways down to the cellar doors: with the indoor spaces, where the bots can't get at a ring. */
+  cellarWays: AABB[];
   /**
    * How far below `p` the nearest thing drawn in the near scene could be,
    * at least (the land's height and the tallest building taken off); 0 or

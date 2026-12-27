@@ -16,7 +16,7 @@ import { Produce, streetProps } from '../../render/marketFront';
 import { frontages } from '../../render/village';
 import type { TownLook } from '../../render/townLook';
 import type { Level } from '../level';
-import { faceShade, interiorZones, isInside } from '../zones';
+import { cellarWays, faceShade, interiorZones, isInside } from '../zones';
 import type { Built } from './built';
 import { CLUTTER_COLOURS } from './clutter';
 import { Deliveries, type DeliveryEntryData, type DeliveryRouteData, deliveryGround } from './deliveries';
@@ -183,6 +183,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
     world,
     spawn: layout.spawn,
     zones,
+    cellarWays: cellarWays(layout),
     terrain,
     traffic,
     deliveries,

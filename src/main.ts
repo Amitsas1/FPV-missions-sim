@@ -81,7 +81,7 @@ async function start(): Promise<void> {
   const sounds = new Sounds();
   const race = new RaceMode(level.scene, level.world, drone, placed);
   const hunt = new HuntMode(level.scene, drone, sounds, level.spawn, placed);
-  const tag = new TagMode(level.scene, level.world, level.zones, drone, config, sounds, level.spawn, placed, lowQuality);
+  const tag = new TagMode(level.scene, level.world, [...level.zones, ...level.cellarWays], drone, config, sounds, level.spawn, placed, lowQuality);
   const parcels = new ParcelMode(level.deliveries, drone, sounds, config.quad.radius, level.spawn, placed);
   const chase = new ChaseMode(level.deliveries, drone, sounds, config.quad.radius, level.spawn, placed);
   const rig = new CameraRig();

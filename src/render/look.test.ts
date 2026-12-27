@@ -4,7 +4,7 @@ import { type Built, townPieces } from '../world/town/buildingGen';
 import { createTownLayout, footprintOf } from '../world/town/layout';
 import { placeDir, placePoint } from '../world/town/place';
 import { MeshData, worldUV } from '../world/town/meshData';
-import { AutoExposure, EXPOSURE, INDOOR_SHADE, faceShade, interiorZones, isInside } from '../world/zones';
+import { AutoExposure, EXPOSURE, INDOOR_SHADE, cellarWays, faceShade, interiorZones, isInside } from '../world/zones';
 import { createClutter } from '../world/town/clutter';
 import { WEAR, LAND_TEXTURES, SURFACES, SURFACE_ENTRIES, SURFACE_OF_COLOUR, surfaceIndex, surfaceOf } from './surfaces';
 
@@ -151,6 +151,23 @@ describe('indoor zones', () => {
     }
     expect(isInside(zones, centre('Café', 12))).toBe(false); // above the roof
     expect(isInside(zones, centre('Parking garage', 10))).toBe(false); // on the top deck
+  });
+
+  it('knows the way down to each cellar door, from the door on: outdoors, but no place for the bots', () => {
+    const ways = cellarWays(layout);
+    expect(ways.length).toBe(4);
+    for (const name of ['Lane house', 'Village house', 'Café', 'Market shop']) {
+      const b = layout.buildings.find((x) => x.name === name)!;
+      const c = b.cellar!;
+      const [W, D] = [b.x1 - b.x0, b.z1 - b.z0];
+      const at = (out: number): { x: number; y: number; z: number } => {
+        const [a, d] = c.side === 'R' ? [W + out, c.at] : [c.at, D + out];
+        const [x, y, z] = placePoint(b.place, b.x0 + a, c.floor + 1.2, b.z1 - d);
+        return { x, y, z };
+      };
+      expect([isInside(ways, at(0.1)), isInside(ways, at(c.passage - 0.1)), isInside(ways, at(c.passage + 1))], name).toEqual([true, true, false]);
+      expect(isInside(zones, at(0.5)), name).toBe(false);
+    }
   });
 
   it('darkens the inside of a wall but not its outside', () => {

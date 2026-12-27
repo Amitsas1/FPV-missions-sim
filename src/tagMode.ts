@@ -67,7 +67,7 @@ export class TagMode {
   constructor(
     private readonly scene: THREE.Scene,
     private readonly world: CollisionWorld,
-    /** The insides of the buildings (where the bots don't go). */
+    /** Where the bots don't go: inside the buildings, and down to the cellar doors. */
     private readonly zones: readonly AABB[],
     private readonly drone: Drone,
     private readonly cfg: FlightConfig,

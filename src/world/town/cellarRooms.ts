@@ -98,6 +98,8 @@ export function buildCellar(k: Kit, c: Cellar, w: Well): void {
   const out = c.a1 + t;
   k.solid(0, out, b0 - t, D, y0 - 0.3, y0);
   k.solid(0, out, b0 - t, b0, y0, SLAB);
+  // (beside the cellar, the back wall's foot: a back door's threshold is on it)
+  if (out < k.f.W) k.solid(out, k.f.W, b1, D, -0.25, 0);
   k.wallSolid({ s0: 0, s1: out, t0: y0, t1: 0 }, 'a', b1, D, c.side === 'B' ? [door] : []);
   k.wallSolid({ s0: b0, s1: b1, t0: y0, t1: 0 }, 'b', 0, t, c.side === 'L' ? [door] : []);
   k.wallSolid({ s0: b0, s1: b1, t0: y0, t1: 0 }, 'b', c.a1, out, c.side === 'R' ? [door] : []);

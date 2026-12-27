@@ -1,6 +1,6 @@
 import { type AABB, box, toLocal } from './collision';
 import { OPENINGS } from './town/buildingGen';
-import { CELLAR } from './town/cellar';
+import { CELLAR, housePits } from './town/cellar';
 import { GARAGE } from './town/garage';
 import type { TownLayout } from './town/layout';
 import { placeBox } from './town/place';
@@ -33,6 +33,15 @@ export function interiorZones(layout: TownLayout): AABB[] {
     }
   }
   return zones;
+}
+
+/** The open ways down to the cellars' doors: outdoors, but too narrow for the bots to fly. */
+export function cellarWays(layout: TownLayout): AABB[] {
+  return layout.buildings.flatMap((b) => {
+    if (!b.cellar) return [];
+    const way = housePits(b, 0).at(-1)!;
+    return [placeBox(box(way.x0, way.y, way.z0, way.x1, 0, way.z1), b.place)];
+  });
 }
 
 /** Is point p inside any of the zones? */
