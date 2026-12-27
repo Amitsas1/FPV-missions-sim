@@ -36,13 +36,14 @@ export class RoomsView {
         light.image = lightCanvas(lit, atlas.width, atlas.height);
         light.needsUpdate = true;
         let first = 0;
+        let chart = 0;
         for (const [i, h] of houses.entries()) {
           const { spots, of } = spotsOf(h.mesh);
           const all = h.mesh.faces.map((face, k) => ({ face, spots: of[k] }));
           for (const layer of ['shell', 'fit'] as const) {
             const faces = all.filter((q) => q.face.layer === layer);
             if (!faces.length) continue;
-            const mesh = new THREE.Mesh(roomGeometry(h.mesh, faces, atlas, i, fresh ? glims : null, first), material);
+            const mesh = new THREE.Mesh(roomGeometry(h.mesh, faces, atlas, i, fresh ? glims : null, first, fresh ? LIGHT.gains.slice(chart, chart + h.mesh.charts.length) : null), material);
             mesh.position.set(h.place.x, h.place.y, h.place.z);
             mesh.rotation.y = h.place.yaw;
             mesh.receiveShadow = true;
@@ -51,6 +52,7 @@ export class RoomsView {
             if (layer === 'fit') this.fittings.push({ mesh, x: h.place.x, y: h.place.y + 2, z: h.place.z });
           }
           first += spots.length;
+          chart += h.mesh.charts.length;
         }
       })
       .catch((err) => console.warn('The rooms did not load.', err));

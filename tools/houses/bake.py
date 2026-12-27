@@ -36,6 +36,23 @@ flip = lambda p: np.stack([p[:, 0], -p[:, 2], p[:, 1]], 1)  # the game's y is up
 sheet = np.asarray(Image.open(f'{ROOT}/public/textures/rooms.webp').convert('RGB')) / 255.0
 sheet = np.where(sheet <= 0.04045, sheet / 12.92, ((sheet + 0.055) / 1.055) ** 2.4)
 LAYER = sheet.reshape(-1, sheet.shape[1], sheet.shape[1], 3).mean((1, 2))
+# (the printed pages by place: 64 x 64 patches of each)
+PAGE = {}
+for layer, name in info['pages']:
+    p = np.asarray(Image.open(f'{ROOT}/public/textures/prints/{name}.webp').convert('RGB').resize((64, 64), Image.BOX)) / 255.0
+    PAGE[layer] = np.where(p <= 0.04045, p / 12.92, ((p + 0.055) / 1.055) ** 2.4)
+
+
+def albedo(m):
+    """The colour of each triangle: its own tint times the picture it wears."""
+    layer = m[:, 3].astype(int)
+    wear = LAYER[np.minimum(layer, len(LAYER) - 1)].copy()
+    for k, p in PAGE.items():
+        on = layer == k
+        u, v = ((m[on, c] % 1) * 63.99 for c in (5, 6))
+        wear[on] = p[v.astype(int), u.astype(int)]
+    return np.minimum(m[:, :3] * wear, 0.9)
+
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -166,6 +183,30 @@ def take(image):
     return a.reshape(image.size[1], image.size[0], 4)[..., :3] * np.pi
 
 
+MODELS = {}
+
+
+def thing(k):
+    """A 3D model where the game puts it, in its own rough colours; it only blocks and throws back light."""
+    f = k['file']
+    if f not in MODELS:
+        MODELS[f] = f32(f'model-{f}-pos').reshape(-1, 3), u32(f'model-{f}-index').reshape(-1, 3)
+    p, t = MODELS[f]
+    lo, hi = p.min(0), p.max(0)
+    x, y, z = ((p - lo) / np.maximum(hi - lo, 1e-6) - 0.5).T
+    a = k['yaw']
+    b = np.array(k['box'])
+    size, mid = b[3:] - b[:3], (b[3:] + b[:3]) / 2
+    # stretched to fill its box once turned
+    X, Z = x * np.cos(a) + z * np.sin(a), -x * np.sin(a) + z * np.cos(a)
+    q = np.stack([mid[0] + X * size[0], mid[1] + y * size[1], mid[2] + Z * size[2]], 1)
+    s, c0 = k['at'], np.cos(k['turn'])
+    s0 = np.sin(k['turn'])
+    w = np.stack([s[0] + q[:, 0] * c0 + q[:, 2] * s0, s[1] + q[:, 1], s[2] - q[:, 0] * s0 + q[:, 2] * c0], 1)
+    colour = {'plant': [0.1, 0.16, 0.05], 'cementBag': [0.35, 0.32, 0.27]}.get(k['kind'], [0.3, 0.24, 0.18])
+    return [mesh('thing', flip(w), t, np.tile([colour], (len(t), 1)), plain)]
+
+
 def box(b):
     (x0, y0, z0, x1, y1, z1) = b
     p = np.array([[x, -z, y] for y in (y0, y1) for z in (z0, z1) for x in (x0, x1)])
@@ -182,11 +223,11 @@ for h in info['houses']:
     pos, uv = flip(f32(f'{i}-pos').reshape(-1, 3)), f32(f'{i}-uv').reshape(-1, 2)
     for part, mat in (('chart', onto), ('loose', plain)):
         t = u32(f'{i}-{part}').reshape(-1, 3)
-        m = f32(f'{i}-{part}-mat').reshape(-1, 5)
+        m = f32(f'{i}-{part}-mat').reshape(-1, 7)
         if not len(t):
             continue
-        col = np.minimum(m[:, :3] * LAYER[m[:, 3].astype(int)], 0.9)
-        made.append(mesh(part, pos, t, col, mat, m[:, :3] * m[:, 4:] * 9, uv[t.ravel()] if part == 'chart' else None))
+        col = albedo(m)
+        made.append(mesh(part, pos, t, col, mat, m[:, :3] * m[:, 4:5] * 9, uv[t.ravel()] if part == 'chart' else None))
     charted = made[0]
     town = flip(f32(f'{i}-town').reshape(-1, 3))
     made.append(mesh('town', town, np.arange(len(town)).reshape(-1, 3), np.minimum(f32(f'{i}-town-colour').reshape(-1, 3, 3)[:, 0], 0.85), plain))
@@ -212,9 +253,9 @@ for h in info['houses']:
             p, q = box(t['trunk'])
             made.append(mesh('trunk', p, q, np.tile([[0.12, 0.09, 0.06]], (6, 1)), plain))
     # what stands about: boxes a little smaller than the thing
-    for k in h.get('solid', []):
-        p, q = box(k)
-        made.append(mesh('thing', p, q, np.tile([[0.35, 0.28, 0.2]], (6, 1)), plain))
+    for k in h['furniture']:
+        for q in thing(k):
+            made.append(q)
     sp = f32(f'{i}-spots').reshape(-1, 6)
     dot = None
     if len(sp):

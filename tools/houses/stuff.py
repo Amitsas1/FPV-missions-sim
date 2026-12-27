@@ -239,9 +239,7 @@ L[10] = (paint(g) * np.array([1, 0.99, 0.97]), 0.5 + 0.2 * np.where(over > 0, np
 
 # 11 smooth: enamel and metal, only the faintest unevenness
 L[11] = (paint(0.93 + 0.012 * fbm(3, 5, 0.6, 121)), 0.5 + 0.03 * fbm(4, 3, 0.5, 122))
-# 12, 13: printed things and rugs (print.py draws them)
-L[12] = (paint(np.full((N, N), 0.8)), np.full((N, N), 0.5))
-L[13] = (paint(np.full((N, N), 0.8)), np.full((N, N), 0.5))
+# (the printed pages after these are drawn one by one: see prints/)
 
 if __name__ == '__main__':
     code = lambda a: np.where(a <= 0.0031308, a * 12.92, 1.055 * np.maximum(a, 1e-6) ** (1 / 2.4) - 0.055)

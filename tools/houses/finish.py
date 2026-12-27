@@ -46,16 +46,55 @@ def denoise(a):
 
 
 # what an eye (or a camera that has got used to the room) makes of it: the shade comes up, the light by the window stays
-lift = lambda a: 1.45 * np.maximum(a, 0) * (np.maximum(a.mean(-1, keepdims=True), 1e-4) ** -0.27)
+def lift(a):
+    a = np.maximum(a, 0)
+    grey = np.maximum(a.mean(-1, keepdims=True), 1e-4)
+    # (and it takes most of a lamp's yellow for white)
+    return 1.45 * (grey + (a - grey) * 0.55) * grey**-0.27
+
+
+def even(light, at):
+    """The spots of one house, each mended by its neighbours that look the same way: one that lay inside something is dark."""
+    p, n = at[:, :3], at[:, 3:]
+    grey = light.mean(1)
+    out = np.empty_like(light)
+    order = np.argsort(p[:, 0])
+    x = p[order, 0]
+    for k in range(0, len(p), 512):
+        me = order[k : k + 512]
+        near = order[np.searchsorted(x, x[k] - 0.35) : np.searchsorted(x, p[me[-1], 0] + 0.35)]
+        d = ((p[me, None] - p[None, near]) ** 2).sum(2)
+        w = np.exp(-d / (2 * 0.11**2)) * np.clip(n[me] @ n[near].T, 0, 1) ** 4 + 1e-9
+        for _ in range(2):
+            typical = (w @ grey[near]) / w.sum(1)
+            w = w * np.clip(grey[near][None] / (typical[:, None] * 0.6 + 1e-6), 0.02, 1) ** 2
+        out[me] = (w @ light[near]) / w.sum(1, keepdims=True)
+    return out
+
+
+flat = spots.reshape(-1, 3)
+for h in info['houses']:
+    q = slice(h['first'], h['first'] + h['spots'])
+    if flat[q].any():
+        flat[q] = even(flat[q], np.fromfile(f"{DATA}/{h['id']}-spots.bin", np.float32).reshape(-1, 6))
+spots = flat.reshape(spots.shape)
 code = lambda a: np.sqrt(np.clip(lift(a) / TOP, 0, 1)).astype(np.float32)
 
+rng = np.random.default_rng(7)
 out = np.zeros_like(light, dtype=np.float32)
+gains = []
 for x, y, w, h in info['charts']:
     # each face by itself, so no light crosses from one to its neighbour on the picture
     q = denoise(cv2.copyMakeBorder(light[y : y + h, x : x + w], 16, 16, 16, 16, cv2.BORDER_REFLECT))[16:-16, 16:-16]
-    out[y - 2 : y + h + 2, x - 2 : x + w + 2] = cv2.copyMakeBorder(code(q), 2, 2, 2, 2, cv2.BORDER_REPLICATE)
+    q = code(q)
+    # a dark face is stored brighter (the game turns it down again), so its shades are not eight steps of grey
+    gain = next((g for g in (32, 64, 128) if q.max() * 255 / g <= 1), 255)
+    gains.append(gain)
+    q = cv2.copyMakeBorder(q * 255 / gain, 4, 4, 4, 4, cv2.BORDER_REPLICATE)
+    out[y - 4 : y + h + 4, x - 4 : x + w + 4] = q
 out[:8, :8] = 0
-Image.fromarray((np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8)).save(f'{ROOT}/public/textures/rooms-light.webp', quality=88, method=6)
+# (a touch of noise, less than one step, hides the steps)
+Image.fromarray((np.clip(out + (rng.random(out.shape[:2] + (1,)) - 0.5) * (out > 0) / 255, 0, 1) * 255 + 0.5).astype(np.uint8)).save(f'{ROOT}/public/textures/rooms-light.webp', quality=92, method=6)
 Image.fromarray((code(spots) * 255 + 0.5).astype(np.uint8)).save(f'{ROOT}/public/textures/rooms-spots.webp', lossless=True, method=6)
-json.dump({'key': info['key'], 'density': info['atlas']['density'], 'spots': info['spots']}, open(f'{ROOT}/src/world/town/roomsLight.json', 'w'))
+json.dump({'key': info['key'], 'density': info['atlas']['density'], 'spots': info['spots'], 'gains': gains}, open(f'{ROOT}/src/world/town/roomsLight.json', 'w'))
 print('light', light.max((0, 1)), 'mean', light[light.sum(2) > 0].mean(0))

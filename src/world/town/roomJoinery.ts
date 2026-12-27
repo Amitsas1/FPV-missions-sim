@@ -1,9 +1,7 @@
-import { type Finish, type P2, type P3, finish } from './rooms';
-import { Kit, type Opening, type Room, type Wall } from './roomKit';
+import { type BoxSide, type Finish, type P2, type P3, finish } from './rooms';
+import { Kit, type Opening, type Room, type Wall, archLine } from './roomKit';
 
 /** Windows, doors, stairs and railings (see roomKit.ts). */
-
-const glass = 0x9fb4b0;
 
 /** A pane of glass: drawn see-through by itself, and solid. */
 export interface Pane {
@@ -12,80 +10,109 @@ export interface Pane {
   out: number[];
 }
 
-export interface Leaf {
-  /** Where its hinges are, and which way it opens from there: along the wall and into the room, metres. */
-  hinge: P2;
-  /** Direction it stands in when open: [along the wall, into the room]. */
-  way: P2;
-}
-
 /**
  * A window: a wooden frame set in the wall, and two glazed leaves standing
  * open into the room (or folded back against the wall). You fly through it.
+ * Over an arched one's leaves is a fixed half-round light.
  */
 export function openWindow(k: Kit, panes: Pane[], r: Room, w: Wall, o: Opening, deep: number, paint: Finish, opt: { folded?: boolean; bars?: number } = {}): void {
   const into = Kit.into(w);
   const u = Kit.along(w);
+  const along = u[0] ? 'a' : 'b';
   // the frame: 5 cm of wood round the hole, half-way through the wall
   const t = 0.045;
   const back = deep * 0.42;
   const [s0, s1] = [o.s - o.w / 2, o.s + o.w / 2];
-  const bar = (a0: number, a1: number, y0: number, y1: number, d0: number, d1: number, bevel = 0.004): void => {
+  const bar = (a0: number, a1: number, y0: number, y1: number, skip: readonly BoxSide[], d0 = -back - 0.06, d1 = -back): void => {
     const p = k.on(r, w, a0, d0, y0);
     const q = k.on(r, w, a1, d1, y1);
-    k.mesh.box(p[0], q[0], p[1], q[1], y0, y1, paint, { bevel });
+    k.mesh.box(p[0], q[0], p[1], q[1], y0, y1, paint, { bevel: 0.004, skip });
     k.solid(Math.min(p[0], q[0]), Math.max(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[1], q[1]), y0, y1);
   };
-  bar(s0, s0 + t, o.y0, o.y1, -back - 0.06, -back);
-  bar(s1 - t, s1, o.y0, o.y1, -back - 0.06, -back);
-  bar(s0 + t, s1 - t, o.y1 - t, o.y1, -back - 0.06, -back);
-  bar(s0 + t, s1 - t, o.y0, o.y0 + 0.03, -back - 0.06, -back);
+  const ends: readonly BoxSide[] = [`${along}0`, `${along}1`];
+  const spring = o.y1 - (o.rise ?? 0);
+  bar(s0, s0 + t, o.y0, spring, ['y0', 'y1', `${along}0`]);
+  bar(s1 - t, s1, o.y0, spring, ['y0', 'y1', `${along}1`]);
+  bar(s0 + t, s1 - t, spring - t, spring, o.rise ? ends : [...ends, 'y1']);
+  bar(s0 + t, s1 - t, o.y0, o.y0 + 0.03, [...ends, 'y0']);
+  if (o.rise) fanlight(k, panes, r, w, o, -back - 0.03, paint);
   // the leaves
   const lw = (o.w - 2 * t) / 2 - 0.004;
-  const [y0, y1] = [o.y0 + 0.036, o.y1 - t - 0.004];
+  const [y0, y1] = [o.y0 + 0.036, spring - t - 0.004];
+  const bars = opt.bars ?? Math.max(1, Math.round((y1 - y0) / 0.5) - 1);
   for (const side of [-1, 1] as const) {
     const hinge = side < 0 ? s0 + t : s1 - t;
     if (opt.folded) {
       // flat on the wall beside the window: hinged on the room's face
       const from = side < 0 ? s0 - 0.02 : s1 + 0.02;
-      leaf(k, panes, (s, d, y) => k.on(r, w, from + side * s, 0.03 + d, y), [u[0] * side, u[1] * side, 0], into, lw, y0, y1, paint, opt.bars ?? 2);
+      leaf(k, panes, (s, d, y) => k.on(r, w, from + side * s, 0.03 + d, y), along, into, lw, y0, y1, paint, bars);
     } else {
-      leaf(k, panes, (s, d, y) => k.on(r, w, hinge - side * d, -back + s, y), into, [-u[0] * side, -u[1] * side, 0], lw, y0, y1, paint, opt.bars ?? 2);
+      leaf(k, panes, (s, d, y) => k.on(r, w, hinge - side * d, -back + s, y), along === 'a' ? 'b' : 'a', [-u[0] * side, -u[1] * side, 0], lw, y0, y1, paint, bars);
     }
   }
 }
 
-/** One glazed leaf: `at` gives the place of (along it, through it, up); `along` and `face` its directions. */
-function leaf(k: Kit, panes: Pane[], at: (s: number, d: number, y: number) => P3, along: P3, face: P3, w: number, y0: number, y1: number, f: Finish, bars: number): void {
+/** The fixed light in the top of an arched opening: a curved frame, spokes from the middle, glass between. */
+export function fanlight(k: Kit, panes: Pane[], r: Room, w: Wall, o: Opening, d: number, paint: Finish): void {
+  const rise = o.rise as number;
+  const spring = o.y1 - rise;
+  const at = (s: number, y: number, q: number): P3 => k.on(r, w, o.s + s, d + q, spring + y);
+  const into = Kit.into(w);
+  const outer = archLine(o.w - 0.004, rise, 12);
+  const inner = archLine(o.w - 0.09, rise - 0.045, 12);
+  const uv: [number, number][] = [[0, 0], [0.1, 0], [0.1, 0.045], [0, 0.045]];
+  for (let i = 0; i < 12; i++) {
+    for (const e of [1, -1]) k.mesh.face([at(...outer[i], 0.024 * e), at(...outer[i + 1], 0.024 * e), at(...inner[i + 1], 0.024 * e), at(...inner[i], 0.024 * e)], [into[0] * e, into[1] * e, 0], paint, uv, 'fit');
+    const [m0, m1] = [inner[i], inner[i + 1]];
+    const u = Kit.along(w);
+    k.mesh.face([at(...m0, 0.024), at(...m1, 0.024), at(...m1, -0.024), at(...m0, -0.024)], [-(m0[0] + m1[0]) * u[0], -(m0[0] + m1[0]) * u[1], -(m0[1] + m1[1])], paint, uv, 'fit');
+  }
+  // three spokes from a small hub
+  const hub = 0.09;
+  for (const a of [Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4]) {
+    const [c, n] = [Math.cos(a), Math.sin(a)];
+    const reach = inner.reduce((best, [s, y]) => Math.max(best, Math.abs(s * n - y * c) < 0.09 ? Math.hypot(s, y) : 0), 0.2);
+    k.mesh.tube([at(hub * c, hub * n, 0), at(reach * c, reach * n, 0)], 0.011, paint, 4, 'fit', false);
+  }
+  k.mesh.tube(Array.from({ length: 7 }, (_, i) => at(hub * Math.cos((Math.PI * i) / 6), hub * Math.sin((Math.PI * i) / 6), 0)), 0.012, paint, 4, 'fit', false);
+  panes.push({ points: [...inner].map(([s, y]) => at(s, y, 0)).map((p) => k.f.local(p[0], p[1], p[2])), out: [...k.f.dir(into[0], into[1])] });
+  const [p, q] = [at(-o.w / 2, 0, -0.024), at(o.w / 2, 0, 0.024)];
+  k.solid(Math.min(p[0], q[0]), Math.max(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[1], q[1]), spring, o.y1);
+}
+
+/** One glazed leaf: `at` gives the place of (along it, through it, up), `along` the way it lies, `face` the way it looks. */
+function leaf(k: Kit, panes: Pane[], at: (s: number, d: number, y: number) => P3, along: 'a' | 'b', face: P3, w: number, y0: number, y1: number, f: Finish, bars: number): void {
   const [stile, thick] = [0.052, 0.034];
-  const piece = (s0: number, s1: number, a: number, b: number, d0 = 0, d1 = thick): void => {
+  const ends: readonly BoxSide[] = [`${along}0`, `${along}1`];
+  const piece = (s0: number, s1: number, a: number, b: number, d0 = 0, d1 = thick, skip: readonly BoxSide[] = ends, bevel = 0.004): void => {
     const [p, q] = [at(s0, d0, a), at(s1, d1, b)];
-    k.mesh.box(p[0], q[0], p[1], q[1], a, b, f, { bevel: 0.004 });
+    k.mesh.box(p[0], q[0], p[1], q[1], a, b, f, { bevel, skip });
   };
-  piece(0, stile, y0, y1);
-  piece(w - stile, w, y0, y1);
+  piece(0, stile, y0, y1, 0, thick, []);
+  piece(w - stile, w, y0, y1, 0, thick, []);
   piece(stile, w - stile, y0, y0 + 0.08);
   piece(stile, w - stile, y1 - stile, y1);
   for (let i = 1; i <= bars; i++) {
     const y = y0 + 0.08 + ((y1 - stile - y0 - 0.08) * i) / (bars + 1);
-    piece(stile, w - stile, y - 0.011, y + 0.011, 0.006, thick - 0.006);
+    piece(stile, w - stile, y - 0.011, y + 0.011, 0.006, thick - 0.006, ends, 0);
   }
   const mid = thick / 2;
   const pts = [at(stile, mid, y0 + 0.08), at(w - stile, mid, y0 + 0.08), at(w - stile, mid, y1 - stile), at(stile, mid, y1 - stile)];
   panes.push({ points: pts.map((p) => k.f.local(p[0], p[1], p[2])), out: [...k.f.dir(face[0], face[1])] });
   // the catch
   const [p, q] = [at(w - 0.035, thick, (y0 + y1) / 2 - 0.05), at(w - 0.018, thick + 0.022, (y0 + y1) / 2 + 0.05)];
-  k.mesh.box(p[0], q[0], p[1], q[1], p[2], q[2], BRASS, { bevel: 0.003 });
+  k.mesh.box(p[0], q[0], p[1], q[1], p[2], q[2], BRASS);
   const [a, b] = [at(0, 0, y0), at(w, thick, y1)];
   k.solid(Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1]), y0, y1);
-  void along;
 }
+
+/** Stone steps, and the wooden rail beside them. */
+export const TREAD = finish('slab', 0xe9dfca);
+export const RISER = finish('slab', 0xf3ecdc, 0.7);
+export const HANDRAIL = finish('wood', 0x7a4a2a, 0.35);
 
 export const BRASS = finish('brass', 0xb08d4a, 0.3);
 export const IRON = finish('iron', 0x2a2a2b, 0.5);
-const STEEL = finish('steel', 0x9a9a98, 0.35);
-void STEEL;
-void glass;
 
 /**
  * A panelled door leaf standing open: `at(s, d, y)`: along it from the
@@ -93,25 +120,28 @@ void glass;
  */
 export function doorLeaf(k: Kit, at: (s: number, d: number, y: number) => P3, w: number, y0: number, h: number, f: Finish, opt: { panes?: Pane[]; face?: P3; thick?: number; iron?: boolean } = {}): void {
   const thick = opt.thick ?? 0.044;
-  const piece = (s0: number, s1: number, a: number, b: number, d0: number, d1: number, bevel: number, g = f): void => {
+  const [o, e] = [at(0, 0, 0), at(1, 0, 0)];
+  const ends: readonly BoxSide[] = Math.abs(e[0] - o[0]) > 0.5 ? ['a0', 'a1'] : ['b0', 'b1'];
+  const all: readonly BoxSide[] = [...ends, 'y0', 'y1'];
+  const piece = (s0: number, s1: number, a: number, b: number, d0: number, d1: number, bevel: number, g = f, skip: readonly BoxSide[] = []): void => {
     const [p, q] = [at(s0, d0, a), at(s1, d1, b)];
-    k.mesh.box(p[0], q[0], p[1], q[1], a, b, g, { bevel });
+    k.mesh.box(p[0], q[0], p[1], q[1], a, b, g, { bevel, skip });
   };
   const stile = 0.105;
   const rails = [y0 + 0.008, y0 + 0.2, y0 + h * 0.42, y0 + h * 0.42 + 0.13, y0 + h - 0.11, y0 + h];
   piece(0, stile, rails[0], rails[5], 0, thick, 0.004);
   piece(w - stile, w, rails[0], rails[5], 0, thick, 0.004);
-  for (const i of [0, 2, 4]) piece(stile, w - stile, rails[i], rails[i + 1], 0, thick, 0.004);
+  for (const i of [0, 2, 4]) piece(stile, w - stile, rails[i], rails[i + 1], 0, thick, 0.004, f, ends);
   for (const i of [1, 3]) {
     const [a, b] = [rails[i], rails[i + 1]];
     if (i === 3 && opt.panes) {
       const pts = [at(stile, thick / 2, a), at(w - stile, thick / 2, a), at(w - stile, thick / 2, b), at(stile, thick / 2, b)];
       opt.panes.push({ points: pts.map((p) => k.f.local(p[0], p[1], p[2])), out: [...k.f.dir((opt.face as P3)[0], (opt.face as P3)[1])] });
-      piece(w / 2 - 0.012, w / 2 + 0.012, a, b, 0.008, thick - 0.008, 0.003);
-      piece(stile, w - stile, (a + b) / 2 - 0.012, (a + b) / 2 + 0.012, 0.0085, thick - 0.0085, 0.003);
+      piece(w / 2 - 0.012, w / 2 + 0.012, a, b, 0.008, thick - 0.008, 0, f, ['y0', 'y1']);
+      piece(stile, w - stile, (a + b) / 2 - 0.012, (a + b) / 2 + 0.012, 0.0125, thick - 0.0125, 0, f, ends);
     } else {
       // a sunk panel with a raised field
-      piece(stile, w - stile, a, b, thick * 0.32, thick * 0.68, 0);
+      piece(stile, w - stile, a, b, thick * 0.32, thick * 0.68, 0, f, all);
       piece(stile + 0.045, w - stile - 0.045, a + 0.045, b - 0.045, thick * 0.12, thick * 0.88, 0.01);
     }
   }
@@ -119,9 +149,9 @@ export function doorLeaf(k: Kit, at: (s: number, d: number, y: number) => P3, w:
     const y = y0 + 1.02;
     const s = w - stile / 2;
     const [d0, d1] = d < 0 ? [-0.006, 0] : [thick, thick + 0.006];
-    piece(s - 0.018, s + 0.018, y - 0.1, y + 0.07, d0, d1, 0.002, BRASS);
+    piece(s - 0.018, s + 0.018, y - 0.1, y + 0.07, d0, d1, 0, BRASS);
     const out = d < 0 ? -0.05 : thick + 0.05;
-    k.mesh.tube([at(s, d < 0 ? -0.006 : thick + 0.006, y), at(s, out, y), at(s - 0.11, out, y - 0.004)], 0.0085, BRASS, 6);
+    k.mesh.tube([at(s, d < 0 ? -0.006 : thick + 0.006, y), at(s, out, y), at(s - 0.11, out, y - 0.004)], 0.0085, BRASS, 5);
   }
   const [a, b] = [at(0, 0, y0), at(w, thick, y0 + h)];
   k.solid(Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1]), y0, y0 + h);
@@ -139,6 +169,8 @@ export interface Flight {
   steps: number;
   rise: number;
   going: number;
+  /** Where its underside meets the floor, if that is lower than its first step. */
+  base?: number;
   /** Flights with a wall on both sides have no open side. */
   open: 'far' | 'near' | 'none';
 }
@@ -158,7 +190,8 @@ export function flight(k: Kit, s: Flight, tread: Finish, riser: Finish, under: F
   const slope = s.rise / s.going;
   const down = FLIGHT.slab * Math.hypot(1, slope);
   // the underside's height under a point of the run (the floor stops it)
-  const sole = (run: number): number => Math.max(s.y, s.y + run * slope - down);
+  const base = s.base ?? s.y;
+  const sole = (run: number): number => Math.max(base, s.y + run * slope - down);
   const { nosing, tread: th } = FLIGHT;
   const nose: P2[] = [[-nosing + 0.006, -th], [-nosing, -th + 0.008], [-nosing, -0.012], [-nosing + 0.0035, -0.0035], [-nosing + 0.012, 0]];
   for (let i = 0; i < s.steps; i++) {
@@ -189,8 +222,8 @@ export function flight(k: Kit, s: Flight, tread: Finish, riser: Finish, under: F
       const [q0, q1] = [sole(r0), sole(r1)];
       const pts: P3[] = [at(r0, o, q0), at(r1, o, q1), at(r1, o, top - th), at(r0, o, top - th)];
       // (where the sloping sole meets the floor inside this step, the corner is there)
-      const meets = (down / slope) as number;
-      if (meets > r0 && meets < r1) pts.splice(1, 0, at(meets, o, s.y));
+      const meets = (down + base - s.y) / slope;
+      if (meets > r0 && meets < r1) pts.splice(1, 0, at(meets, o, base));
       k.mesh.face(pts, out, under, pts.map((p): [number, number] => [(p[0] - s.a) * s.way[0] + (p[1] - s.b) * s.way[1], p[2]]));
     }
     // what you hit
@@ -200,8 +233,9 @@ export function flight(k: Kit, s: Flight, tread: Finish, riser: Finish, under: F
     }
   }
   // the sloping underside
-  const [r0, r1] = [down / slope, (s.steps - 1) * s.going];
-  const [y0, y1] = [s.y, sole(r1)];
+  const [r0, r1] = [Math.max(0, (down + base - s.y) / slope), (s.steps - 1) * s.going];
+  if (r1 <= r0) return;
+  const [y0, y1] = [sole(r0), sole(r1)];
   k.mesh.plane(at(r0, 0, y0), [over[0] * s.width, over[1] * s.width, 0], [way[0] * (r1 - r0), way[1] * (r1 - r0), y1 - y0], [way[0] * slope, way[1] * slope, -1], under);
 }
 
@@ -222,7 +256,7 @@ export function railing(k: Kit, path: readonly P3[], height: number, wood: Finis
       const [x, z, y] = at(j / n, 0);
       const r = 0.0065;
       k.mesh.box(x - r, x + r, z - r, z + r, y + 0.07, y + height - 0.06, IRON, { skip: ['y0', 'y1'] });
-      if (j % 3 === 1) k.mesh.lathe(x, z, y + height * 0.52, [[0.006, -0.03], [0.016, -0.012], [0.019, 0], [0.016, 0.012], [0.006, 0.03]], IRON, 6);
+      if (j % 3 === 1) k.mesh.lathe(x, z, y + height * 0.52, [[0.006, -0.026], [0.019, 0], [0.006, 0.026]], IRON, 6);
     }
     k.mesh.tube([at(0, 0.07), at(1, 0.07)], 0.009, IRON, 6, 'fit', false);
     k.mesh.tube([at(0, height - 0.062), at(1, height - 0.062)], 0.009, IRON, 6, 'fit', false);

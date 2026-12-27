@@ -3,6 +3,7 @@
 //   node tools/houses/export.mjs <folder>
 import { createServer } from 'vite';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { shapeOf } from './model.mjs';
 
 const out = process.argv[2] ?? 'house-data';
 mkdirSync(out, { recursive: true });
@@ -10,7 +11,7 @@ const vite = await createServer({ server: { middlewareMode: true, hmr: false, wa
 const load = (f) => vite.ssrLoadModule(`/src/${f}.ts`);
 const { townWorld } = await load('world/town/townWorld');
 const { townRooms } = await load('world/town/townRooms');
-const { STUFF, spotsOf, lightPlace, roomsKey } = await load('world/town/rooms');
+const { STUFF, PAGES, spotsOf, lightPlace, roomsKey } = await load('world/town/rooms');
 const { MeshData } = await load('world/town/meshData');
 const { placePoint, placeDir } = await load('world/town/place');
 const { SUN_DIRECTION, LIGHT } = await load('render/sky');
@@ -32,6 +33,8 @@ for (const [i, h] of houses.entries()) {
   let v = 0;
   for (const f of h.mesh.faces) {
     const s = STUFF[f.finish.stuff];
+    // (where on its page a printed thing is: its colour is taken from there)
+    const mid = [0, 1].map((k) => f.uv.reduce((q, p) => q + p[k], 0) / f.uv.length);
     f.points.forEach((p, k) => {
       pos.push(...at(p));
       if (f.chart === null) uv.push(0, 0);
@@ -42,7 +45,7 @@ for (const [i, h] of houses.entries()) {
     });
     for (let k = 1; k + 1 < f.points.length; k++) {
       tris[f.chart === null ? 1 : 0].push(v, v + k, v + k + 1);
-      mat.push([f.chart === null ? 1 : 0, ...lin(f.finish.colour), s.layer, f.finish.stuff === 'glow' ? 1 : 0]);
+      mat.push([f.chart === null ? 1 : 0, ...lin(f.finish.colour), s.layer, f.finish.stuff === 'glow' ? 1 : 0, ...mid]);
     }
     v += f.points.length;
   }
@@ -70,7 +73,7 @@ for (const [i, h] of houses.entries()) {
     for (const w of built.walls) data.wall(w);
     for (const r of built.ramps) data.ramp(r);
     for (const q of built.polys) data.polygon(q.points, q.outward, q.colour, q.curve);
-    if (built === h.built) for (const m of built.models) if (!isOutdoor(m.kind)) boxes.push({ kind: m.kind, file: FURNITURE[m.kind].file, box: [m.box.min.x, m.box.min.y, m.box.min.z, m.box.max.x, m.box.max.y, m.box.max.z], yaw: m.yaw });
+    if (built === h.built) for (const m of built.models) if (!isOutdoor(m.kind)) boxes.push({ kind: m.kind, file: FURNITURE[m.kind].file, box: [m.box.min.x, m.box.min.y, m.box.min.z, m.box.max.x, m.box.max.y, m.box.max.z], yaw: m.yaw, at: [c.x, c.y, c.z], turn: c.yaw });
   }
   const g = data.grouped();
   bin(`${h.id}-town.bin`, new Float32Array(g.positions));
@@ -85,8 +88,13 @@ for (const [i, h] of houses.entries()) {
   list.push({ id: h.id, place: c, portals, lamps: h.mesh.lamps.map((l) => ({ at: at(l.at), power: l.power, colour: lin(l.colour) })), spots: spots.length, first, ground: { n, step, x: c.x - R, z: c.z - R }, pits: land.pits.map((p) => ({ ...p })), trees: leafy, furniture: boxes });
   first += spots.length;
 }
+for (const file of new Set(list.flatMap((h) => h.furniture.map((m) => m.file)))) {
+  const { points, index } = await shapeOf(`public/models/${file}.glb`);
+  bin(`model-${file}-pos.bin`, points);
+  bin(`model-${file}-index.bin`, index);
+}
 const charts = houses.flatMap((h, i) => h.mesh.charts.map(([w, d], k) => [...atlas.places[i][k], Math.ceil(w * atlas.density) + 1, Math.ceil(d * atlas.density) + 1]));
-writeFileSync(`${out}/houses.json`, JSON.stringify({ charts, key: roomsKey(houses.map((h) => h.mesh)), atlas: { width: atlas.width, height: atlas.height, density: atlas.density }, spots: first, houses: list, sun: SUN_DIRECTION.toArray(), light: { sky: LIGHT.sky, sun: LIGHT.sun, sunColour: lin(LIGHT.sunColour), bounce: LIGHT.bounce } }));
+writeFileSync(`${out}/houses.json`, JSON.stringify({ pages: PAGES.map((p) => [STUFF[p].layer, p]), charts, key: roomsKey(houses.map((h) => h.mesh)), atlas: { width: atlas.width, height: atlas.height, density: atlas.density }, spots: first, houses: list, sun: SUN_DIRECTION.toArray(), light: { sky: LIGHT.sky, sun: LIGHT.sun, sunColour: lin(LIGHT.sunColour), bounce: LIGHT.bounce } }));
 console.log(`${houses.length} houses, ${first} spots, ${atlas.density.toFixed(1)} points a metre, ${out}`);
 await vite.close();
 process.exit(0);

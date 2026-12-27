@@ -14,6 +14,7 @@
  */
 
 import { type Cellar, housePits } from './cellar';
+import { HOUSE_PLANS } from './housePlans';
 import { TERRAIN, type Pad, type RoadPath, Terrain } from '../terrain';
 import { type Place, yawFacing } from './place';
 import { LAND_SEED, type Road, SQUARE_HALF, SQUARE_PAD, profileRoads } from './roads';
@@ -279,6 +280,7 @@ export function buildVillage(): { layout: TownLayout; land: Terrain } {
     roof: rand() < 0.45 ? ROOF_TERRACOTTA : ROOF_PALE,
     front: 's',
     place,
+    ...(HOUSE_PLANS[extra.name ?? '']?.cellar ? { cellar: HOUSE_PLANS[extra.name ?? ''].cellar } : {}),
     ...extra,
   });
 
@@ -355,7 +357,7 @@ export function buildVillage(): { layout: TownLayout; land: Terrain } {
   };
   named('Market street', 40, -1, 10, 12, { name: 'Market shop', kind: 'shell', floors: 2, interior: 'shop' });
   named('Main road', 50, 1, 12, 11, { name: 'Main road shop', kind: 'shell', floors: 2, interior: 'shop' });
-  named('Old lane', 45, -1, 10, 12, { name: 'Lane house', kind: 'shell', floors: 2, interior: 'house', cellar: { floor: -2.8, steps: 15, going: 0.27, side: 'R', at: 9.1, passage: 2.7 } });
+  named('Old lane', 45, -1, 10, 12, { name: 'Lane house', kind: 'shell', floors: 2, interior: 'house' });
   named('Valley road', 45, -1, 11, 11, { name: 'Village house', kind: 'shell', floors: 2, interior: 'house' });
   // the parking garage at the east edge of the village, below the Main road, its entrance to the road
   named('Main road', 125, -1, 30.5, 30.5, { id: 'garage', name: 'Parking garage', kind: 'garage', floors: 3, floorHeight: 3, colour: SPECIAL_COLOURS.garage, roof: SPECIAL_COLOURS.garage }, 'n');

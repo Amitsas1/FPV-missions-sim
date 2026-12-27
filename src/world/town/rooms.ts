@@ -54,12 +54,27 @@ export const STUFF = {
   brass: { layer: 11, tile: [1, 1], roughness: 0.25, metal: 1, relief: 0 },
   /** A lamp's glass: shines by itself. */
   glow: { layer: 11, tile: [1, 1], roughness: 0.5, relief: 0 },
-  /** Printed things: labels, rugs, painted ceilings, pictures; `uv` is then the place on the sheet itself. */
-  print: { layer: 12, tile: [1, 1], roughness: 0.7, relief: 0 },
-  rug: { layer: 13, tile: [1, 1], roughness: 1, relief: 0 },
+  // Printed pages (public/textures/prints, drawn by tools/houses/prints): `uv` is the place on the page itself,
+  // 0 to 1, across and down.
+  /** Rugs, kilims, embroidery, bedspreads. */
+  rug: { layer: 12, tile: [1, 1], roughness: 1, relief: 0.5 },
+  /** Pictures, book spines, plates, faces of clocks and radios. */
+  home: { layer: 13, tile: [1, 1], roughness: 0.6, relief: 0 },
+  /** The faces of kitchen things, tins and packets of a kitchen. */
+  kitchen: { layer: 14, tile: [1, 1], roughness: 0.4, relief: 0 },
+  /** Bottle labels, cards, boards for games, the coffee house's pictures. */
+  cafe: { layer: 15, tile: [1, 1], roughness: 0.5, relief: 0 },
+  /** A grocer's packets, tins, fruit and signs. */
+  goods: { layer: 16, tile: [1, 1], roughness: 0.5, relief: 0 },
+  /** Sacks, crates, machine plates: the cellars, the bakery, the building site. */
+  works: { layer: 17, tile: [1, 1], roughness: 0.7, relief: 0 },
 } as const satisfies Record<string, Stuff>;
 
 export type StuffName = keyof typeof STUFF;
+
+/** The printed pages: each a picture of its own. */
+export const PAGES = ['rug', 'home', 'kitchen', 'cafe', 'goods', 'works'] as const satisfies readonly StuffName[];
+export const isPage = (s: StuffName): boolean => (PAGES as readonly string[]).includes(s);
 
 /** How many layers the picture sheet has. */
 export const LAYERS = Math.max(...Object.values(STUFF).map((s) => s.layer)) + 1;
@@ -135,7 +150,14 @@ export class RoomMesh {
   /** Openings the sky looks in through: a corner, two edges, and the way in (own x, y, z). The baker aims its light at them. */
   readonly portals: { at: number[]; u: number[]; v: number[]; into: number[] }[] = [];
 
-  constructor(readonly frame: Frame) {}
+  /** `into`: another mesh whose faces, charts and lamps this one adds to (a piece of furniture drawing in its own coordinates). */
+  constructor(readonly frame: Pick<Frame, 'local' | 'dir'>, into?: RoomMesh) {
+    if (!into) return;
+    this.faces = into.faces;
+    this.charts = into.charts;
+    this.portals = into.portals;
+    this.lamps = into.lamps;
+  }
 
   /** Reserves a place `w` by `h` metres on the picture of the light. */
   chart(w: number, h: number): number {
@@ -522,7 +544,7 @@ export interface Atlas {
 }
 
 /** Points left free round every chart, so neighbours never bleed into each other. */
-export const GUTTER = 2;
+export const GUTTER = 4;
 const ATLAS = { width: 2048, height: 1024 };
 
 /** Fits all the charts of all the houses on one picture, as finely as they will go. */
@@ -577,7 +599,7 @@ const FACING: number[][] = [
  */
 export function spotsOf(mesh: RoomMesh): { spots: Spot[]; of: (number[] | null)[] } {
   const found = new Map<string, number>();
-  const sum: { p: number[]; n: number[]; count: number }[] = [];
+  const sum: { all: number[][]; n: number[] }[] = [];
   const of = mesh.faces.map((f) => {
     if (f.chart !== null) return null;
     // (a corner touches what it stands on: the light is taken a little way in, and off the face)
@@ -596,18 +618,22 @@ export function spotsOf(mesh: RoomMesh): { spots: Spot[]; of: (number[] | null)[
       if (id === undefined) {
         id = sum.length;
         found.set(key, id);
-        sum.push({ p: [0, 0, 0], n: [0, 0, 0], count: 0 });
+        sum.push({ all: [], n: [0, 0, 0] });
       }
       const s = sum[id];
-      for (let k = 0; k < 3; k++) {
-        s.p[k] += at[k];
-        s.n[k] += n[k];
-      }
-      s.count++;
+      s.all.push(at);
+      for (let k = 0; k < 3; k++) s.n[k] += n[k];
       return id;
     });
   });
-  return { spots: sum.map((s): Spot => [s.p.map((v) => v / s.count), unit(s.n)]), of };
+  const spots = sum.map(({ all, n }): Spot => {
+    const out = unit(n);
+    const mid = [0, 1, 2].map((k) => all.reduce((s, p) => s + p[k], 0) / all.length);
+    // (the middle of the points on something round is inside it, where it is dark: out to the furthest of them)
+    const reach = all.reduce((most, p) => Math.max(most, (p[0] - mid[0]) * out[0] + (p[1] - mid[1]) * out[1] + (p[2] - mid[2]) * out[2]), 0);
+    return [mid.map((v, k) => v + out[k] * reach), out];
+  });
+  return { spots, of };
 }
 
 /** Everything the light depends on, boiled down to one number: the baked light belongs to these rooms and no others. */

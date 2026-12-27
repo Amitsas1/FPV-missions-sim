@@ -15,11 +15,10 @@ import {
   texture,
   uv,
   varying,
-  vec2,
   vec3,
   vec4,
 } from 'three/tsl';
-import { type Atlas, LAYERS, type RoomFace, type RoomMesh, STUFF, lightPlace } from '../world/town/rooms';
+import { type Atlas, LAYERS, PAGES, type RoomFace, type RoomMesh, STUFF, isPage, lightPlace } from '../world/town/rooms';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ShaderNode = any;
@@ -43,6 +42,10 @@ class RoomMaterial extends THREE.MeshStandardNodeMaterial {
   constructor(private readonly given: ShaderNode) {
     super();
   }
+
+  // (the corners' own shade is in the ready-made light: darkening them again would double it)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  setupAmbientOcclusion(): any {}
 
   // (not the open sky: these are indoors)
   setupEnvironment(): null {
@@ -70,10 +73,23 @@ export class RoomSheet {
   }
 
   async load(): Promise<void> {
-    const [colour, bump] = await Promise.all(['rooms', 'rooms-bump'].map((n) => pixels(`textures/${n}.webp`, this.size, this.size * LAYERS)));
+    const plain = Math.min(...PAGES.map((p) => STUFF[p].layer));
     const data = this.map.image.data as Uint8Array;
-    data.set(colour);
-    for (let i = 3; i < data.length; i += 4) data[i] = bump[i - 3];
+    const page = this.size * this.size * 4;
+    await Promise.all([
+      Promise.all(['rooms', 'rooms-bump'].map((n) => pixels(`textures/${n}.webp`, this.size, this.size * plain))).then(([colour, bump]) => {
+        data.set(colour);
+        for (let i = 3; i < colour.length; i += 4) data[i] = bump[i - 3];
+      }),
+      // (the printed pages have no bumps of their own: dark ink lies a little lower)
+      ...PAGES.map((p) =>
+        pixels(`textures/prints/${p}.webp`, this.size, this.size).then((colour) => {
+          const at = STUFF[p].layer * page;
+          data.set(colour, at);
+          for (let i = 3; i < page; i += 4) data[at + i] = (colour[i - 3] + colour[i - 2] + colour[i - 1]) / 3;
+        }),
+      ),
+    ]);
     this.map.needsUpdate = true;
   }
 }
@@ -100,7 +116,8 @@ export function roomMaterial(sheet: THREE.DataArrayTexture, light: THREE.Texture
   const sample = (where: ShaderNode): ShaderNode => (texture(sheet, where) as ShaderNode).depth(layer);
   const picture = sample(at).toVar() as ShaderNode;
 
-  const coded = (texture(light, place) as ShaderNode).rgb.add(own.rgb);
+  // (dark walls are stored brighter, to keep their shades apart: `own.w` turns them down again)
+  const coded = (texture(light, place) as ShaderNode).rgb.mul(own.w).add(own.rgb);
   const given = coded.mul(coded).mul(LIGHT_TOP).toVar() as ShaderNode;
   const m = new RoomMaterial(given);
   // (colours are kept as square roots too: a byte each)
@@ -144,8 +161,8 @@ export function roomMaterial(sheet: THREE.DataArrayTexture, light: THREE.Texture
 
 const _c = new THREE.Color();
 
-/** One house's faces (of one layer) as a geometry. `glims`: the ready-made light of its spots, square-rooted, 0 to 255. */
-export function roomGeometry(mesh: RoomMesh, faces: { face: RoomFace; spots: number[] | null }[], atlas: Atlas, house: number, glims: Uint8ClampedArray | null, first: number): THREE.BufferGeometry {
+/** One house's faces (of one layer) as a geometry. `glims`: the ready-made light of its spots, square-rooted, 0 to 255; `gains`: how far each of its charts is turned down (none: the light does not fit these rooms, so everything gets the same). */
+export function roomGeometry(mesh: RoomMesh, faces: { face: RoomFace; spots: number[] | null }[], atlas: Atlas, house: number, glims: Uint8ClampedArray | null, first: number, gains: readonly number[] | null): THREE.BufferGeometry {
   const corners = faces.reduce((s, f) => s + f.face.points.length, 0);
   const tris = faces.reduce((s, f) => s + f.face.points.length - 2, 0);
   const position = new Float32Array(corners * 3);
@@ -162,7 +179,7 @@ export function roomGeometry(mesh: RoomMesh, faces: { face: RoomFace; spots: num
     _c.setHex(f.finish.colour);
     const rgb = [_c.r, _c.g, _c.b].map((x) => Math.round(Math.sqrt(x) * 255));
     const glow = f.finish.stuff === 'glow';
-    const printed = f.finish.stuff === 'print' || f.finish.stuff === 'rug';
+    const printed = isPage(f.finish.stuff);
     const how = [s.layer, Math.round((f.finish.roughness ?? s.roughness) * 255), Math.round(('metal' in s ? s.metal : 0) * 255), glow ? 255 : Math.round(s.relief * 126)];
     f.points.forEach((p, i) => {
       const k = v + i;
@@ -173,7 +190,8 @@ export function roomGeometry(mesh: RoomMesh, faces: { face: RoomFace; spots: num
       at[k * 2 + 1] = printed ? f.uv[i][1] : f.uv[i][1] / s.tile[1];
       tint.set([...rgb, 255], k * 4);
       made.set(how, k * 4);
-      if (f.chart !== null) {
+      if (f.chart !== null && gains) {
+        glim[k * 4 + 3] = gains[f.chart];
         const [x, y] = lightPlace(atlas, house, f.chart, f.st[i]);
         spot[k * 2] = Math.round(x * 65535);
         spot[k * 2 + 1] = Math.round(y * 65535);
@@ -198,5 +216,3 @@ export function roomGeometry(mesh: RoomMesh, faces: { face: RoomFace; spots: num
   void mesh;
   return g;
 }
-
-void vec2;

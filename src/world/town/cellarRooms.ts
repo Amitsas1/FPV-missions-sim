@@ -1,0 +1,324 @@
+import type { Built } from './built';
+import { CELLAR, type Cellar } from './cellar';
+import type { Frame } from './frame';
+import { WELL, type Well, footOf, wellWalls } from './houseWell';
+import type { Rect } from './rects';
+import { type Finish, type P2, type P3, type RoomMesh, finish } from './rooms';
+import { Kit, type Opening, type Room, type Wall, archLine, skylight, spandrels } from './roomKit';
+import { HANDRAIL, RISER, TREAD, bulb, bulkhead, flight, pendant, railing } from './roomJoinery';
+
+/**
+ * The cellars under the houses: the foot of the stairs, arches into one big
+ * room, its vaults or beams, a door to the outside, and the open passage
+ * between stone walls that leads from there to the lower ground.
+ */
+
+const STONE = finish('ashlar', 0xf0e6d2);
+const ROUGH = finish('lime', 0xe9dfcb);
+const FLAGS = finish('flags', 0xe6dcc8);
+const BEAM = finish('wood', 0x6b4a30, 0.7);
+const STEEL = finish('iron', 0x5a3c30, 0.65);
+const IRON = finish('iron', 0x2a2a2b, 0.5);
+/** Underside of the ground floor's slab, and the top of a vault under it. */
+const SLAB = -0.25;
+const CROWN = SLAB - 0.06;
+/** How many boxes, one over the other, follow a vault's curve down each side. */
+const LAYERS = 10;
+
+const sorted = (p: number, q: number): [number, number] => [Math.min(p, q), Math.max(p, q)];
+
+export function buildCellar(k: Kit, c: Cellar, w: Well): void {
+  const { D } = k.f;
+  const t = CELLAR.wall;
+  const y0 = c.floor;
+  const b1 = w.back;
+  const b0 = b1 - CELLAR.depth;
+  const hall: Room = { a0: WELL.wall, a1: WELL.far, b0, b1, y0, y1: SLAB };
+  const room: Room = { a0: WELL.far + t, a1: c.a1, b0, b1, y0, y1: SLAB };
+  const arches = c.halls.map(([p, q, h]): Opening => ({ s: (p + q) / 2, w: q - p, y0, y1: y0 + h, rise: 0.5 }));
+  const door: Opening = { s: c.at, w: c.door, y0, y1: y0 + CELLAR.door.h, rise: CELLAR.door.rise };
+  /** The outside door's room, and what its wall has in it. */
+  const doorIn = c.side === 'R' || (c.side === 'B' && c.at > WELL.far) ? room : hall;
+  const doors = (r: Room, side: Wall): Opening[] => (r === doorIn && side === c.side ? [door] : []);
+  const walls = c.ceiling === 'timber' ? ROUGH : STONE;
+
+  // ---- the hall at the foot of the stairs ----
+  k.floor(hall, FLAGS);
+  k.ceiling(hall, ROUGH, [w.down]);
+  for (const side of ['F', 'B', 'L'] as const) k.wall(hall, side, walls, doors(hall, side));
+  k.wall(hall, 'R', walls, arches);
+  for (const o of arches) k.reveal(hall, 'R', o, t, STONE, FLAGS);
+  k.wallSolid({ s0: b0, s1: b1, t0: y0, t1: SLAB }, 'b', WELL.far, room.a0, arches);
+  // the hole in the ground floor: its edges, and rails round it
+  const d = w.down;
+  const edge = (p: P3, u: P3, n: P3): void => k.mesh.plane(p, u, [0, 0, -SLAB], n, ROUGH);
+  edge([d.s0, d.t0, SLAB], [d.s1 - d.s0, 0, 0], [0, 1, 0]);
+  edge([d.s0, d.t1, SLAB], [d.s1 - d.s0, 0, 0], [0, -1, 0]);
+  edge([d.s1, d.t0, SLAB], [0, d.t1 - d.t0, 0], [-1, 0, 0]);
+  wellWalls(k, w, SLAB, 0, walls);
+  const [near, far] = [w.side + 0.05, WELL.far + 0.05];
+  railing(k, [[near, w.gallery + 0.05, 0], [far, w.gallery + 0.05, 0], [far, w.start - 0.1, 0], [near, w.start - 0.1, 0]], 0.9, HANDRAIL);
+  stairsDown(k, c, w, b0);
+
+  // ---- the big room ----
+  k.floor(room, FLAGS);
+  const lamps: P2[] = [];
+  const long = room.a1 - room.a0;
+  const mid = (b0 + b1) / 2;
+  if (c.ceiling === 'barrel') {
+    const line = archLine(b1 - b0, VAULT.barrel, 24).map(([s, y]): P2 => [mid + s, CROWN - VAULT.barrel + y]);
+    barrel(k, room, line, walls);
+    for (const [side, o] of [['L', arches], ['R', doors(room, 'R')]] as const) underCurve(k, room, side, walls, o, line);
+    lamps.push([room.a0 + long * 0.28, mid], [room.a0 + long * 0.75, mid]);
+  } else if (c.ceiling === 'groin') {
+    groin(k, room, walls, ROUGH, (side) => (side === 'L' ? arches : doors(room, side)));
+    lamps.push([room.a0 + long * 0.25, mid], [room.a0 + long * 0.75, mid]);
+  } else {
+    for (const side of ['F', 'B', 'R'] as const) k.wall(room, side, walls, doors(room, side));
+    k.wall(room, 'L', walls, arches);
+    if (c.ceiling === 'timber') timbers(k, room);
+    else joists(k, room);
+    lamps.push([room.a0 + long * 0.3, mid + 0.1], [room.a0 + long * 0.75, mid + 0.1]);
+  }
+  for (const [a, b] of lamps) {
+    if (c.ceiling === 'timber' || c.ceiling === 'steel') caged(k, a, b, SLAB - 0.2);
+    else pendant(k, a, b, CROWN, 0.3, 14);
+  }
+  bulkhead(k, [2.4, b1, y0 + 1.95], [0, -1], 9);
+
+  // ---- round it all: the walls in the ground, and the floor ----
+  const out = c.a1 + t;
+  k.solid(0, out, b0 - t, D, y0 - 0.3, y0);
+  k.solid(0, out, b0 - t, b0, y0, SLAB);
+  k.wallSolid({ s0: 0, s1: out, t0: y0, t1: 0 }, 'a', b1, D, c.side === 'B' ? [door] : []);
+  k.wallSolid({ s0: b0, s1: b1, t0: y0, t1: 0 }, 'b', 0, t, c.side === 'L' ? [door] : []);
+  k.wallSolid({ s0: b0, s1: b1, t0: y0, t1: 0 }, 'b', c.a1, out, c.side === 'R' ? [door] : []);
+  k.reveal(doorIn, c.side, door, t, STONE, FLAGS);
+  skylight(k, doorIn, c.side, door, t);
+}
+
+/** How high the vaults rise. */
+const VAULT = { barrel: 1.25, groin: 1.05 };
+
+/** The long flight, a landing in the front corner, and three steps out into the hall. */
+function stairsDown(k: Kit, c: Cellar, w: Well, b0: number): void {
+  const y0 = c.floor;
+  const rise = -y0 / CELLAR.steps;
+  const foot = footOf(w);
+  const ly = y0 + WELL.foot * rise;
+  const [a0, a1] = [WELL.wall, w.side];
+  flight(k, { a: a0, b: foot, y: ly, base: y0, way: [0, 1], over: [1, 0], width: WELL.flight, steps: CELLAR.steps - WELL.foot, rise, going: WELL.going, open: 'far' }, TREAD, RISER, ROUGH);
+  k.mesh.plane([a0, b0, ly], [a1 - a0, 0, 0], [0, foot - b0, 0], [0, 0, 1], TREAD);
+  k.mesh.plane([a0, foot, y0], [a1 - a0, 0, 0], [0, 0, ly - y0 - 0.04], [0, 1, 0], ROUGH);
+  k.solid(a0, a1, b0, foot, y0, ly, true);
+  const end = a1 + (WELL.foot - 1) * WELL.going;
+  flight(k, { a: end, b: b0, y: y0, way: [-1, 0], over: [0, 1], width: foot - b0, steps: WELL.foot, rise, going: WELL.going, open: 'far' }, TREAD, RISER, ROUGH);
+  const e = a1 - 0.035;
+  railing(k, [[end - 0.03, foot - 0.035, y0 + rise], [e, foot - 0.035, ly + 0.02], [e, w.gallery - 0.02, 0]], 0.9, HANDRAIL);
+}
+
+/** One long vault over a room, along a; `line`: its curve across, [b, y]. */
+function barrel(k: Kit, r: Room, line: readonly P2[], f: Finish): void {
+  const parts = 6;
+  const mid = (r.b0 + r.b1) / 2;
+  k.wall(r, 'F', f, [], r.y0, line[0][1]);
+  k.wall(r, 'B', f, [], r.y0, line[0][1]);
+  k.mesh.sheet(
+    line.map(([b, y]): P3[] => Array.from({ length: parts + 1 }, (_, i): P3 => [r.a0 + ((r.a1 - r.a0) * i) / parts, b, y])),
+    (i) => [0, mid - line[i][0], -1],
+    f,
+  );
+  layers(line, (from, to, y, top) => {
+    k.solid(r.a0, r.a1, r.b0, from, y, top);
+    k.solid(r.a0, r.a1, to, r.b1, y, top);
+  });
+  k.solid(r.a0, r.a1, r.b0, r.b1, CROWN, SLAB);
+}
+
+/** Cuts what is outside a curve ([along, up], symmetrical) into boxes: the clear width is `from` to `to` between heights y and top. */
+function layers(line: readonly P2[], put: (from: number, to: number, y: number, top: number) => void): void {
+  const [spring, crown] = [line[0][1], Math.max(...line.map((p) => p[1]))];
+  const mid = (line[0][0] + line[line.length - 1][0]) / 2;
+  const at = (y: number): number => {
+    for (let i = 0; i + 1 < line.length; i++) {
+      const [[s0, h0], [s1, h1]] = [line[i], line[i + 1]];
+      if (h1 >= y - 1e-9 && h1 > h0) return s0 + ((s1 - s0) * Math.max(0, y - h0)) / (h1 - h0);
+    }
+    return mid;
+  };
+  // (thinner towards the top, where the curve runs flat)
+  const ys = Array.from({ length: LAYERS + 1 }, (_, i) => spring + (crown - spring) * Math.sin((Math.PI / 2) * (i / LAYERS)));
+  for (let i = 0; i < LAYERS; i++) {
+    const s = at((ys[i] + ys[i + 1]) / 2);
+    put(s, 2 * mid - s, ys[i], ys[i + 1]);
+  }
+}
+
+/** A wall of a vaulted room, up to the vault's curve ([along the wall, up]). */
+function underCurve(k: Kit, r: Room, w: Wall, f: Finish, openings: readonly Opening[], line: readonly P2[]): void {
+  const [s0, s1] = Kit.span(r, w);
+  const top = Math.max(...line.map((p) => p[1]));
+  const base = Math.max(line[0][1], ...openings.map((o) => o.y1));
+  const holes: Rect[] = [{ s0: 0, s1: s1 - s0, t0: base - r.y0, t1: top - r.y0 }];
+  const fill: P2[][] = [];
+  const own = ([s, y]: P2): P2 => [s - s0, y - r.y0];
+  for (const o of openings) {
+    holes.push({ s0: o.s - o.w / 2 - s0, s1: o.s + o.w / 2 - s0, t0: Math.max(0, o.y0 - r.y0), t1: o.y1 - r.y0 });
+    if (o.rise) for (const c of spandrels(o)) fill.push(c.map(([s, y]) => own([s + o.s, y + o.y1 - (o.rise as number)])));
+  }
+  for (let i = 0; i + 1 < line.length; i++) {
+    const [p, q] = [line[i], line[i + 1]];
+    if (Math.max(p[1], q[1]) <= base + 1e-6) continue;
+    // (where the curve crosses the base, the slice starts there)
+    const cut = (from: P2, to: P2): P2 => (from[1] >= base ? from : [from[0] + ((to[0] - from[0]) * (base - from[1])) / (to[1] - from[1]), base]);
+    const [a, b] = [cut(p, q), cut(q, p)];
+    const pts: P2[] = [[a[0], base], [b[0], base]];
+    if (b[1] > base + 1e-6) pts.push(b);
+    if (a[1] > base + 1e-6) pts.push(a);
+    fill.push(pts.map(own));
+  }
+  const u = Kit.along(w);
+  k.mesh.plane(k.on(r, w, s0, 0, r.y0), [u[0] * (s1 - s0), u[1] * (s1 - s0), 0], [0, 0, top - r.y0], Kit.into(w), f, { holes, fill, uv0: [s0, r.y0] });
+}
+
+/** Two bays of crossing vaults, a stone rib between them. */
+function groin(k: Kit, r: Room, f: Finish, vault: Finish, openings: (w: Wall) => Opening[]): void {
+  const rise = VAULT.groin;
+  const spring = CROWN - rise;
+  const n = 16;
+  const mid = (r.a0 + r.a1) / 2;
+  const [cb, hb] = [(r.b0 + r.b1) / 2, (r.b1 - r.b0) / 2];
+  const ha = (r.a1 - r.a0) / 4;
+  const angles = Array.from({ length: n + 1 }, (_, i) => -Math.PI / 2 + (Math.PI * i) / n);
+  const curve = (c: number, h: number): P2[] => angles.map((g): P2 => [c + h * Math.sin(g), spring + rise * Math.cos(g)]);
+  for (const ca of [r.a0 + ha, r.a1 - ha]) {
+    // each bay: four webs, straight across from the crossing's ridges to the walls
+    for (const e of [-1, 1]) {
+      k.mesh.sheet(
+        angles.map((g): P3[] => [0, 0.5, 1].map((q): P3 => [ca + ha * Math.sin(g), cb + e * hb * (Math.abs(Math.sin(g)) * (1 - q) + q), spring + rise * Math.cos(g)])),
+        (i) => [-Math.sin(angles[i]), 0, -Math.cos(angles[i]) - 0.05],
+        vault,
+      );
+      k.mesh.sheet(
+        angles.map((g): P3[] => [0, 0.5, 1].map((q): P3 => [ca + e * ha * (Math.abs(Math.sin(g)) * (1 - q) + q), cb + hb * Math.sin(g), spring + rise * Math.cos(g)])),
+        (i) => [0, -Math.sin(angles[i]), -Math.cos(angles[i]) - 0.05],
+        vault,
+      );
+    }
+    const bay: Room = { ...r, a0: ca - ha, a1: ca + ha };
+    for (const w of ['F', 'B'] as const) underCurve(k, bay, w, f, openings(w).filter((o) => o.s > bay.a0 && o.s < bay.a1), curve(ca, ha));
+    layers(curve(cb, hb), (from, to, y, top) => {
+      const g = Math.asin((to - cb) / hb);
+      const [l, m] = [ca - ha * Math.sin(g), ca + ha * Math.sin(g)];
+      for (const [p, q] of [[bay.a0, l], [m, bay.a1]]) for (const [s, z] of [[r.b0, from], [to, r.b1]]) k.solid(p, q, s, z, y, top);
+    });
+  }
+  for (const w of ['L', 'R'] as const) underCurve(k, r, w, f, openings(w), curve(cb, hb));
+  k.solid(r.a0, r.a1, r.b0, r.b1, CROWN, SLAB);
+  // the rib, on flat piers against the walls
+  const [wide, deep] = [0.36, 0.08];
+  const [p, q] = [mid - wide / 2, mid + wide / 2];
+  const under = angles.map((g): P2 => [cb + (hb - deep) * Math.sin(g), spring + (rise - deep) * Math.cos(g)]);
+  const over = curve(cb, hb);
+  k.mesh.sheet(under.map(([b, y]): P3[] => [[p, b, y], [q, b, y]]), (i) => [0, -Math.sin(angles[i]), -Math.cos(angles[i])], STONE);
+  for (const [a, e] of [[p, -1], [q, 1]] as const) k.mesh.sheet(under.map(([b, y], i): P3[] => [[a, b, y], [a, ...over[i]]]), () => [e, 0, 0], STONE);
+  for (const [b, e] of [[r.b0, 1], [r.b1, -1]] as const) {
+    const [z0, z1] = sorted(b, b + e * deep);
+    k.mesh.box(p, q, z0, z1, r.y0, spring, STONE, { layer: 'shell', skip: ['y0', 'y1', e > 0 ? 'b0' : 'b1'] });
+    k.solid(p, q, z0, z1, r.y0, spring);
+    // a moulded stone where the rib springs
+    k.mesh.box(p - 0.04, q + 0.04, ...sorted(b, b + e * (deep + 0.05)), spring - 0.11, spring, TREAD, { bevel: 0.02, layer: 'shell', skip: [e > 0 ? 'b0' : 'b1'] });
+  }
+  layers(under, (from, to, y, top) => {
+    k.solid(p, q, r.b0, from, y, top);
+    k.solid(p, q, to, r.b1, y, top);
+  });
+}
+
+/** Squared timbers a hand's width apart from the wall's plaster, carrying boards. */
+function timbers(k: Kit, r: Room): void {
+  k.mesh.plane([r.a0, r.b0, SLAB], [r.a1 - r.a0, 0, 0], [0, r.b1 - r.b0, 0], [0, 0, -1], finish('wood', 0x8a6a4a, 0.8), { turned: true });
+  const n = 6;
+  for (let i = 0; i < n; i++) {
+    const b = r.b0 + ((r.b1 - r.b0) * (i + 0.5)) / n;
+    k.mesh.box(r.a0, r.a1, b - 0.08, b + 0.08, SLAB - 0.18, SLAB, BEAM, { bevel: 0.012, layer: 'shell', skip: ['a0', 'a1', 'y1'] });
+    k.solid(r.a0, r.a1, b - 0.08, b + 0.08, SLAB - 0.18, SLAB);
+  }
+}
+
+/** Steel joists with shallow vaults of plastered brick between them, as they built around 1930. */
+function joists(k: Kit, r: Room): void {
+  const n = 7;
+  const step = (r.a1 - r.a0) / n;
+  const low = SLAB - 0.17;
+  const flange = 0.055;
+  for (let i = 0; i < n; i++) {
+    const [p, q] = [r.a0 + i * step + (i ? flange : 0), r.a0 + (i + 1) * step - (i < n - 1 ? flange : 0)];
+    const line = archLine(q - p, 0.12, 8).map(([s, y]): P2 => [(p + q) / 2 + s, low + 0.012 + y]);
+    k.mesh.sheet(line.map(([a, y]): P3[] => [0, 1, 2, 3].map((j): P3 => [a, r.b0 + ((r.b1 - r.b0) * j) / 3, y])), (j) => [(p + q) / 2 - line[j][0], 0, -1], ROUGH);
+    if (!i) continue;
+    const a = r.a0 + i * step;
+    k.mesh.box(a - flange, a + flange, r.b0, r.b1, low, low + 0.012, STEEL, { layer: 'shell', skip: ['b0', 'b1', 'y1'] });
+    k.solid(a - flange, a + flange, r.b0, r.b1, low, SLAB);
+  }
+  k.solid(r.a0, r.a1, r.b0, r.b1, SLAB - 0.08, SLAB);
+}
+
+/** A bulb in a wire cage, screwed to a beam. */
+function caged(k: Kit, a: number, b: number, y: number): void {
+  k.mesh.lathe(a, b, y - 0.05, [[0.05, 0], [0.055, 0.02], [0.05, 0.05]], IRON, 12);
+  bulb(k, a, b, y - 0.1, 11);
+  for (let i = 0; i < 4; i++) {
+    const [c, s] = [Math.cos((Math.PI * i) / 4), Math.sin((Math.PI * i) / 4)];
+    k.mesh.tube([[a + 0.045 * c, b + 0.045 * s, y - 0.05], [a + 0.06 * c, b + 0.06 * s, y - 0.12], [a, b, y - 0.2], [a - 0.06 * c, b - 0.06 * s, y - 0.12], [a - 0.045 * c, b - 0.045 * s, y - 0.05]], 0.004, IRON, 4, 'fit', false);
+  }
+  k.solid(a - 0.06, a + 0.06, b - 0.06, b + 0.06, y - 0.2, y);
+}
+
+/** The passage outside a cellar's door: open to the sky, between stone walls that step down with the ground. */
+export function cellarPassage(out: Built, f: Frame, c: Cellar, mesh: RoomMesh): void {
+  const k = new Kit(f, out, mesh);
+  const [half, t] = [CELLAR.passage / 2, CELLAR.wall];
+  // in its own coordinates: `d` out from the house, `s` along its wall
+  const P = (d: number, s: number): P2 => (c.side === 'R' ? [f.W + d, c.at + s] : c.side === 'L' ? [-d, c.at + s] : [c.at + s, f.D + d]);
+  const turn = (d: number, s: number): P2 => [P(d, s)[0] - P(0, 0)[0], P(d, s)[1] - P(0, 0)[1]];
+  const span = (d0: number, d1: number, s0: number, s1: number): [number, number, number, number] => {
+    const [p, q] = [P(d0, s0), P(d1, s1)];
+    return [...sorted(p[0], q[0]), ...sorted(p[1], q[1])];
+  };
+  const y = c.floor;
+  const L = c.passage;
+  const [way, side] = [turn(1, 0), turn(0, 1)];
+  const steps = c.steps ?? [];
+  const flat = steps.length ? steps[0][0] : L;
+  k.mesh.plane([...P(0, -half), y], [way[0] * flat, way[1] * flat, 0], [side[0] * 2 * half, side[1] * 2 * half, 0], [0, 0, 1], FLAGS);
+  k.solid(...span(0, L + CELLAR.apron, -half - t, half + t), y - 0.3, y);
+  steps.forEach(([d, top], i) => {
+    const before = i ? steps[i - 1][1] : y;
+    const end = i + 1 < steps.length ? steps[i + 1][0] : L + CELLAR.apron;
+    k.mesh.plane([...P(d, -half), before], [side[0] * 2 * half, side[1] * 2 * half, 0], [0, 0, top - before], [-way[0], -way[1], 0], RISER);
+    k.mesh.plane([...P(d - 0.02, -half), top], [way[0] * (end - d + 0.02), way[1] * (end - d + 0.02), 0], [side[0] * 2 * half, side[1] * 2 * half, 0], [0, 0, 1], TREAD);
+    k.solid(...span(d, L + CELLAR.apron, -half, half), y, top);
+  });
+  for (const [e, tops] of [[-1, c.tops.low], [1, c.tops.high]] as const) {
+    const [s0, s1] = [e * half, e * (half + t)];
+    const cope = 0.08;
+    const end = tops[tops.length - 1][0];
+    const high = tops[0][1] - cope;
+    const foot = y - 0.5;
+    // both faces: one plane each, cut down to the steps of the top
+    const above = tops.slice(1).map(([d1, top], i): Rect => ({ s0: tops[i][0], s1: d1, t0: top - cope - foot, t1: high - foot }));
+    for (const [s, q] of [[s0, -e], [s1, e]]) k.mesh.plane([...P(0, s), foot], [way[0] * end, way[1] * end, 0], [0, 0, high - foot], [side[0] * q, side[1] * q, 0], STONE, { holes: above });
+    let from = 0;
+    tops.forEach(([d1, top], i) => {
+      const next = tops[i + 1]?.[1] ?? foot;
+      if (top - cope - next > 0.01) k.mesh.plane([...P(d1, s0), next - cope], [side[0] * e * t, side[1] * e * t, 0], [0, 0, top - next], [way[0], way[1], 0], STONE);
+      k.mesh.box(...span(from, d1 + 0.035, s0 - e * 0.035, s1 + e * 0.035), top - cope, top, TREAD, { bevel: 0.012, layer: 'shell' });
+      k.solid(...span(from, d1, s0, s1), y - 1.5, top, true);
+      from = d1;
+    });
+    // a rail where one could fall in
+    const r = e * (half + t / 2);
+    railing(k, [[...P(0.05, r), tops[0][1]], [...P(tops[0][0] - 0.05, r), tops[0][1]]], 0.9, IRON);
+  }
+}
