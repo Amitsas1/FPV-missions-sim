@@ -34,12 +34,51 @@ interface Entry {
   triangles: number;
   low: number[];
   size: number;
-  wide: number;
-  place: number;
-  way: number;
-  side: number;
-  picture: number;
-  corners: number;
+  /** Where its numbers start. */
+  data: number;
+}
+
+/** Reads one shape's numbers, one after the other (tools/vehicles/squeeze.py wrote them: each as its step from the one before). */
+class Steps {
+  private at = 0;
+  constructor(private readonly from: Uint8Array) {}
+
+  /** `n` corners of `k` numbers of two bytes: all high bytes first, then all low ones. */
+  wide(n: number, k: number): Uint16Array {
+    const out = new Uint16Array(n * k);
+    for (let j = 0; j < k; j++) {
+      let v = 0;
+      for (let i = 0; i < n; i++) {
+        const z = (this.from[this.at + j * n + i] << 8) | this.from[this.at + (k + j) * n + i];
+        v = (v + ((z >>> 1) ^ -(z & 1))) & 65535;
+        out[i * k + j] = v;
+      }
+    }
+    this.at += 2 * n * k;
+    return out;
+  }
+
+  small(n: number, k: number): Uint8Array {
+    const out = new Uint8Array(n * k);
+    for (let j = 0; j < k; j++) {
+      let v = 0;
+      for (let i = 0; i < n; i++) out[i * k + j] = v = (v + this.from[this.at++]) & 255;
+    }
+    return out;
+  }
+
+  /** The triangles' corners: each says how far back it is from the next new one. */
+  corners(n: number, wide: boolean): Uint32Array | Uint16Array {
+    const out = wide ? new Uint32Array(n) : new Uint16Array(n);
+    let fresh = 0;
+    for (let i = 0; i < n; i++) {
+      const back = (this.from[this.at + i] << 8) | this.from[this.at + n + i];
+      out[i] = fresh - back;
+      if (back === 0) fresh++;
+    }
+    this.at += 2 * n;
+    return out;
+  }
 }
 
 export type Models = Map<string, THREE.BufferGeometry>;
@@ -59,10 +98,11 @@ export function readModels(buffer: ArrayBuffer): Models {
     const n = s.count;
     const wheel = s.name.includes('wheel');
     const onRoad = !/^(quad|delivery|parcel|driver)/.test(s.name);
-    const place = new Uint16Array(buffer, start + s.place, n * 3);
-    const way = new Int8Array(buffer, start + s.way, n * 2);
-    const side = new Uint8Array(buffer, start + s.side, n * 4);
-    const picture = new Uint16Array(buffer, start + s.picture, n * 2);
+    const numbers = new Steps(new Uint8Array(buffer, start + s.data));
+    const place = numbers.wide(n, 3);
+    const way = new Int8Array(numbers.small(n, 2).buffer);
+    const side = numbers.small(n, 4);
+    const picture = numbers.wide(n, 2);
     const position = new Float32Array(n * 3);
     const normal = new Float32Array(n * 3);
     const tint = new Uint8Array(n * 4);
@@ -93,8 +133,7 @@ export function readModels(buffer: ArrayBuffer): Models {
     g.setAttribute('tint', new THREE.BufferAttribute(tint, 4, true));
     g.setAttribute('finish', new THREE.BufferAttribute(finish, 4, true));
     g.setAttribute('mark', new THREE.BufferAttribute(mark, 4, true));
-    const corners = s.wide ? new Uint32Array(buffer, start + s.corners, s.triangles * 3) : new Uint16Array(buffer, start + s.corners, s.triangles * 3);
-    g.setIndex(new THREE.BufferAttribute(corners.slice(), 1));
+    g.setIndex(new THREE.BufferAttribute(numbers.corners(s.triangles * 3, n > 65535), 1));
     models.set(s.name, g);
   }
   return models;
