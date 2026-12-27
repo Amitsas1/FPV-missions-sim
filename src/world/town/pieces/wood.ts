@@ -276,8 +276,8 @@ function rakweh(m: RoomMesh, x: number, z: number, y: number, turn: number, f: F
 }
 
 /** Something round: an orange, a knob of wood. */
-function ball(m: RoomMesh, x: number, z: number, y: number, r: number, f: Finish, sides = 8): void {
-  spin(m, [x, z, y], UP, [[0, 0], [r * 0.72, r * 0.28], [r, r], [r * 0.72, r * 1.7], [0, r * 1.92]], f, sides);
+function ball(m: RoomMesh, x: number, z: number, y: number, r: number, f: Finish, sides = 11): void {
+  spin(m, [x, z, y], UP, [[0, 0], [0.52, 0.13], [0.88, 0.5], [1, 0.98], [0.87, 1.46], [0.5, 1.82], [0, 1.94]].map(([a, b]): P2 => [a * r, b * r]), f, sides);
 }
 
 /** A turned knob on a front at `z`. */
@@ -606,10 +606,10 @@ const diningTable: Maker = (p) => {
   // the bowl, a little off the middle
   const [bx, bz] = [w * 0.46, d * 0.5];
   const blue = finish('smooth', 0x46688c, 0.18);
-  spin(m, [bx, bz, h + 0.005], UP, [[0.05, 0], [0.1, 0.03], [0.142, 0.085], [0.147, 0.093]], blue, 14);
-  spin(m, [bx, bz, h + 0.005], UP, [[0.147, 0.093], [0.095, 0.04], [0, 0.026]], CHINA, 14);
+  spin(m, [bx, bz, h + 0.005], UP, [[0.05, 0], [0.1, 0.03], [0.142, 0.085], [0.147, 0.093]], blue, 20);
+  spin(m, [bx, bz, h + 0.005], UP, [[0.147, 0.093], [0.095, 0.04], [0, 0.026]], CHINA, 20);
   const orange = finish('smooth', 0xc97a30, 0.55);
-  for (const [x, z, y, k] of [[-0.052, 0.022, 0.036, 0], [0.043, 0.042, 0.036, 0], [0.02, -0.05, 0.036, 1], [0.01, 0.0, 0.088, 0]]) ball(m, bx + x, bz + z, h + y, 0.037, k ? finish('smooth', 0xb9542c, 0.5) : orange, 8);
+  for (const [x, z, y, k] of [[-0.054, 0.03, 0.044, 0], [0.036, 0.054, 0.044, 0], [0.058, -0.03, 0.044, 1], [-0.022, -0.056, 0.044, 0], [0.002, 0.002, 0.092, 0]]) ball(m, bx + x, bz + z, h + y, 0.039, k ? finish('smooth', 0xb9542c, 0.5) : orange);
   solid(0, w, 0, d, h - t - 0.09, h);
   hitLegs(p, a, leg, h - t - 0.09);
   solid(bx - 0.13, bx + 0.13, bz - 0.13, bz + 0.13, h, h + 0.1);
@@ -826,17 +826,25 @@ const lowTable: Maker = ({ m, w, d, h, solid }) => {
 };
 // ---- desk, cupboards, shelves -------------------------------------------------------
 
-/** A writing desk: drawers on the right (one not quite shut), a leather top, a lamp and somebody's papers. */
-const desk: Maker = ({ m, w, d, h, solid }) => {
+/** The desks: their wood, their leather, the lamp, the ledger, and the drawer left open. */
+const DESKS = [
+  { wood: WALNUT, leather: 0x46543f, lamp: 0x3e5f4c, ledger: 0x6b2f2a, open: 2 },
+  { wood: OAK, leather: 0x5c3a30, lamp: 0x8a3a30, ledger: 0x33475a, open: 3 },
+  { wood: finish('wood', 0x7a5a44), leather: 0x38424c, lamp: 0xd6cdb4, ledger: 0x4d5a3c, open: -1 },
+];
+
+/** A writing desk: drawers on the right (one perhaps not quite shut), a leather top, a lamp and somebody's papers. kind: which of DESKS. */
+const desk: Maker = ({ m, w, d, h, kind, solid }) => {
   const [t, over] = [0.028, 0.018];
-  const f = WALNUT;
+  const look = DESKS[kind % DESKS.length];
+  const f = look.wood;
   const px = Math.max(0.34, w * 0.27);
   const [x0, x1, zf] = [w - over - px, w - over, d - over];
   block(m, 0, w, 0, d, h - t, h - 0.005, f, { skip: ['y1'] });
   lip(m, 0, w, 0, d, h, 0.005, f);
   // the leather is let into the top, level with it: any lower and its far edge would be an open slit
   const [ax, az] = [0.11, 0.08];
-  const leather = finish('smooth', 0x46543f, 0.52);
+  const leather = finish('smooth', look.leather, 0.52);
   m.plane([0.005, d - 0.005, h], [w - 0.01, 0, 0], [0, 0.01 - d, 0], UP, f, { layer: 'fit', holes: [{ s0: ax, s1: w - 0.01 - ax, t0: az, t1: d - 0.01 - az }] });
   const [lx0, lx1, lz0, lz1] = [ax + 0.005, w - ax - 0.005, az + 0.005, d - az - 0.005];
   m.plane([lx0, lz1, h], [lx1 - lx0, 0, 0], [0, lz0 - lz1, 0], UP, leather, { layer: 'fit' });
@@ -850,10 +858,10 @@ const desk: Maker = ({ m, w, d, h, solid }) => {
   const holes = Array.from({ length: n }, (_, i) => [x0 + 0.022, x1 - 0.022, bottom + 0.02 + i * each, bottom + 0.02 + (i + 1) * each - 0.012]);
   face(m, x0, x1, bottom, top, zf, f, holes);
   holes.forEach(([a0, a1, b0, b1], i) => {
-    const out = i === 2 ? 0.045 : 0.003;
+    const out = i === look.open ? 0.045 : 0.003;
     const g = 0.003;
     slab(m, a0 + g, a1 - g, b0 + g, b1 - g, zf + out, f);
-    if (i === 2) {
+    if (i === look.open) {
       // (what shows of an open drawer: its sides and a dark inside)
       for (const [x, o] of [[a0 + g, -1], [a1 - g, 1]]) m.plane([x, zf - 0.01, b0 + g], [0, out + 0.005, 0], [0, 0, b1 - b0 - 2 * g], [o, 0, 0], PINE, { layer: 'fit' });
       m.plane([a0 + g, zf - 0.01, b1 - 0.02], [a1 - a0 - 2 * g, 0, 0], [0, out, 0], UP, DARK, { layer: 'fit' });
@@ -868,9 +876,9 @@ const desk: Maker = ({ m, w, d, h, solid }) => {
   board(m, over + 0.08, x0 - 0.045, ky + 0.012, top - 0.012, zf - 0.009, DARK, { loose: true });
   slab(m, over + 0.083, x0 - 0.048, ky + 0.015, top - 0.015, zf - 0.004, f);
   for (const x of [0.32, 0.68]) knob(m, over + 0.035 + (x0 - over - 0.035) * x, (ky + top) / 2, zf - 0.004, 0.011, BRASS);
-  // the lamp: green enamel on a brass arm
+  // the lamp: enamel on a brass arm
   const [lx, lz] = [w * 0.16, d * 0.32];
-  const enamel = finish('smooth', 0x3e5f4c, 0.22);
+  const enamel = finish('smooth', look.lamp, 0.22);
   spin(m, [lx, lz, h], UP, [[0.085, 0], [0.085, 0.012], [0.06, 0.024], [0, 0.028]], enamel, 14);
   m.tube([[lx, lz, h + 0.02], [lx, lz, h + 0.27], [lx + 0.009, lz + 0.008, h + 0.32], [lx + 0.032, lz + 0.029, h + 0.357], [lx + 0.062, lz + 0.056, h + 0.377], [lx + 0.095, lz + 0.086, h + 0.384]], 0.007, BRASS, 6, 'fit', false);
   const axis = unit([0.42, 0.38, -0.82]);
@@ -884,7 +892,7 @@ const desk: Maker = ({ m, w, d, h, solid }) => {
   };
   sheet(w * 0.44, d * 0.62, h + 0.003, 0.12, 0xd8d2c4);
   sheet(w * 0.45, d * 0.66, h + 0.007, -0.1, 0xffffff);
-  const cover = finish('cloth', 0x6b2f2a, 0.7);
+  const cover = finish('cloth', look.ledger, 0.7);
   const [bx, bz] = [w * 0.62, d * 0.3];
   block(m, bx, bx + 0.19, bz, bz + 0.26, h, h + 0.03, cover, { bevel: 0.003, skip: ['y0', 'a1'] });
   block(m, bx + 0.004, bx + 0.186, bz + 0.004, bz + 0.264, h + 0.005, h + 0.025, PAPER, { skip: ['y0', 'y1', 'a0', 'b0'] });
@@ -1075,10 +1083,19 @@ const plateDresser: Maker = ({ m, w, d, h, solid }) => {
   solid(w * 0.84 - 0.08, w * 0.84 + 0.08, d * 0.42 - 0.08, d * 0.42 + 0.08, low, low + 0.21);
 };
 
-/** A walnut wardrobe: three doors, an oval mirror in the middle one, a suitcase on top (kind 1: none, and taller). */
+/** The wardrobes: the wood, and the panels in it. */
+const WARDROBES = [
+  [finish('wood', 0x987050, 0.3), finish('wood', 0xb08860, 0.26)],
+  [finish('wood', 0x7f9184, 0.5), finish('wood', 0x95a596, 0.5)],
+  [finish('wood', 0x6f4a35, 0.28), finish('wood', 0x855a3e, 0.24)],
+];
+
+/**
+ * A wardrobe of three doors. kind 0: walnut, an oval mirror in the middle door and a suitcase on top; 1: the same,
+ * taller, nothing on top; 2: painted green, plain doors, hat boxes; 3: dark, with the mirror, and blankets put away on top.
+ */
 const wardrobe: Maker = ({ m, w, d, h, kind, solid }) => {
-  const f = finish('wood', 0x987050, 0.3);
-  const veneer = finish('wood', 0xb08860, 0.26);
+  const [f, veneer] = WARDROBES[Math.max(0, kind - 1)];
   const tall = kind === 1 ? h : h - 0.19;
   const [base, crown, x0, x1, zf] = [0.1, 0.1, 0.03, w - 0.03, d - 0.035];
   block(m, x0, x1, 0, zf, base, tall - crown, f, { skip: ['y0', 'y1', 'b0', 'b1'] });
@@ -1098,7 +1115,7 @@ const wardrobe: Maker = ({ m, w, d, h, kind, solid }) => {
   const g = 0.002;
   const z = zf + 0.006;
   spans.forEach(([a0, a1], i) => {
-    const mirror = n === 3 ? i === 1 : i === 0;
+    const mirror = kind !== 2 && (n === 3 ? i === 1 : i === 0);
     if (!mirror) {
       // a small panel over a tall one
       door(m, a0 + g, a1 - g, y0 + g, y1 - g, z, f, { stile: 0.06, panel: veneer, raised: 0.03, rail: y0 + (y1 - y0) * 0.68 });
@@ -1126,6 +1143,28 @@ const wardrobe: Maker = ({ m, w, d, h, kind, solid }) => {
   m.plane([x0 - 0.029, 0, tall], [x1 - x0 + 0.058, 0, 0], [0, zf + 0.029, 0], UP, f, { layer: 'fit' });
   solid(0, w, 0, d - 0.01, 0, tall);
   if (kind === 1) return;
+  if (kind === 2) {
+    // two hat boxes, a ribbon round the big one
+    for (const [x, r, high, c, band] of [[w * 0.36, 0.17, 0.15, 0xb9a68c, 0x7a3f3a], [w * 0.66, 0.135, 0.125, 0x5d6f7c, 0xc9bda2]]) {
+      const [card, ribbon] = [finish('cloth', c, 0.7), finish('cloth', band, 0.6)];
+      spin(m, [x, 0.25, tall], UP, [[r - 0.006, 0.002], [r - 0.006, high - 0.045]], card, 20);
+      spin(m, [x, 0.25, tall], UP, [[r, high - 0.045], [r, high - 0.004], [r - 0.004, high], [0, high]], ribbon, 20);
+      solid(x - r * 0.9, x + r * 0.9, 0.25 - r * 0.9, 0.25 + r * 0.9, tall, tall + high);
+    }
+    return;
+  }
+  if (kind === 3) {
+    // blankets folded away for the summer
+    let y = tall + 0.002;
+    for (const [c, t, inset] of [[0x8d5a48, 0.055, 0], [0xb9ab8c, 0.05, 0.012], [0x5f6f78, 0.045, 0.02]]) {
+      const [a0, a1] = [w * 0.3 + inset, w * 0.3 + 0.62 - inset];
+      const wool = finish('cloth', c, 0.9);
+      for (const k of [0, 1]) block(m, a0 + k * 0.006, a1, 0.06, 0.45 - inset, y + (k * t) / 2, y + ((k + 1) * t) / 2 - 0.002, wool, { bevel: t * 0.22, skip: ['y0'] });
+      y += t;
+    }
+    solid(w * 0.3, w * 0.3 + 0.62, 0.06, 0.45, tall, y);
+    return;
+  }
   // the suitcase: pasteboard and leather corners, a coat of dust
   const [cx0, cx1, cz0, cz1, ch] = [w * 0.36, w * 0.36 + 0.62, 0.08, 0.46, 0.17];
   const card = finish('cloth', 0x8a5f3e, 0.75);
@@ -1141,9 +1180,10 @@ const wardrobe: Maker = ({ m, w, d, h, kind, solid }) => {
   solid(cx0, cx1, cz0, cz1, tall, tall + ch);
 };
 
-/** Bookshelves over a pair of cupboard doors: books that are read, a radio, a vase. */
-const bookcase: Maker = ({ m, w, d, h, solid }) => {
-  const f = finish('wood', 0xa67e58, 0.4);
+/** Bookshelves over a pair of cupboard doors: books that are read, a radio, a vase. kind 1: darker, other books, and more of them where the radio was. */
+const bookcase: Maker = ({ m, w, d, h, kind, solid }) => {
+  const f = finish('wood', kind ? 0x855c42 : 0xa67e58, 0.4);
+  const read = (books: readonly number[]): number[] => books.map((k) => (kind ? 24 - k : k));
   const [low, base, s, crown] = [0.5, 0.075, 0.024, 0.05];
   const back = finish('wood', 0x8a6848, 0.7);
   block(m, 0.012, w - 0.012, 0, d - 0.03, 0, base, DEEP, { skip: ['y0', 'y1', 'b0'] });
@@ -1169,26 +1209,29 @@ const bookcase: Maker = ({ m, w, d, h, solid }) => {
   // the books, by hand
   const [z, deep, most] = [zu - 0.03, 0.2, each - 0.055];
   const [a, b] = [s + 0.004, w - s - 0.004];
-  row(m, a, w * 0.52, y[0], z, deep, most, [1, 4, 0, 5, 6, 2, 17, 3, 7, 8]);
-  // the radio: brown bakelite, its dial and a cloth front
-  const bake = finish('smooth', 0x5a3524, 0.2);
-  const [rx0, rx1, rz] = [w * 0.56, w * 0.56 + Math.min(0.34, w * 0.4), z];
-  block(m, rx0, rx1, rz - 0.15, rz, y[0], y[0] + 0.21, bake, { bevel: 0.014, skip: ['y0'] });
-  slopes(m, rx0 + 0.025, rx1 - 0.025, y[0] + 0.085, y[0] + 0.185, rz + 0.001, 0.006, -0.006 + 0.012, bake);
-  board(m, rx0 + 0.031, rx1 - 0.031, y[0] + 0.091, y[0] + 0.179, rz + 0.007, finish('cloth', 0xb59a6a));
-  lay(m, [rx0 + 0.03, rz + 0.004, y[0] + 0.032], [rx1 - rx0 - 0.06, 0, 0], [0, 0, 0.042], home('dial', [0.1, 0, 0.9, 1], 0.2));
-  for (const x of [rx0 + 0.045, rx1 - 0.045]) spin(m, [x, rz, y[0] + 0.018], FRONT, [[0.011, 0.002], [0.01, 0.018], [0, 0.019]], IVORY, 8);
+  row(m, a, w * 0.52, y[0], z, deep, most, read([1, 4, 0, 5, 6, 2, 17, 3, 7, 8]));
+  if (kind) pile(m, w * 0.62, y[0], z, read([0, 20, 4, 6]), Math.min(0.26, w * 0.3));
+  else {
+    // the radio: brown bakelite, its dial and a cloth front
+    const bake = finish('smooth', 0x5a3524, 0.2);
+    const [rx0, rx1, rz] = [w * 0.56, w * 0.56 + Math.min(0.34, w * 0.4), z];
+    block(m, rx0, rx1, rz - 0.15, rz, y[0], y[0] + 0.21, bake, { bevel: 0.014, skip: ['y0'] });
+    slopes(m, rx0 + 0.025, rx1 - 0.025, y[0] + 0.085, y[0] + 0.185, rz + 0.001, 0.006, -0.006 + 0.012, bake);
+    board(m, rx0 + 0.031, rx1 - 0.031, y[0] + 0.091, y[0] + 0.179, rz + 0.007, finish('cloth', 0xb59a6a));
+    lay(m, [rx0 + 0.03, rz + 0.004, y[0] + 0.032], [rx1 - rx0 - 0.06, 0, 0], [0, 0, 0.042], home('dial', [0.1, 0, 0.9, 1], 0.2));
+    for (const x of [rx0 + 0.045, rx1 - 0.045]) spin(m, [x, rz, y[0] + 0.018], FRONT, [[0.011, 0.002], [0.01, 0.018], [0, 0.019]], IVORY, 8);
+  }
   // second shelf: a run of novels, a gap, one fallen against the rest, three in a pile
-  const last = row(m, a, w * 0.52, y[1], z, deep, most, [9, 11, 8, 12, 18, 19, 10, 13, 20, 14, 16, 21]);
+  const last = row(m, a, w * 0.52, y[1], z, deep, most, read([9, 11, 8, 12, 18, 19, 10, 13, 20, 14, 16, 21]));
   book(m, last + 0.002, y[1], z - 0.004, deep, most * 0.8, 15, [true, true], 0.2);
-  pile(m, w * 0.69, y[1], z, [5, 12, 3], Math.min(0.24, b - w * 0.69 - 0.02));
+  pile(m, w * 0.69, y[1], z, read([5, 12, 3]), Math.min(0.24, b - w * 0.69 - 0.02));
   // third: the vase between two rows
-  row(m, a, w * 0.38, y[2], z, deep, most, [3, 0, 2, 14, 17, 11]);
-  row(m, w * 0.62, b, y[2], z, deep, most, [13, 16, 8, 23, 24, 10, 9, 19, 12]);
-  spin(m, [w * 0.5, z - 0.09, y[2]], UP, [[0.034, 0], [0.06, 0.055], [0.064, 0.095], [0.04, 0.15], [0.026, 0.185], [0.034, 0.205], [0.026, 0.205], [0.02, 0.18]], finish('smooth', 0x3f6f78, 0.16), 14);
+  row(m, a, w * 0.38, y[2], z, deep, most, read([3, 0, 2, 14, 17, 11]));
+  row(m, w * 0.62, b, y[2], z, deep, most, read([13, 16, 8, 23, 24, 10, 9, 19, 12]));
+  spin(m, [w * 0.5, z - 0.09, y[2]], UP, [[0.034, 0], [0.06, 0.055], [0.064, 0.095], [0.04, 0.15], [0.026, 0.185], [0.034, 0.205], [0.026, 0.205], [0.02, 0.18]], finish('smooth', kind ? 0x8c4a36 : 0x3f6f78, 0.16), 14);
   // the top: the big ones, and a pile of papers
-  pile(m, a + 0.02, y[3], z, [0, 7, 18], Math.min(0.27, w * 0.27));
-  row(m, w * 0.36, w * 0.8, y[3], z, deep, most, [6, 5, 1, 21, 20, 15, 2, 4, 9, 22]);
+  pile(m, a + 0.02, y[3], z, read([0, 7, 18]), Math.min(0.27, w * 0.27));
+  row(m, w * 0.36, w * 0.8, y[3], z, deep, most, read([6, 5, 1, 21, 20, 15, 2, 4, 9, 22]));
   solid(0, w, 0, d, 0, low);
   for (const x of [0, w - s]) solid(x, x + s, 0, zu, low, h);
   for (const q of [...y.slice(1), h - 0.02]) solid(s, w - s, 0, zu, q - 0.022, q);
@@ -1770,8 +1813,8 @@ const wallClock: Maker = ({ m, w, d, h, solid }) => {
   solid(cx - w * 0.2, cx + w * 0.2, 0, zf, y1 + 0.03, h - 0.02);
 };
 
-/** Four brass hooks on a board: a coat on one and a straw hat on another. The coat hangs about a metre below the board. */
-const coatHooks: Maker = ({ m, w, d, h, solid }) => {
+/** Four brass hooks on a board: a coat on one and a straw hat on another (kind 1: a navy coat, a felt hat). The coat hangs about a metre below the board. */
+const coatHooks: Maker = ({ m, w, d, h, kind, solid }) => {
   const f = finish('wood', 0x92683f, 0.36);
   const [y0, y1, t] = [h * 0.42, h - 0.02, 0.018];
   block(m, 0, w, 0, t, y0, y1, f, { bevel: 0.005, skip: ['b0'] });
@@ -1788,7 +1831,7 @@ const coatHooks: Maker = ({ m, w, d, h, solid }) => {
     spin(m, [x, t + 0.066, y + 0.04], UP, [[0, 0], [0.0095, 0.008], [0, 0.018]], BRASS, 6);
   }
   // the coat, hung by the loop in its collar: bunched at the neck, the shoulders fallen, the skirt in folds
-  const wool = finish('cloth', 0x7d7462);
+  const wool = finish('cloth', kind ? 0x3c4656 : 0x7d7462);
   const [cx, neck] = [at(1), y + 0.022];
   // (down from the neck, half its width, how far it stands off the wall, how deep its folds are, how far the shoulders droop)
   const falls = [[0.004, 0.034, 0.07, 0, 0.006], [0.035, 0.07, 0.084, 0.002, 0.018], [0.075, 0.122, 0.09, 0.003, 0.05], [0.18, 0.15, 0.094, 0.006, 0.03], [0.4, 0.147, 0.094, 0.011, 0], [0.68, 0.162, 0.095, 0.016, 0], [0.95, 0.186, 0.096, 0.021, 0]];
@@ -1814,15 +1857,131 @@ const coatHooks: Maker = ({ m, w, d, h, solid }) => {
   }
   for (const q of [0.39, 0.52, 0.65]) spin(m, [cx + 0.03 + q * 0.025, 0.1, neck - q], FRONT, [[0.011, 0], [0.01, 0.004], [0, 0.006]], DARK, 7);
   // the hat, its crown to the room
-  const straw = finish('cloth', 0xd0b47e);
+  const straw = finish('cloth', kind ? 0x6d655a : 0xd0b47e);
   const axis = unit([0.06, 1, 0.12]);
   const c: P3 = [at(3) - 0.006, 0.03, y - 0.08];
   spin(m, c, axis, [[0.141, 0.018], [0.09, 0.006], [0.083, 0.032]], straw, 16);
   spin(m, c, axis, [[0.0835, 0.032], [0.076, 0.078], [0.052, 0.09], [0, 0.082]], straw, 16);
-  spin(m, c, axis, [[0.0915, 0.009], [0.0865, 0.034]], finish('cloth', 0x5a3230), 16);
+  spin(m, c, axis, [[0.0915, 0.009], [0.0865, 0.034]], finish('cloth', kind ? 0x2c2a28 : 0x5a3230), 16);
   solid(0, w, 0, d * 0.6, y0 - 0.02, h);
   solid(cx - 0.18, cx + 0.2, 0, 0.12, neck - 0.95, neck - 0.08);
   solid(at(3) - 0.13, at(3) + 0.12, 0, 0.11, y - 0.2, y + 0.04);
+};
+
+/** A bunch of flowers in a vase: `n` heads on stems that lean out, a few leaves under them. */
+function bunch(m: RoomMesh, x: number, z: number, y: number, vase: Finish, heads: readonly number[], n: number): void {
+  spin(m, [x, z, y], UP, [[0.036, 0], [0.056, 0.045], [0.058, 0.08], [0.036, 0.13], [0.028, 0.15], [0.04, 0.175], [0.032, 0.17], [0.022, 0.15]], vase, 14);
+  const green = finish('smooth', 0x4c6138, 0.7);
+  for (let i = 0; i < n; i++) {
+    const [turn, out] = [i * 2.4, 0.035 + 0.075 * Math.sqrt(i / n)];
+    const [c, s] = [Math.cos(turn), Math.sin(turn)];
+    const top: P3 = [x + c * out, z + s * out * 0.8, y + 0.335 - out * 0.75 + (i % 3) * 0.012];
+    const root: P3 = [x + c * 0.012, z + s * 0.012, y + 0.165];
+    m.tube([root, [(root[0] + top[0]) / 2 + c * 0.004, (root[1] + top[1]) / 2, (root[2] + top[2]) / 2 + 0.015], top], 0.0022, green, 3, 'fit', false);
+    // petals in two rings round a dark eye
+    const axis = unit([c * 0.7, s * 0.7 + 0.35, 1]);
+    const r = 0.024 + (i % 3) * 0.003;
+    const bloom = finish('smooth', heads[i % heads.length], 0.8);
+    spin(m, top, axis, [[0.004, -0.012], [r * 0.8, -0.003], [r, 0.008], [r * 0.7, 0.007], [r * 0.62, 0.016], [0.007, 0.012]], bloom, 8, { flat: true });
+    spin(m, add(top, axis, 0.012), axis, [[0.007, 0], [0, 0.004]], finish('smooth', 0x8a6a2a, 0.9), 6);
+    if (i % 2) continue;
+    const leaf: P3 = add(root, unit([c, s, 0.75]), 0.1);
+    const side: P3 = [-s * 0.016, c * 0.016, 0];
+    m.face([root, add([(root[0] + leaf[0]) / 2, (root[1] + leaf[1]) / 2, (root[2] + leaf[2]) / 2 + 0.012], side), leaf, add([(root[0] + leaf[0]) / 2, (root[1] + leaf[1]) / 2, (root[2] + leaf[2]) / 2 + 0.012], side, -1)], unit([-c * 0.5, -s * 0.5, 1]), green, [[0, 0], [0.05, 0.01], [0.1, 0], [0.05, -0.01]], 'fit');
+  }
+}
+
+/** An oil lamp for when the lights go out: a glass chimney on a brass bowl. */
+function oilLamp(m: RoomMesh, x: number, z: number, y: number): void {
+  spin(m, [x, z, y], UP, [[0.052, 0], [0.05, 0.012], [0.018, 0.03], [0.018, 0.045], [0.056, 0.075], [0.058, 0.1], [0.026, 0.125], [0.026, 0.15], [0.034, 0.155]], BRASS, 14);
+  spin(m, [x, z, y], UP, [[0.03, 0.155], [0.042, 0.178], [0.045, 0.2], [0.038, 0.23], [0.026, 0.255], [0.021, 0.28], [0.021, 0.32]], finish('smooth', 0xaab4ac, 0.06), 12);
+  spin(m, [x + 0.026, z, y + 0.14], RIGHT, [[0.004, 0], [0.004, 0.018], [0.011, 0.018], [0.011, 0.023], [0, 0.023]], BRASS, 8);
+}
+
+/** What stands on a sideboard or a chest, about 1.1 m long. kind 0: flowers on a doily between photographs; 1: a coffee tray and an oil lamp; 2: a wireless, a photograph and a bowl of oranges. */
+const sideTop: Maker = ({ m, w, d, kind, solid }) => {
+  const z = d * 0.5;
+  const keep = (x: number, r: number, h: number, deep = r): void => solid(x - r, x + r, z - deep, z + deep, 0, h);
+  if (kind === 0) {
+    doily(m, w * 0.5, z, 0, 0.16);
+    bunch(m, w * 0.5, z, 0.004, finish('smooth', 0x3c5f86, 0.12), [0xc9867a, 0xe3d3b4, 0xa8433c], 11);
+    standing(m, w * 0.17, z, 0, 0.2, 0.25, 'cedar', GILT);
+    standing(m, w * 0.83, z - 0.02, 0, 0.24, 0.19, 'bridge', WALNUT);
+    standing(m, w * 0.72, z + 0.09, 0, 0.11, 0.14, 'flowers', NICKEL);
+    keep(w * 0.5, 0.06, 0.18);
+    keep(w * 0.5, 0.12, 0.33, 0.1);
+    keep(w * 0.17, 0.1, 0.24, 0.05);
+    keep(w * 0.83, 0.12, 0.18, 0.05);
+  } else if (kind === 1) {
+    // a round copper tray, the pot and four cups on it
+    const x = w * 0.36;
+    spin(m, [x, z, 0], UP, [[0.15, 0], [0.175, 0.016], [0.17, 0.016], [0.148, 0.004], [0, 0.004]], COPPER, 24);
+    rakweh(m, x - 0.03, z - 0.05, 0.004, 2.7);
+    for (const [a, b] of [[0.07, -0.05], [0.09, 0.03], [0.01, 0.07], [-0.07, 0.05]]) finjan(m, x + a, z + b, 0.004);
+    doily(m, w * 0.78, z, 0, 0.13);
+    oilLamp(m, w * 0.78, z, 0.004);
+    keep(x, 0.17, 0.06);
+    keep(x - 0.03, 0.06, 0.12);
+    keep(w * 0.78, 0.058, 0.32);
+  } else {
+    // a wireless in a walnut case, its dial lit by the window and a cloth front
+    const [x0, x1, deep, high] = [w * 0.06, w * 0.06 + 0.42, 0.2, 0.26];
+    const f = finish('wood', 0x7d5236, 0.22);
+    block(m, x0, x1, z - deep / 2, z + deep / 2, 0.008, high, f, { bevel: 0.016, skip: ['y0'] });
+    board(m, x0 + 0.03, x1 - 0.03, 0.09, high - 0.03, z + deep / 2 + 0.002, finish('cloth', 0xb79e70));
+    lay(m, [x0 + 0.075, z + deep / 2 + 0.003, 0.03], [x1 - x0 - 0.15, 0, 0], [0, 0, 0.048], home('dial', [0.05, 0, 0.95, 1], 0.2));
+    for (const x of [x0 + 0.045, x1 - 0.045]) spin(m, [x, z + deep / 2, 0.053], FRONT, [[0.019, 0], [0.017, 0.016], [0, 0.017]], IVORY, 12);
+    standing(m, w * 0.6, z, 0, 0.19, 0.24, 'ship', GILT);
+    // oranges in a blue bowl
+    const [x, r] = [w * 0.84, 0.125];
+    spin(m, [x, z, 0], UP, [[0.05, 0], [0.052, 0.01], [0.095, 0.032], [r, 0.078], [r - 0.006, 0.078], [0.09, 0.04], [0, 0.03]], finish('smooth', 0x5d7f93, 0.14), 18);
+    const peel = finish('smooth', 0xd0802c, 0.5);
+    for (const [a, b, y] of [[0.05, 0.02, 0.045], [-0.03, 0.05, 0.045], [-0.045, -0.035, 0.045], [0.035, -0.055, 0.047], [0.002, 0.0, 0.1]]) ball(m, x + a, z + b, y, 0.036, peel);
+    solid(x0, x1, z - deep / 2, z + deep / 2 + 0.015, 0, high);
+    keep(w * 0.6, 0.095, 0.23, 0.05);
+    keep(x, 0.11, 0.13);
+  }
+};
+
+/** What lies by a bed: a small lamp with a cloth shade, and by kind 0: a book and a glass; 1: an alarm clock; 2: prayer beads on a book. */
+const bedside: Maker = ({ m, w, d, h, kind, solid }) => {
+  const [x, z] = [w * 0.38, d * 0.36];
+  const foot = [BRASS, finish('smooth', 0x7a3f36, 0.16), finish('smooth', 0x45606a, 0.16)][kind % 3];
+  spin(m, [x, z, 0], UP, [[0.055, 0], [0.055, 0.01], [0.022, 0.025], [0.034, 0.055], [0.041, 0.085], [0.036, 0.118], [0.022, 0.142], [0.012, 0.165], [0.009, h - 0.09]], foot, 14);
+  const shade = finish('cloth', [0xd8c7a0, 0xcdb7a0, 0xc9c4ac][kind % 3], 0.85);
+  spin(m, [x, z, h - 0.15], UP, [[0.105, 0], [0.066, 0.15]], shade, 18);
+  spin(m, [x, z, h - 0.15], UP, [[0.063, 0.148], [0.102, 0.002]], shade, 18);
+  if (kind % 3 !== 1) {
+    // a book left lying, its spine out
+    const c = finish('cloth', kind % 3 ? 0x2f4a3c : 0x7a3a30, 0.7);
+    block(m, w * 0.5, w * 0.5 + 0.13, d * 0.56, d * 0.56 + 0.18, 0, 0.026, c, { bevel: 0.003, skip: ['y0', 'a1'] });
+    block(m, w * 0.5 + 0.003, w * 0.5 + 0.127, d * 0.56 + 0.003, d * 0.56 + 0.177, 0.004, 0.022, PAPER, { skip: ['y0', 'y1', 'a0'] });
+    solid(w * 0.5, w * 0.5 + 0.13, d * 0.56, d * 0.56 + 0.18, 0, 0.026);
+  }
+  if (kind % 3 === 0) spin(m, [w * 0.8, d * 0.34, 0], UP, [[0.026, 0], [0.032, 0.1], [0.029, 0.1], [0.025, 0.07], [0, 0.07]], finish('smooth', 0xb4bfba, 0.05), 12);
+  if (kind % 3 === 1) {
+    // two bells on top of a round tin case, its little feet
+    const [cx, y] = [w * 0.72, 0.07];
+    const tin = finish('steel', 0x8fa39a, 0.3);
+    const face = d * 0.62;
+    spin(m, [cx, face - 0.05, y], FRONT, [[0, 0], [0.05, 0.004], [0.054, 0.014], [0.054, 0.046], [0.05, 0.05], [0.047, 0.044]], tin, 20);
+    disc(m, [cx, face - 0.004, y], FRONT, 0.048, home('clock', [0, 0, 1, 1], 0.3), 20);
+    for (const s of [-1, 1]) {
+      spin(m, [cx + s * 0.028, face - 0.025, y + 0.052], unit([s * 0.5, 0, 1]), [[0.021, 0], [0.018, 0.01], [0, 0.017]], NICKEL, 10);
+      m.tube([[cx + s * 0.026, face - 0.025, y - 0.045], [cx + s * 0.038, face - 0.025, 0]], 0.004, tin, 5);
+    }
+    solid(cx - 0.05, cx + 0.05, face - 0.05, face, 0, 0.13);
+  }
+  if (kind % 3 === 2) {
+    const [bx, bz] = [w * 0.5 + 0.06, d * 0.56 + 0.09];
+    const beads = Array.from({ length: 22 }, (_, i): P3 => {
+      const a = (i / 22) * 2 * Math.PI;
+      return [bx + Math.cos(a) * (0.04 + 0.006 * Math.sin(a * 3)), bz + Math.sin(a) * (0.052 + 0.008 * Math.cos(a * 2)), 0.026];
+    });
+    for (const p of beads) spin(m, p, UP, [[0, 0], [0.0052, 0.005], [0, 0.01]], finish('smooth', 0xa8632c, 0.15), 5);
+  }
+  solid(x - 0.04, x + 0.04, z - 0.04, z + 0.04, 0, h - 0.14);
+  solid(x - 0.08, x + 0.08, z - 0.08, z + 0.08, h - 0.15, h);
 };
 
 export const PIECES: Record<string, Maker> = {
@@ -1846,4 +2005,6 @@ export const PIECES: Record<string, Maker> = {
   mirror,
   wallClock,
   coatHooks,
+  sideTop,
+  bedside,
 };

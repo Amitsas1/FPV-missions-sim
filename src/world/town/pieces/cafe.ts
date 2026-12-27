@@ -1,6 +1,6 @@
 import { type Finish, type P2, type P3, type RoomMesh, finish } from '../rooms';
 import { type Print, legs, print } from './parts';
-import { ALU, STEEL, drinkingGlass, gleams, shining } from './kitchen';
+import { ALU, STEEL, drinkingGlass, glassWall, gleams, shining } from './kitchen';
 import type { Maker } from './piece';
 
 /**
@@ -363,12 +363,12 @@ const knob = (m: RoomMesh, p: P3, out: P3, r: number, skin: Skin = BRASS, sides 
 /** A small coffee cup without a handle, as they are here: a painted band under its rim. */
 function cup(m: RoomMesh, x: number, z: number, y: number, full = true, saucer = true, band = 0x2f5f86): void {
   if (saucer) {
-    turned(m, [x, z, y], [[0.03, 0.001], [0.058, 0.014], [0.016, 0.006]], CHINA, 12);
+    turned(m, [x, z, y], [[0.03, 0.001], [0.058, 0.014], [0.016, 0.006]], CHINA, 15);
     y += 0.006;
   }
-  turned(m, [x, z, y], [[0.018, 0], [0.025, 0.018], [0.029, 0.04]], CHINA, 9);
-  turned(m, [x, z, y], [[0.029, 0.04], [0.031, 0.052], [0.026, 0.04]], finish('smooth', band, 0.25), 9);
-  disc(m, [x, z, y + (full ? 0.044 : 0.041)], 0.0272, 9, full ? COFFEE : finish('smooth', 0x6a5a48, 0.4));
+  turned(m, [x, z, y], [[0.018, 0], [0.025, 0.018], [0.029, 0.04]], CHINA, 12);
+  turned(m, [x, z, y], [[0.029, 0.04], [0.031, 0.052], [0.026, 0.04]], finish('smooth', band, 0.25), 12);
+  disc(m, [x, z, y + (full ? 0.044 : 0.041)], 0.0272, 12, full ? COFFEE : finish('smooth', 0x6a5a48, 0.4));
 }
 
 /** A cup upside down (drying, or warming on the machine). */
@@ -454,7 +454,7 @@ function fan(m: RoomMesh, x: number, z: number, y: number, turn: number, which: 
 
 /** A brass ashtray with a stub in it. */
 function ashtray(m: RoomMesh, x: number, z: number, y: number): void {
-  turned(m, [x, z, y], [[0.045, 0], [0.056, 0.02], [0.05, 0.022], [0.04, 0.006], [0, 0.006]], BRASS, 10);
+  turned(m, [x, z, y], [[0.045, 0], [0.056, 0.02], [0.05, 0.022], [0.04, 0.006], [0, 0.006]], BRASS, 15);
   limb(m, [[x - 0.005, z, y + 0.012], [x + 0.052, z + 0.01, y + 0.026]], () => 0.004, CHINA, 5);
 }
 
@@ -1398,12 +1398,13 @@ const tastingBarrel: Maker = ({ m, w, d, h, solid }) => {
   const y = h - 0.016;
   /** A small wine glass, `level` full. */
   const goblet = (gx: number, gz: number, wine: number): void => {
-    turned(m, [gx, gz, y], [[0.03, 0.001], [0.006, 0.01], [0.0055, 0.056], [0.016, 0.064]], CLEAR, 8);
-    turned(m, [gx, gz, y], [[0.016, 0.064], [0.034, 0.092]], glass(wine), 8);
+    turned(m, [gx, gz, y], [[0.03, 0.001], [0.006, 0.01], [0.0055, 0.056], [0.016, 0.064]], CLEAR, 12);
+    turned(m, [gx, gz, y], [[0.016, 0.064], [0.028, 0.078], [0.034, 0.093]], glass(wine), 12);
     // (over the wine only its rim and the light on it)
-    turned(m, [gx, gz, y], [[0.0317, 0.131], [0.031, 0.135], [0.0295, 0.131]], CLEAR, 8);
+    turned(m, [gx, gz, y], [[0.0317, 0.131], [0.031, 0.135], [0.0295, 0.131]], CLEAR, 12);
+    glassWall(m, gx, gz, y, [0.034, 0.093], [0.0315, 0.132], 12);
     gleams(m, gx, gz, (t) => [0.034 - (t - 0.092) * 0.07, y + t], 0.093, 0.132, 2);
-    disc(m, [gx, gz, y + 0.093], 0.032, 8, finish('smooth', 0x5a1420, 0.12));
+    disc(m, [gx, gz, y + 0.093], 0.034, 12, finish('smooth', 0x5a1420, 0.12));
   };
   goblet(x - 0.11, z + 0.07, 0xb03a48);
   goblet(x + 0.09, z + 0.11, 0xb03a48);

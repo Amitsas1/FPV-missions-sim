@@ -46,9 +46,10 @@ PLACES = {
     'concrete': (333, 385, 60, 60),
     'round': (399, 385, 40, 40),
     'split': (445, 385, 40, 40),
-    'dial': (267, 451, 42, 42),
-    'scale': (315, 451, 42, 42),
-    'gauge': (363, 451, 30, 42),
+    'dial': (267, 451, 38, 38),
+    'scale': (311, 451, 38, 38),
+    'dialHot': (355, 451, 38, 38),
+    'gauge': (491, 385, 18, 42),
     'plate': (399, 431, 68, 30),
     'press': (473, 431, 36, 30),
     'carton': (399, 467, 74, 42),
@@ -538,15 +539,16 @@ def dial(name, marks, words, red=None, needle=0.3, face=(233, 228, 212)):
 
 
 dial('dial', ['0', '20', '40', '60', '80', '100', '120'], '°C', (0, 45), 0.56)
+dial('dialHot', ['0', '100', '200', '300', '400', '500'], '°C', None, 0.68)
 dial('scale', ['0', '2', '4', '6', '8', '10'], 'كغ', None, 0.02, (238, 233, 220))
 w, h = size('gauge')
 im = Image.new('RGB', (w, h), (214, 208, 190))
 d = ImageDraw.Draw(im)
 for k in range(9):
     yy = h * (0.1 + 0.8 * k / 8)
-    d.line((w * 0.5, yy, w * (0.82 if k % 2 else 0.95), yy), fill=(40, 38, 36), width=4)
-write(d, (w * 0.25, h * 0.12), 'F', 24, fill=(40, 38, 36))
-write(d, (w * 0.25, h * 0.88), 'E', 24, fill=(168, 40, 30))
+    d.line((w * 0.55, yy, w * (0.8 if k % 2 else 0.95), yy), fill=(40, 38, 36), width=4)
+write(d, (w * 0.28, h * 0.12), 'F', 24, fill=(40, 38, 36))
+write(d, (w * 0.28, h * 0.88), 'E', 24, fill=(168, 40, 30))
 put('gauge', im)
 w, h = size('plate')
 im = pic(flat(w, h, 0xB9B4A6) * (1 + 0.05 * noise(w, h, 6, 60))[..., None])

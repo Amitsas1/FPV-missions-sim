@@ -26,7 +26,7 @@ type Rect4 = readonly [x0: number, y0: number, x1: number, y1: number];
 const block = (i: number, j: number): Rect4 => [165 + i * 87, 2 + j * 75, 247 + i * 87, 72 + j * 75];
 const [CANE, CROSS, STAR, SATIN] = [0, 1, 2, 3].map((i) => block(i, 0));
 const [RINGS, ROSES, PATCHES, DAMASK] = [0, 1, 2, 3].map((i) => block(i, 1));
-const [CHECKS, LOZENGE, LINEN, NAVY] = [0, 1, 2, 3].map((i) => block(i, 2));
+const [CHECKS, , LINEN, NAVY] = [0, 1, 2, 3].map((i) => block(i, 2));
 const FIELD: Rect4 = [0, 0, 160, 224];
 /** The strips: they go on for ever along the page; [top, bottom]. */
 const STRIP = {
@@ -329,17 +329,31 @@ function bolster(m: RoomMesh, x: number, y: number, z0: number, z1: number, r: n
 // A chamfered box stops short of a side it leaves out, by the width of the chamfer: such ends reach that much further into
 // what hides them.
 
-/** What the three diwans are dressed in. */
-const DIWANS = [
-  { base: 'panels', wood: WALNUT },
-  { base: 'masonry', wood: OAK },
-  { base: 'panels', wood: WALNUT_DARK },
-] as const;
 // (from the wall to the front edge and down: the hooked band where one sits, the peaks along the edge)
 const KILIM: Weave[] = [['-lines', 7], ['gems', 8], ['lines', 6], ['-hooks', 11], ['hooks', 11], ['-lines', 6], ['peaks', 9], ['-esses', 9], ['lines', 6], ['-gems', 8], ['-lines', 7]];
 
+/** What the diwans are dressed in: the mattress (`side`: its ends), the piping, the cushions (every other one `first`, the rest silk in colour `silk`), the bolsters and the small ones. */
+const DIWANS: readonly { base: 'panels' | 'masonry'; wood: Finish; cover: (w: number, l: number) => Look; side: Finish; pipe: number; back: Finish; first?: (w: number) => Look; silk: number; round: () => Look; tip: Finish; small: Rect4 }[] = [
+  {
+    base: 'panels', wood: WALNUT, cover: (w) => woven(KILIM, w, 2.1), side: cloth(0x96584a), pipe: 0x33291f, back: cloth(0x8c5446), first: () => tiled(STAR, 2, 2), silk: 0xb0705c,
+    round: () => woven([['gems', 6], ['lines', 6], ['-hooks', 9], ['hooks', 9], ['-lines', 6], ['gems', 6]], 0.56, 1.7), tip: cloth(0x7a3428), small: CROSS,
+  },
+  {
+    base: 'masonry', wood: OAK, cover: (w) => woven([['stripes', 1]], w, 1.15), side: cloth(0xd6cbb2), pipe: 0x4a5f80, back: cloth(0x71828f), first: (wide) => woven([['stripes', 1]], wide, 1.15), silk: 0x8fa2b0,
+    round: () => plain(cloth(0xd2c7ae), 0.56, 0.4), tip: cloth(0xc4b89e), small: STAR,
+  },
+  {
+    base: 'panels', wood: WALNUT_DARK, cover: (w, l) => plain(cloth(0x5c6c54, 0.8), w, l), side: cloth(0x505f4a), pipe: 0xa58a4e, back: cloth(0x64735a, 0.8), silk: 0x768c70,
+    round: () => plain(cloth(0x84683c, 0.8), 0.56, 0.4), tip: cloth(0x745a34, 0.8), small: CROSS,
+  },
+  {
+    base: 'panels', wood: OAK, cover: (w, l) => tiled(CHECKS, 2 * Math.round(w / 0.5), Math.round(l / 0.22)), side: cloth(0x86705a), pipe: 0x4a3a2c, back: cloth(0x7c5a40), first: (wide) => plain(cloth(0xa8674f), wide, 0.4), silk: 0xc9b184,
+    round: () => plain(cloth(0xa8674f), 0.56, 0.4), tip: cloth(0x8a4632), small: ROSES,
+  },
+];
+
 const diwan: Maker = ({ m, w, d, h, kind, solid, rnd }) => {
-  const style = DIWANS[kind % 3];
+  const style = DIWANS[kind % DIWANS.length];
   const seat = 0.42;
   const base = 0.27;
   const front = d - 0.035;
@@ -367,13 +381,10 @@ const diwan: Maker = ({ m, w, d, h, kind, solid, rnd }) => {
 
   // the mattress, its cover hanging over the front edge
   const line = over(0.01, front + 0.018, base + 0.004, seat, 0.045, 0.012);
-  const cover = (len: number): Look =>
-    kind % 3 === 0 ? woven(KILIM, w, 2.1) : kind % 3 === 1 ? woven([['stripes', 1]], w, 1.15) : plain(cloth(0x5c6c54, 0.8), w, len);
   const n = Math.max(2, Math.round(w / 0.58));
-  roll(m, line, 0.004, w - 0.004, cover, { by: 0.04, f: kind % 3 === 0 ? cloth(0x96584a) : kind % 3 === 1 ? cloth(0xd6cbb2) : cloth(0x505f4a) }, steps(6), 0.012);
+  roll(m, line, 0.004, w - 0.004, (l) => style.cover(w, l), { by: 0.04, f: style.side }, steps(6), 0.012);
   // piping where the top meets the front
-  const pipe = cloth([0x33291f, 0x4a5f80, 0xa58a4e][kind % 3]);
-  m.tube([[0.06, front + 0.016, base + 0.011], [w - 0.06, front + 0.016, base + 0.011]], 0.007, pipe, 5, 'fit', false);
+  m.tube([[0.06, front + 0.016, base + 0.011], [w - 0.06, front + 0.016, base + 0.011]], 0.007, cloth(style.pipe), 5, 'fit', false);
 
   // cushions along the wall, leaning on it
   const high = h - seat + 0.045;
@@ -385,22 +396,18 @@ const diwan: Maker = ({ m, w, d, h, kind, solid, rnd }) => {
     const right: P3 = [Math.cos(roll_), 0, Math.sin(roll_)];
     const up = unit([-Math.sin(roll_), -Math.sin(a), Math.cos(a)]);
     const o: P3 = [0.03 + wide * (i + 0.5), 0.155, seat - 0.025 + high / 2];
-    const plainOne = [cloth(0x8c5446), cloth(0x71828f), cloth(0x64735a, 0.8)][kind % 3];
-    const look = i % 2 === 0 && kind % 3 === 0 ? tiled(STAR, 2, 2) : i % 2 === 0 && kind % 3 === 1 ? woven([['stripes', 1]], wide, 1.15) : tiled(DAMASK, 2, 2, finish('rug', [0xb0705c, 0x8fa2b0, 0x768c70][kind % 3], 0.85));
-    cushion(m, o, right, up, wide * 1.01, high, 0.26, look, { back: plain(plainOne, wide, high) });
+    const look = i % 2 === 0 && style.first ? style.first(wide) : tiled(DAMASK, 2, 2, finish('rug', style.silk, 0.85));
+    cushion(m, o, right, up, wide * 1.01, high, 0.26, look, { back: plain(style.back, wide, high) });
   }
 
   // a bolster at each end, and a small cushion somebody has used
   const [r, y] = [0.092, seat + 0.082];
-  const round = (): Look => (kind % 3 === 0 ? woven([['gems', 6], ['lines', 6], ['-hooks', 9], ['hooks', 9], ['-lines', 6], ['gems', 6]], 0.56, 1.7) : kind % 3 === 1 ? plain(cloth(0xd2c7ae), 0.56, 0.4) : plain(cloth(0x84683c, 0.8), 0.56, 0.4));
-  const tip = [cloth(0x7a3428), cloth(0xc4b89e), cloth(0x745a34, 0.8)][kind % 3];
   const ends = w > 2 ? [0.105, w - 0.105] : [w - 0.105];
-  for (const x of ends) bolster(m, x, y, 0.2, front - 0.02, r, round(), tip);
-  const small = tiled(kind % 3 === 1 ? STAR : CROSS, 2, 2);
+  for (const x of ends) bolster(m, x, y, 0.2, front - 0.02, r, style.round(), style.tip);
   for (const [x, turn] of w > 2 ? [[0.42, 0.35], [w * 0.64, -0.12]] : [[0.3, 0.3]]) {
     const up = unit([0.05, -0.5, 0.86]);
     const right = unit([Math.cos(turn), Math.sin(turn) * 0.86, Math.sin(turn) * 0.5]);
-    cushion(m, [x, 0.33, seat + 0.165], right, unit(sub(up, [right[0] * dot(up, right), right[1] * dot(up, right), right[2] * dot(up, right)])), 0.38, 0.36, 0.15, small, { back: plain(cloth(0xb8a684), 0.38, 0.36) });
+    cushion(m, [x, 0.33, seat + 0.165], right, unit(sub(up, [right[0] * dot(up, right), right[1] * dot(up, right), right[2] * dot(up, right)])), 0.38, 0.36, 0.15, tiled(style.small, 2, 2), { back: plain(cloth(0xb8a684), 0.38, 0.36) });
   }
   solid(0, w, 0, d, 0, seat);
   solid(0, w, 0, 0.27, seat, h);
@@ -438,16 +445,16 @@ const caneChair: Maker = ({ m, w, d, h, solid }) => {
   const both = (pts: P3[]): P3[] => [...pts, ...pts.slice(0, -1).reverse().map((p): P3 => [2 * cx - p[0], p[1], p[2]])];
   // one long rod, steamed and bent: up from the floor, round the top and down again
   const hoop = both([[cx - 0.205, 0.016, 0], [cx - 0.176, 0.07, 0.24], [cx - 0.166, 0.108, 0.455], [cx - 0.182, 0.078, 0.63], [cx - 0.15, 0.036, h - 0.115], [cx - 0.082, 0.02, h - 0.032], [cx, 0.017, h - 0.014]]);
-  bar(m, bend(hoop, 3), 0.0145, f, 6);
+  bar(m, bend(hoop, 2), 0.0145, f, 6);
   // the smaller hoop inside it
   const inner = both([[cx - 0.112, 0.068, seat - 0.02], [cx - 0.124, 0.062, 0.6], [cx - 0.1, 0.04, 0.71], [cx - 0.05, 0.03, 0.762], [cx, 0.028, 0.776]]);
-  bar(m, bend(inner, 2), 0.0105, f, 6);
+  bar(m, bend(inner, 2), 0.0105, f, 5);
   // the seat: a bent ring, cane drawn through it
   m.lathe(cx, cz, seat - 0.04, [[0.178, 0], [0.202, 0.006], [0.21, 0.024], [0.202, 0.04], [0.176, 0.041], [0.17, 0.034]], f, 17);
   covered(m, Array.from({ length: 18 }, (_, i): P2 => [cx + Math.cos((i * Math.PI) / 9) * 0.172, cz + Math.sin((i * Math.PI) / 9) * 0.172]), seat - 0.005, CANE, 0.084, 0.071);
   // front legs, a ring to hold all four
   for (const s of [-1, 1]) bar(m, [[cx + s * 0.118, cz + 0.128, seat - 0.035], [cx + s * 0.128, cz + 0.15, 0.3], [cx + s * 0.143, cz + 0.173, 0.12], [cx + s * 0.153, cz + 0.196, 0]], [0.016, 0.0165, 0.0145, 0.0125], f, 7);
-  const ring = Array.from({ length: 19 }, (_, i): P3 => [cx + Math.sin(((i + 2) * Math.PI) / 9) * 0.176, cz - 0.004 + Math.cos(((i + 2) * Math.PI) / 9) * 0.182, 0.24]);
+  const ring = Array.from({ length: 14 }, (_, i): P3 => [cx + Math.sin((i * 2 * Math.PI) / 13) * 0.176, cz - 0.004 + Math.cos((i * 2 * Math.PI) / 13) * 0.182, 0.24]);
   bar(m, ring, 0.0085, f, 4);
   solid(cx - 0.21, cx + 0.21, cz - 0.21, cz + 0.21, seat - 0.04, seat);
   solid(cx - 0.19, cx + 0.19, 0.01, 0.09, seat, h);
@@ -822,43 +829,13 @@ const cot: Maker = ({ m, w, d, h, kind, solid }) => {
   }
 };
 
-const quilts: Maker = ({ m, w, d, h, kind, solid }) => {
-  // the chest
-  const c = 0.36;
-  const f = kind % 2 ? wood(0x6f8074, 0.55) : WALNUT;
-  m.box(0.03, w - 0.03, 0, d - 0.05, 0, 0.05, wood(0x2e211a), { skip: ['y0', 'y1', 'b0'] });
-  m.box(0.008, w - 0.008, 0, d - 0.03, 0.045, c - 0.021, f, { bevel: 0.004, skip: ['b0', 'y1'], loose: true });
-  m.box(-0.002, w + 0.002, 0, d - 0.008, c - 0.026, c, f, { bevel: 0.006, skip: ['b0'], loose: true });
-  // two raised panels, a lock plate between them
-  for (const [a, b] of [[0.07, w / 2 - 0.05], [w / 2 + 0.05, w - 0.07]]) {
-    m.box(a, b, d - 0.031, d - 0.018, 0.09, c - 0.065, f, { bevel: 0.01, skip: ['b0'] });
-  }
-  m.box(w / 2 - 0.018, w / 2 + 0.018, d - 0.031, d - 0.026, c - 0.095, c - 0.035, BRASS, { skip: ['b0'] });
-  // what is piled on it, from below: mattresses folded in three, quilts, a blanket
-  type Fold = readonly [thick: number, layers: number, inset: number, shift: number, look: (l: number) => Look, end: number];
-  const tick = (): Look => woven([['ticking', 1]], w, 1.3);
-  const pile: Fold[] = [
-    [0.135, 2, 0.01, 0.004, tick, 0xbcb39f],
-    [0.125, 2, 0.022, -0.008, tick, 0xb6ad99],
-    [0.075, 2, 0.03, 0.01, (l) => tiled(NAVY, 4, Math.round(l / 0.22)), 0x4a5a78],
-    [0.07, 2, 0.045, -0.006, (l) => tiled(ROSES, 6, Math.round(l / 0.17)), 0xd2c6ac],
-    [0.075, 2, 0.05, 0.012, (l) => tiled(SATIN, 6, 2 * Math.round(l / 0.26)), 0x9c625a],
-  ];
-  const scale = (h - c - 0.11) / pile.reduce((s, q) => s + q[0], 0);
-  let y = c + 0.002;
-  for (const [t, n, inset, shift, look, end] of pile) {
-    const thick = t * scale;
-    roll(m, folded(0.01, d - 0.02 - inset * 0.6, y, y + thick - 0.003, n, look === tick), 0.01 + inset + shift, w - 0.01 - inset + shift, look, { by: 0.03, f: cloth(end) }, look === tick ? [0, 1] : [0, 0.5, 1], 0.006);
-    y += thick;
-  }
-  // two pillows on top
-  for (const [x, turn] of [[w * 0.28, 0.04], [w * 0.7, -0.06]]) pillow(m, x, d * 0.46, y - 0.012, w * 0.42, d * 0.76, 0.13, linen(), turn, 0);
-  solid(0, w, 0, d - 0.01, 0, c);
-  solid(0.02, w - 0.02, 0, d - 0.03, c, y);
-  solid(0.08, w - 0.08, 0.03, d - 0.06, y, h);
-};
+/** The bands of the two flat-woven carpets, from an end to the middle. */
+const BANDS: readonly Weave[][] = [
+  [['-lines', 6], ['peaks', 11], ['lines', 7], ['-hooks', 13], ['hooks', 13], ['-lines', 7], ['-esses', 10], ['gems', 11], ['esses', 10], ['lines', 7], ['-peaks', 11]],
+  [['-esses', 8], ['crochet', 13], ['-chain', 12], ['-crochet', 13], ['esses', 8], ['crochet', 20], ['-crochet', 20]],
+];
 
-/** A carpet on the floor. kind 0: knotted, with a medallion; 1: a banded kilim; 2: rows of guls. */
+/** A carpet on the floor. kind 0: knotted, with a medallion; 1: a banded kilim; 2: rows of guls; 3: cream and blue cotton; 4: checked wool with a dark border. */
 const rug: Maker = ({ m, w, d, h, kind, solid }) => {
   solid(0, 0, 0, 0, 0, 0);
   // it lies along its longer side, with the fringe at the two ends
@@ -870,15 +847,17 @@ const rug: Maker = ({ m, w, d, h, kind, solid }) => {
   const id = m.chart(W, L);
   const flat = (pts: P2[], uv: [number, number][]): void => m.face(pts.map(([a, b]) => put(a, b, y)), [0, 0, 1], RUG, uv, 'fit', id, pts.map(([a, b]): [number, number] => [a, b]));
   const [a0, a1, b0, b1] = [e, W - e, fringe + e, L - fringe - e];
-  let trim = kind % 3 === 1 ? 0 : Math.min(0.28, W * 0.125);
+  const flatWoven = kind === 1 || kind === 3;
+  let trim = Math.min(0.28, W * 0.125);
 
-  if (kind % 3 === 1) {
+  if (flatWoven) {
     // bands of weaving, the same from both ends to the middle
-    const half: Weave[] = [['-lines', 6], ['peaks', 11], ['lines', 7], ['-hooks', 13], ['hooks', 13], ['-lines', 7], ['-esses', 10], ['gems', 11], ['esses', 10], ['lines', 7], ['-peaks', 11]];
+    const half = BANDS[kind === 1 ? 0 : 1];
     const times = Math.max(1, Math.round((b1 - b0) / 2.4));
     const part = Array.from({ length: times }, () => half).flat();
     const turnBack = ([n, cm]: Weave): Weave => [(n.startsWith('-') ? n.slice(1) : `-${n}`) as Weave[0], cm];
-    const all = [...part, ['-hooks', 13] as Weave, ['hooks', 13] as Weave, ...[...part].reverse().map(turnBack)];
+    const middle: Weave[] = kind === 1 ? [['-hooks', 13], ['hooks', 13]] : [['-chain', 12]];
+    const all = [...part, ...middle, ...[...part].reverse().map(turnBack)];
     const unit_ = (b1 - b0) / all.reduce((s, q) => s + q[1], 0);
     const page = 2.1;
     let b = b0;
@@ -891,11 +870,11 @@ const rug: Maker = ({ m, w, d, h, kind, solid }) => {
     }
   } else {
     // the border: one strip, cut slanting at the corners, so wide that a star fits on every corner
-    const name = kind % 3 === 0 ? 'border' : 'chain';
-    if (kind % 3 === 2) trim *= 0.8;
+    const name = kind === 0 ? 'border' : 'chain';
+    if (kind !== 0) trim *= 0.8;
     const [p, q] = STRIP[name];
     // (from one star to the next, on the page; two colours take turns, so each side holds an even number of steps)
-    const pitch = kind % 3 === 0 ? 64 : 32;
+    const pitch = kind === 0 ? 64 : 32;
     const count = (len: number, wide: number): number => 2 * Math.max(1, Math.round(((len - wide) * (q - p)) / (wide * pitch) / 2));
     const strain = (wide: number): number => Math.max(...[a1 - a0, b1 - b0].map((len) => Math.abs(Math.log(((len - wide) * (q - p)) / (wide * pitch * count(len, wide))))));
     trim = steps(40).map((k) => trim * mix(0.75, 1.1, k)).reduce((a, b) => (strain(b) < strain(a) ? b : a));
@@ -909,12 +888,14 @@ const rug: Maker = ({ m, w, d, h, kind, solid }) => {
     leg([a0, b0], [0, 1], [1, 0], b1 - b0);
     leg([a1, b0], [0, 1], [-1, 0], b1 - b0);
     const [f0, f1, g0, g1] = [a0 + trim, a1 - trim, b0 + trim, b1 - trim];
-    if (kind % 3 === 0) {
-      const ny = 2 * Math.max(1, Math.round((g1 - g0) / (f1 - f0) / 1.5));
-      const [cols, rows] = [mirrored(FIELD[0], FIELD[2], 2, 1), mirrored(FIELD[1], FIELD[3], ny, 1)];
-      for (let i = 0; i < 2; i++) {
+    if (kind !== 2) {
+      const [part, high] = kind === 0 ? [FIELD, 0.75 * (f1 - f0)] : [CHECKS, 0.4];
+      const nx = kind === 0 ? 2 : 2 * Math.max(1, Math.round((f1 - f0) / 0.94));
+      const ny = 2 * Math.max(1, Math.round((g1 - g0) / high / 2));
+      const [cols, rows] = [mirrored(part[0], part[2], nx, 1), mirrored(part[1], part[3], ny, 1)];
+      for (let i = 0; i < nx; i++) {
         for (let j = 0; j < ny; j++) {
-          const [s0, s1, t0, t1] = [mix(f0, f1, i / 2), mix(f0, f1, (i + 1) / 2), mix(g0, g1, j / ny), mix(g0, g1, (j + 1) / ny)];
+          const [s0, s1, t0, t1] = [mix(f0, f1, i / nx), mix(f0, f1, (i + 1) / nx), mix(g0, g1, j / ny), mix(g0, g1, (j + 1) / ny)];
           flat([[s0, t0], [s1, t0], [s1, t1], [s0, t1]], [[cols[i][0], rows[j][0]], [cols[i][1], rows[j][0]], [cols[i][1], rows[j][1]], [cols[i][0], rows[j][1]]]);
         }
       }
@@ -932,7 +913,7 @@ const rug: Maker = ({ m, w, d, h, kind, solid }) => {
   }
 
   // its rounded edge, bound in dark wool along the sides
-  const bind = cloth(kind % 3 === 1 ? 0x5a2c26 : 0x4a2a26);
+  const bind = cloth([0x4a2a26, 0x5a2c26, 0x4a2a26, 0xb9ad94, 0x3a3f52][kind]);
   for (const [p, q, n] of [[[a0, b0], [a0, b1], [-1, 0]], [[a1, b0], [a1, b1], [1, 0]], [[a0, b0], [a1, b0], [0, -1]], [[a0, b1], [a1, b1], [0, 1]]] as [P2, P2, P2][]) {
     const low = (c: P2): P3 => put(c[0] + n[0] * e, c[1] + n[1] * e, 0.0005);
     m.face([put(p[0], p[1], y), put(q[0], q[1], y), low(q), low(p)], unit([...put(n[0], n[1], 0).slice(0, 2), 1] as unknown as P3), bind, [[0, 0], [1, 0], [1, 0.02], [0, 0.02]]);
@@ -949,26 +930,6 @@ const rug: Maker = ({ m, w, d, h, kind, solid }) => {
       m.face([put(x0, b, 0.007), put(x1, b, 0.007), put(c1, b + s * (fringe + e * 0.6), 0.004), put(c0, b + s * (fringe + e * 0.6), 0.004)], [0, 0, 1], RUG, [[u(x0), v0], [u(x1), v0], [u(c1), v1], [u(c0), v1]]);
     }
   }
-};
-
-const floorCushion: Maker = ({ m, w, d, h, kind, solid }) => {
-  const look = kind % 3 === 1 ? tiled(STAR, 2, 2) : kind % 3 === 2 ? woven([['stripes', 1]], w, 1.15) : tiled(LOZENGE, 2, 2);
-  const line = [0, 0.06, 0.15, 0.3, 0.5, 0.7, 0.85, 0.94, 1];
-  const side = cloth([0x8f4a3c, 0x5a6b8c, 0x7f94a8][kind % 3]);
-  // the upper half is higher than the lower: it sits on the floor by its own weight
-  cushion(m, [w / 2, d / 2, h * 0.32], [1, 0, 0], [0, -1, 0], w, d, h * 1.28, look, { n: line, plump: 0.3, ears: 0.03, flow: 1.4 });
-  const at = (s: number, t: number): P3 => {
-    const a = s * 2 * Math.PI;
-    const [c, n] = [Math.cos(a), Math.sin(a)];
-    const q = Math.max(Math.abs(c), Math.abs(n));
-    const k = mix(0.86, 1, Math.sqrt(1 - (1 - t) ** 2));
-    const [x, z] = sewn(c / q, n / q, w, d, 0.03);
-    return [w / 2 + x * k, d / 2 + z * k, h * 0.32 * t];
-  };
-  // (its corners are where the upper skin has them)
-  const round = line.slice(0, -1).map((v) => Math.atan(flow(v, 1.4)) / (2 * Math.PI) + 0.125);
-  skin(m, at, [0, 1, 2, 3].flatMap((i) => round.map((v) => v + i / 4)).concat(1), [0, 0.3, 1], plain(side, 2.4, 0.1), (p) => [p[0] - w / 2, p[1] - d / 2, -0.05]);
-  solid(0.02, w - 0.02, 0.02, d - 0.02, 0, h);
 };
 
 const settee: Maker = ({ m, w, d, h, kind, solid }) => {
@@ -1004,10 +965,12 @@ const settee: Maker = ({ m, w, d, h, kind, solid }) => {
       m.face([edge, tip, ridge], n, f, [[0.03, 0.01], [0.05, 0], [0.03, 0]]);
     }
   };
-  for (let i = -3; i <= 3; i++) petal(i * 0.42, 0.078 - Math.abs(i) * 0.005, 0.034, cx, cy - 0.044);
+  // (smaller on an armchair, whose crest is short and steep)
+  const k = Math.min(1, w / 1.3);
+  for (let i = -3; i <= 3; i++) petal(i * 0.42, (0.078 - Math.abs(i) * 0.005) * Math.sqrt(k), 0.034 * Math.sqrt(k), cx, cy - 0.044);
   for (const s of [-1, 1]) {
-    petal(s * 1.75, 0.17, 0.036, cx + s * 0.04, cy - 0.03);
-    petal(s * 1.45, 0.11, 0.026, cx + s * 0.06, cy - 0.014);
+    petal(s * (k < 1 ? 2.05 : 1.75), 0.17 * k, 0.036 * k, cx + s * 0.04 * k, cy - 0.03);
+    petal(s * (k < 1 ? 1.8 : 1.45), 0.11 * k, 0.026 * k, cx + s * 0.06 * k, cy - 0.014 - 0.012 * (1 - k));
   }
   // upholstery: the back, full in the middle
   const back = (s: number, t: number): P3 => {
@@ -1054,4 +1017,91 @@ const settee: Maker = ({ m, w, d, h, kind, solid }) => {
   for (const a of [0.045, w - 0.105]) for (const b of [0.01, d - 0.12]) solid(a, a + 0.06, b, b + 0.07, 0, seat - 0.15);
 };
 
-export const PIECES: Record<string, Maker> = { diwan, caneChair, settee, stool, ironBed, walnutBed, plainBed, guestBed, cot, quilts, rug, runner: rug, floorCushion };
+/** A low seat of the sixties for one or more: a teak frame with loose cushions. kind 0: mustard, 1: rust. */
+const teakSeat: Maker = ({ m, w, d, h, kind, solid }) => {
+  const f = wood([0x9a6b45, 0x7d5338][kind % 2], 0.4);
+  const stuff = cloth([0xb09252, 0x9a6049][kind % 2], 0.85);
+  const [rail, seat, arm] = [0.27, 0.42, 0.57];
+  // the two ends: a leg in front, one that leans back behind, a flat arm over both
+  for (const s of [1, -1]) {
+    const px = (v: number): number => (s > 0 ? v : w - v);
+    bar(m, [[px(0.036), d - 0.07, 0], [px(0.034), d - 0.09, rail], [px(0.034), d - 0.1, arm - 0.012]], [0.0135, 0.02, 0.016], f, 8);
+    bar(m, [[px(0.036), 0.04, 0], [px(0.034), 0.12, rail - 0.02], [px(0.034), 0.09, arm], [px(0.034), 0.03, h - 0.07]], [0.0135, 0.021, 0.018, 0.014], f, 8, { caps: true });
+    const edge: P2[] = [[0.02, 0.01], [d - 0.05, 0.002], [d - 0.012, 0.012], [d - 0.004, 0.034], [d - 0.012, 0.056], [d - 0.05, 0.066], [0.02, 0.05]];
+    m.plate([px(0), 0, arm + 0.012], [0, 1, 0], [s, 0, 0], edge, 0.024, f);
+    m.box(...(s > 0 ? ([0.022, 0.046] as const) : ([w - 0.046, w - 0.022] as const)), 0.1, d - 0.09, rail - 0.03, rail + 0.03, f, { bevel: 0.005 });
+    solid(px(0.033) - 0.035, px(0.033) + 0.035, 0.02, d, arm - 0.02, arm + 0.015);
+    for (const z of [0.05, d - 0.12]) solid(px(0.034) - 0.022, px(0.034) + 0.022, z, z + 0.05, 0, arm - 0.02);
+  }
+  // rails in front and behind, webbing between them, slats up the back
+  m.box(0.04, w - 0.04, d - 0.115, d - 0.085, rail - 0.03, rail + 0.03, f, { bevel: 0.006, skip: ['a0', 'a1'] });
+  m.box(0.04, w - 0.04, 0.024, 0.048, h - 0.13, h - 0.075, f, { bevel: 0.006, skip: ['a0', 'a1'] });
+  m.box(0.04, w - 0.04, 0.1, 0.124, rail - 0.02, rail + 0.03, f, { bevel: 0.005, skip: ['a0', 'a1'] });
+  m.plane([0.04, 0.12, rail + 0.012], [w - 0.08, 0, 0], [0, d - 0.21, 0], [0, 0, 1], cloth(0x3c342b), { layer: 'fit' });
+  const slats = Math.round(w / 0.13);
+  for (let i = 1; i < slats; i++) {
+    const x = (w * i) / slats;
+    bar(m, [[x, 0.11, rail + 0.02], [x, 0.046, h - 0.1]], 0.013, f, 4, { side: [0, 1, 0], flat: 0.5 });
+  }
+  // loose cushions: a flat one to sit on and one against the back, for each who sits
+  const n = Math.max(1, Math.round((w - 0.1) / 0.62));
+  const wide = (w - 0.108) / n;
+  for (let i = 0; i < n; i++) {
+    const x = 0.054 + wide * i;
+    const line = [[0.135, rail + 0.02] as P2, [0.115, rail + 0.05] as P2, ...over(0.12, d - 0.045, rail + 0.045, seat, 0.045, 0.016), [d - 0.06, rail + 0.018] as P2];
+    roll(m, line, x + 0.002, x + wide - 0.002, (l) => plain(stuff, wide, l), { by: 0.035, f: stuff }, steps(4), 0.01);
+    m.tube([[x + 0.03, d - 0.046, rail + 0.047], [x + wide - 0.03, d - 0.046, rail + 0.047]], 0.005, stuff, 5, 'fit', false);
+    const up = unit([0, -0.26, 1]);
+    cushion(m, [x + wide / 2, 0.185, seat + (h - seat) / 2 + 0.005], [1, 0, 0], up, wide * 0.99, h - seat + 0.02, 0.2, plain(stuff, wide, 0.4), { back: plain(stuff, wide, 0.4), plump: 0.34, ears: 0.02 });
+    // (its button)
+    m.lathe(x + wide / 2, 0.45, seat + 0.012, [[0.016, 0], [0.012, 0.006], [0, 0.007]], stuff, 8);
+  }
+  if (n > 1) cushion(m, [w - 0.33, 0.33, seat + 0.17], unit([0.96, -0.24, 0]), unit([-0.05, -0.36, 0.93]), 0.36, 0.35, 0.14, tiled(ROSES, 2, 2), { back: plain(cloth(0xcbbf9f), 0.36, 0.35) });
+  solid(0.04, w - 0.04, 0.09, d - 0.04, rail - 0.03, seat);
+  solid(0.04, w - 0.04, 0.02, 0.27, seat, h - 0.02);
+};
+
+/** A club sofa or armchair in worn brown leather, its arms and back rolled over. */
+const clubSeat: Maker = ({ m, w, d, h, solid }) => {
+  const hide = finish('smooth', 0x6e4a30, 0.4);
+  const seam = finish('smooth', 0x44301f, 0.5);
+  const stud = finish('brass', 0xa98548, 0.4);
+  const [low, seat, arm, r] = [0.1, 0.43, 0.58, 0.085];
+  const front = d - 0.05;
+  for (const x of [0.07, w - 0.07]) for (const z of [0.07, front - 0.05]) m.lathe(x, z, 0, [[0.02, 0], [0.03, 0.03], [0.03, 0.05], [0.022, 0.06], [0.034, low]], WALNUT_DARK, 10);
+  // the body, a welt along its lower edge
+  m.box(0.02, w - 0.02, 0.02, front, low, 0.29, hide, { bevel: 0.012, skip: ['y0'] });
+  m.tube([[0.024, 0.04, low + 0.012], [0.024, front + 0.001, low + 0.012], [w - 0.024, front + 0.001, low + 0.012], [w - 0.024, 0.04, low + 0.012]], 0.007, seam, 5, 'fit', false);
+  // the arms: a panel up to a roll, brass nails round its front
+  for (const s of [1, -1]) {
+    const px = (v: number): number => (s > 0 ? v : w - v);
+    m.box(...(s > 0 ? ([0.02, 0.15] as const) : ([w - 0.15, w - 0.02] as const)), 0.03, front, 0.28, arm - 0.02, hide, { bevel: 0.012, skip: ['y0', 'y1'] });
+    bolster(m, px(r + 0.002), arm, 0.03, front + 0.016, r, plain(hide, 0.5, 0.6), hide);
+    for (let i = 0; i < 9; i++) {
+      const y = low + 0.04 + i * 0.044;
+      const nail = steps(6).slice(0, 6).map((k): P2 => [Math.cos(k * 2 * Math.PI) * 0.0065, Math.sin(k * 2 * Math.PI) * 0.0065]);
+      m.face(nail.map(([a, b]): P3 => [px(0.036) + a, front + 0.003, y + b]), [0, 1, 0], stud, nail.map(([a, b]): [number, number] => [a, b]), 'fit', null, [], nail.map(([a, b]) => unit([a * 90, 0.8, b * 90])));
+    }
+    solid(px(0.085) - r, px(0.085) + r, 0.02, front + 0.015, 0.29, arm + r * 0.9);
+  }
+  // the back, rolled over at the top
+  const line: P2[] = [[0.02, h - 0.13], [0.022, h - 0.06], [0.05, h - 0.014], [0.1, h], [0.155, h - 0.014], [0.19, h - 0.055], [0.192, h - 0.1], [0.176, h - 0.14], [0.186, h - 0.24], [0.21, seat - 0.02]];
+  roll(m, line, 0.1, w - 0.1, (l) => plain(hide, w, l), { by: 0.02, f: hide }, steps(8), 0);
+  m.plane([0.1, 0.022, 0.28], [w - 0.2, 0, 0], [0, 0, h - 0.4], [0, -1, 0], hide, { layer: 'fit' });
+  // the seat: one cushion for each, piped along its front
+  const n = Math.max(1, Math.round((w - 0.34) / 0.62));
+  const wide = (w - 0.33) / n;
+  for (let i = 0; i < n; i++) {
+    const x = 0.165 + wide * i;
+    roll(m, over(0.17, front + 0.012, 0.29, seat, 0.05, 0.022), x + 0.002, x + wide - 0.002, (l) => plain(hide, wide, l), { by: 0.04, f: hide }, steps(6), 0.02);
+    m.tube([[x + 0.03, front + 0.002, 0.296], [x + wide - 0.03, front + 0.002, 0.296]], 0.006, seam, 5, 'fit', false);
+    // two buttons pull the back in
+    for (const k of [0.28, 0.72]) m.tube([[x + wide * k, 0.176, h - 0.19], [x + wide * k, 0.188, h - 0.192]], 0.013, seam, 8);
+  }
+  solid(0.02, w - 0.02, 0.02, front, low, 0.29);
+  solid(0.02, w - 0.02, 0.02, front + 0.01, 0.29, seat);
+  solid(0.02, w - 0.02, 0.02, 0.2, seat, h);
+  for (const x of [0.07, w - 0.07]) for (const z of [0.07, front - 0.05]) solid(x - 0.034, x + 0.034, z - 0.034, z + 0.034, 0, low);
+};
+
+export const PIECES: Record<string, Maker> = { diwan, caneChair, settee, teakSeat, clubSeat, stool, ironBed, walnutBed, plainBed, guestBed, cot, rug };

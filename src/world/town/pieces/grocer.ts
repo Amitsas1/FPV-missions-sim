@@ -368,14 +368,18 @@ function stock(p: Pick<Piece, 'rnd'>, m: RoomMesh, x0: number, x1: number, z: nu
     x += 0.006 + (rnd() < 0.16 ? 0.05 : rnd() * 0.014);
   }
   // the back row: prints of eight things side by side, one on the other as far as there is room
-  const tins = room < 0.2 || i % 2 > 0;
+  const long = Math.min(1, (x1 - x0) / 0.9);
   let top = y;
-  for (const [row, tall] of (tins ? [['rowTins', 0.185], ['rowTins', 0.185]] : [['rowBoxes', 0.168], ['rowTins', 0.185]]) as [Name, number][]) {
+  for (const [row, tall] of (room < 0.2 || rnd() < 0.5 ? [['rowTins', 0.185], ['rowTins', 0.185]] : [['rowBoxes', 0.168], ['rowTins', 0.185]]) as [Name, number][]) {
     // (where half of the print is too tall: its upper line of tins)
     const part = top + tall < y + room - 0.03 ? 1 : row === 'rowTins' && top + tall / 2 < y + room - 0.03 ? 0.5 : top === y ? 1 : 0;
     if (!part) break;
     const h = Math.min(tall * part, room - 0.03);
-    print(m, [x0 + 0.004, back, top], [x1 - x0 - 0.008, 0, 0], [0, 0, h], show(row, 0xc0b4a6, 0, 0, Math.min(1, (x1 - x0) / 0.9), part));
+    // (each row starts at another of the eight, and goes on from the first: no two bays look the same)
+    const from = (1 + Math.floor(rnd() * 7)) / 8;
+    const first = Math.min(long, 1 - from);
+    const wide = (x1 - x0 - 0.008) / long;
+    for (const [u, n, at] of [[from, first, 0], [0, long - first, first]]) if (n > 0) print(m, [x0 + 0.004 + at * wide, back, top], [n * wide, 0, 0], [0, 0, h], show(row, 0xd8cec0, u, 0, u + n, part));
     top += h;
   }
   print(m, [x0 + 0.004, back, top], [x1 - x0 - 0.008, 0, 0], [0, -back + 0.012, 0], { ...show('card', 0x5d564e) });
@@ -469,13 +473,13 @@ function ball(m: RoomMesh, crop: Crop, c: P3, a: P3, rnd: () => number, shade: n
   const f = finish('goods', tint(0xffffff, shade), 0.8);
   const n = crop.face + (rnd() < 0.5 ? 0 : 1);
   // (its underside lies hidden among the others)
-  const rows = [-0.55, 0.12, 0.72];
+  const rows = [-0.55, 0.1, 0.68, 1.16];
   const at = (i: number, k: number): Corner => {
-    if (k === rows.length) return { p: mix(c, a, r * crop.oval, X, 0, Y, 0), n: a, uv: onFace(n, 0, 0) };
     const [b, up] = [((i + (k % 2) * 0.5) * 2 * Math.PI) / sides, rows[k]];
     const [x, y] = [Math.cos(b) * Math.cos(up), Math.sin(b) * Math.cos(up)];
     return { p: mix(c, s, x * r, t, y * r * crop.oval, a, Math.sin(up) * r * crop.oval), n: unit(mix([0, 0, 0], s, x, t, y / crop.oval, a, Math.sin(up) / crop.oval)), uv: onFace(n, x * 0.94, y * crop.oval * 0.94) };
   };
+  patch(m, Array.from({ length: sides }, (_, i) => at(i, 3)), f);
   for (let i = 0; i < sides; i++) {
     // (each ring is turned half a side from the one below: rounder for as few triangles)
     rows.slice(1).forEach((_, k) => {
@@ -483,7 +487,6 @@ function ball(m: RoomMesh, crop: Crop, c: P3, a: P3, rnd: () => number, shade: n
       patch(m, [at(i, k), at(i + 1, k), at(i + o, k + 1)], f);
       patch(m, [at(i + 1 - o, k), at(i + 1, k + 1), at(i, k + 1)], f);
     });
-    patch(m, [at(i, 2), at(i + 1, 2), at(0, 3)], f);
   }
 }
 
@@ -524,8 +527,14 @@ export function heap(m: RoomMesh, rnd: () => number, crop: Crop, o: P3, v: P3, n
         return { p: put(x, z, 0), n: lean(a, b * 0.6, 0.55), uv: uv(x, z) };
       };
       const edge = ([[0, -2], [1, -1], [1, 1], [0, 2], [-1, 1], [-1, -1]] as P2[]).map(corner);
-      const top: Corner = { p: put(cx + tx, cz + tz, rise + lift), n: lean(tx / dx, tz / dx, 1), uv: uv(cx + tx, cz + tz) };
-      edge.forEach((e, q) => patch(m, [e, edge[(q + 1) % 6], top], f));
+      // (rounded over the top: a ring of six half way up, the last of it nearly flat)
+      const crown = Array.from({ length: 6 }, (_, q): Corner => {
+        const [a, b] = [Math.sin((q * Math.PI) / 3 + Math.PI), -Math.cos((q * Math.PI) / 3)];
+        const [x, z] = [cx + tx - a * dx * 0.24, cz + tz + b * dx * 0.24];
+        return { p: put(x, z, rise + lift), n: lean(-a * 0.55, b * 0.55, 1), uv: uv(x, z) };
+      });
+      edge.forEach((e, q) => patch(m, [e, edge[(q + 1) % 6], crown[(q + 1) % 6], crown[q]], f));
+      patch(m, crown, f);
       // at the ends of every second row half a cell is over: the dark down to the wall
       for (const [e, side] of [[0, -1], [count - 1, 1]]) if (j % 2 && i === e) patch(m, ([[side, -1], [side * 3, -2], [side * 3, 2], [side, 1]] as P2[]).map(corner), f);
     }
@@ -664,8 +673,8 @@ const vegCrates: Maker = ({ m, w, d, h, rnd, solid }) => {
       heap(m, rnd, CROPS[kind], mix(o, X, 0.017, v, 0.011, n, ch - 0.03), v, n, cw - 0.034, deep - 0.022, 0.02, 5);
       continue;
     }
-    print(m, mix(o, X, 0.016, v, deep - 0.01, n, 0.1), [cw - 0.032, 0, 0], times(v, 0.02 - deep), show('cabbage', 0xa9b08c));
-    for (const [x, z, y] of [[0.24, 0.22, 0.03], [0.74, 0.2, 0.05], [0.27, 0.66, 0.04], [0.76, 0.64, 0.02], [0.5, 0.42, 0.13]] as const) {
+    m.plane(mix(o, X, 0.016, v, 0.01, n, 0.09), [cw - 0.032, 0, 0], times(v, deep - 0.02), n, finish('smooth', 0x2c3a1c, 0.9), { layer: 'fit', loose: true });
+    for (const [x, z, y] of [[0.23, 0.2, 0.03], [0.75, 0.2, 0.04], [0.24, 0.76, 0.02], [0.76, 0.74, 0.03], [0.5, 0.12, 0.02], [0.5, 0.8, 0.03], [0.17, 0.47, 0.05], [0.83, 0.48, 0.06], [0.5, 0.46, 0.12]] as const) {
       const c = mix(o, X, cw * x, v, deep * z, n, y + 0.07);
       cabbage(at(m, c[0], c[1], c[2]), 0.092 + rnd() * 0.014, rnd() * 6);
     }
@@ -736,8 +745,8 @@ const lowRow: Maker = (p) => {
   for (const y of [y0, (y0 + y1) / 2, y1]) for (const [a, b] of [[[bx, z0, y], [w - 0.008, z0, y]], [[w - 0.008, z0, y], [w - 0.008, z1, y]], [[w - 0.008, z1, y], [bx, z1, y]]] as [P3, P3][]) rod(m, a, b, y === y1 ? 0.007 : 0.005);
   for (let i = 0; i <= 5; i++) rod(m, [w - 0.008, z0 + ((z1 - z0) * i) / 5, i === 0 || i === 5 ? 0 : y0], [w - 0.008, z0 + ((z1 - z0) * i) / 5, y1]);
   for (const z of [z0, z1]) for (const x of [bx, bx + 0.17]) rod(m, [x, z, y0], [x, z, y1]);
-  m.plane([bx, z0, y0 + 0.006], [w - 0.012 - bx, 0, 0], [0, z1 - z0, 0], Y, finish('smooth', 0x8a7a62, 0.9), { layer: 'fit', loose: true });
-  for (const [x, z, y, a] of [[0.12, 0.15, 0.01, -1.3], [0.15, 0.31, 0.012, -1.75], [0.24, 0.16, 0.01, -1.5], [0.27, 0.33, 0.012, -1.62], [0.31, 0.47, 0.02, -1.45], [0.17, 0.48, 0.05, -1.9]] as const) for (const back of [0, Math.PI]) bag(at(m, bx + x, z0 + z, y0 + y, a + back), 0.17, 0.25, 0.034, 'chips');
+  m.plane([bx, z0, y0 + 0.006], [w - 0.012 - bx, 0, 0], [0, z1 - z0, 0], Y, finish('smooth', 0xa3937a, 0.9), { layer: 'fit', loose: true });
+  for (const [x, z, y, a] of [[0.12, 0.15, 0.01, -1.3], [0.15, 0.31, 0.012, -1.75], [0.24, 0.16, 0.01, -1.5], [0.27, 0.33, 0.012, -1.62], [0.31, 0.47, 0.02, -1.45], [0.17, 0.48, 0.05, -1.9], [0.07, 0.38, 0.03, -1.3], [0.2, 0.4, 0.06, -1.65], [0.3, 0.24, 0.07, -1.35], [0.08, 0.24, 0.07, -1.8]] as const) for (const back of [0, Math.PI]) bag(at(m, bx + x, z0 + z, y0 + y, a + back), 0.17, 0.25, 0.034, 'chips');
   levels.forEach(([y, out], k) => solid(0, x1, mid - out, mid + out, k ? y - 0.03 : 0, (levels[k + 1]?.[0] ?? h + 0.04) - 0.03));
   solid(x1, w, z0, z1, y0 - 0.02, y1);
 };
@@ -1348,30 +1357,24 @@ const freezerChests: Maker = ({ m, w, d, h, solid }) => {
   solid(0, w, 0, d, 0, h);
 };
 
-/** Wooden apple crates stacked crossways, the topmost with the last of the apples. */
+/** Two columns of wooden apple crates side by side against a wall, one of them a crate higher; the top ones hold the last of the apples. */
 const crateStack: Maker = ({ m, w, d, h, rnd, solid }) => {
-  const layers = Math.max(1, Math.round(h / 0.28));
-  const ch = (h - 0.012) / layers - 0.008;
-  const [cw, cd] = [Math.min(w, d) * 0.66, Math.min(w, d) * 0.47];
-  for (let k = 0; k < layers; k++) {
-    const cross = k % 2 === 1;
-    const last = k === layers - 1;
-    for (const s of [-1, 1]) {
-      if (last && s > 0) continue;
-      const step = (cd / 2 + 0.012) * s;
-      const q = at(m, w / 2 + (cross ? step : 0) + (rnd() - 0.5) * 0.02, d / 2 + (cross ? 0 : step) + (rnd() - 0.5) * 0.02, k * (ch + 0.008), (cross ? Math.PI / 2 : 0) + (rnd() - 0.5) * 0.08);
-      const open = last || k === layers - 2;
-      const o: P3 = [-cw / 2, -cd / 2, 0];
-      const full = last || (k === layers - 2 && s > 0);
-      crate(q, o, Z, Y, [cw, cd, ch], CRATE, full ? 1 : open ? 3 : 0, full ? CROPS.red.dark : 0x3a2c1e, s > 0 || last ? 'stencilA' : undefined);
-      const deep = full ? ch - 0.06 : open ? 0.02 : ch - 0.003; // (those below are shut with boards)
-      if (full) heap(q, rnd, CROPS[s > 0 ? 'green' : 'red'], [-cw / 2 + 0.017, -cd / 2 + 0.011, deep], Z, Y, cw - 0.034, cd - 0.022, 0.02, 3);
-      else q.plane([-cw / 2 + 0.012, -cd / 2 + 0.009, deep], [cw - 0.024, 0, 0], [0, cd - 0.018, 0], Y, finish('wood', open ? 0x8a7150 : 0xa58a62, 0.8), { layer: 'fit', loose: true });
+  const layers = Math.max(2, Math.round(h / 0.28));
+  const step = (h - 0.004) / layers;
+  const ch = step - 0.008;
+  const [cw, cd] = [w / 2 - 0.018, d - 0.02];
+  for (const [i, apples] of (['red', 'green'] as const).entries()) {
+    const count = layers - i;
+    for (let k = 0; k < count; k++) {
+      const top = k === count - 1;
+      const q = at(m, (w * (i + 0.5)) / 2 + (rnd() - 0.5) * 0.012, d / 2 + (rnd() - 0.5) * 0.016, k * step, (rnd() - 0.5) * 0.03);
+      crate(q, [-cw / 2, -cd / 2, 0], Z, Y, [cw, cd, ch], CRATE, top ? 1 : 0, top ? CROPS[apples].dark : 0x3a2c1e, (k + i) % 2 ? undefined : 'stencilA');
+      if (top) heap(q, rnd, CROPS[apples], [-cw / 2 + 0.017, -cd / 2 + 0.011, ch - 0.06], Z, Y, cw - 0.034, cd - 0.022, 0.02, 4);
+      // (those below are shut with boards)
+      else q.plane([-cw / 2 + 0.012, -cd / 2 + 0.009, ch - 0.003], [cw - 0.024, 0, 0], [0, cd - 0.018, 0], Y, finish('wood', 0xa58a62, 0.8), { layer: 'fit', loose: true });
     }
+    solid((w * i) / 2, (w * (i + 1)) / 2, 0, d, 0, count * step);
   }
-  const half = Math.max(cw / 2, cd + 0.012);
-  solid(w / 2 - half, w / 2 + half, d / 2 - half, d / 2 + half, 0, (layers - 1) * (ch + 0.008));
-  solid(w / 2 - cw / 2, w / 2 + cw / 2, d / 2 - cd - 0.02, d / 2, (layers - 1) * (ch + 0.008), h);
 };
 
 /** An open sack, its mouth rolled down, full of grain: middle at (0, 0, 0). */

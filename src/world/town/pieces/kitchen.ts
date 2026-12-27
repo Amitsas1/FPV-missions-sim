@@ -363,8 +363,17 @@ const FOOT = finish('smooth', 0xc3cec8, 0.08);
  * light down its sides. `down`: it stands on its rim. `drink`: what is in it,
  * up to `level` of its height.
  */
+/** The side of a glass above what is in it, from one radius and height to another: the same clear glass as the windows'. */
+export function glassWall(m: RoomMesh, x: number, z: number, y: number, low: P2, high: P2, n: number): void {
+  for (let i = 0; i < n; i++) {
+    const on = (k: number, [r, up]: P2): P3 => m.frame.local(x + Math.sin((2 * Math.PI * k) / n) * r, z + Math.cos((2 * Math.PI * k) / n) * r, y + up);
+    const mid = (2 * Math.PI * (i + 0.5)) / n;
+    m.panes.push({ points: [on(i, low), on(i + 1, low), on(i + 1, high), on(i, high)].map((p) => [...p]), out: m.frame.dir(Math.sin(mid), Math.cos(mid)) });
+  }
+}
+
 export function drinkingGlass(m: RoomMesh, x: number, z: number, y: number, r: number, h: number, o: { down?: boolean; drink?: number; level?: number; sides?: number } = {}): void {
-  const n = o.sides ?? 9;
+  const n = o.sides ?? 12;
   const at = (t: number): number => r * (0.8 + (0.2 * t) / h);
   const ring = (profile: P2[], f: Finish): void => m.lathe(x, z, y, profile, f, n);
   // its foot, and the rim seen from outside and in
@@ -375,7 +384,8 @@ export function drinkingGlass(m: RoomMesh, x: number, z: number, y: number, r: n
     ring([[at(0) * 0.97, 0], [at(0.007), 0.007], [0, 0.005]], FOOT);
     ring([[at(h - 0.004), h - 0.004], [r, h], [at(h - 0.004) - 0.002, h - 0.004]], RIM);
   }
-  const level = o.drink === undefined ? 0 : h * (o.level ?? 0.7);
+  const level = o.drink === undefined ? 0.007 : h * (o.level ?? 0.7);
+  if (!o.down) glassWall(m, x, z, y, [at(level), level], [at(h - 0.004), h - 0.004], n);
   if (o.drink !== undefined) ring([[at(0.007) - 0.001, 0.007], [at(level) - 0.001, level], [0, level]], glazed(o.drink));
   gleams(m, x, z, (t) => [at(t), y + (o.down ? h - t : t)], Math.max(0.012, level), h - 0.004, o.down ? 2 : 4);
 }
@@ -566,6 +576,7 @@ const FITTED = [
   { front: finish('smooth', 0xa9ae94, 0.42), side: finish('smooth', 0xa3a88f, 0.5), pull: BRASS, sink: finish('slab', 0xe2ddd1, 0.24), stone: MARBLE },
   { front: finish('smooth', 0x9db3bd, 0.4), side: finish('smooth', 0x97acb6, 0.5), pull: CHROME, sink: STEEL, stone: finish('terrazzo', 0xf2ede2, 0.26) },
   { front: finish('wood', 0x8d5f3c, 0.4), side: finish('wood', 0x855938, 0.5), pull: BRASS, sink: STEEL, stone: MARBLE },
+  { front: finish('smooth', 0xddd3b8, 0.4), side: finish('smooth', 0xd3c9ae, 0.5), pull: finish('wood', 0x8a5a38, 0.35), sink: finish('slab', 0xe2ddd1, 0.24), stone: finish('terrazzo', 0xd8d2c6, 0.26) },
 ];
 
 /** Fitted cupboards under a stone top. kind bit 0: without a sink; the rest: which of FITTED. */
@@ -608,7 +619,20 @@ const units: Maker = ({ m, w, d, h, kind, solid }) => {
     panelled(m, dx + 0.002, dx + wide - 0.002, low + i * each + 0.002, low + (i + 1) * each - 0.002, inner + 0.004 + out, face + out, look.front, 0.03);
     knob(m, dx + wide / 2, face + out, low + (i + 0.5) * each, 0.014, look.pull);
   }
-  hanging(m, 0.006 + wide * 0.3, 0.006 + wide * 0.3 + 0.24, face + 0.001, high - 0.36, high + 0.001, 'towelRed', 2);
+  // the tea towel over its rail, on the first door
+  const [rx0, rx1, ry] = [0.006 + wide * 0.14, 0.006 + wide * 0.86, high - 0.045];
+  if (wide > 0.38) {
+    m.tube([[rx0, face + 0.034, ry], [rx1, face + 0.034, ry]], 0.005, look.pull === CHROME ? CHROME : BRASS, 8, 'fit');
+    for (const x of [rx0 + 0.02, rx1 - 0.02]) spin(m, 'z', [x, face, ry], [[0.011, 0], [0.009, 0.004], [0.004, 0.006], [0.004, 0.034]], look.pull === CHROME ? CHROME : BRASS, 7);
+    const [tx0, tx1] = [rx0 + 0.05, rx0 + 0.05 + 0.22];
+    hanging(m, tx0, tx1, face + 0.034, ry - 0.34, ry + 0.006, 'towelRed', 2);
+    // (its shorter end behind the rail)
+    const cloth = finish('kitchen', 0xe8e2d6, 0.95);
+    const [u0, v0, u1, v1] = ink('towelRed').at;
+    const part = (t: number): number => v0 + (v1 - v0) * t;
+    m.face([[tx0, face + 0.026, ry - 0.2], [tx1, face + 0.026, ry - 0.19], [tx1, face + 0.028, ry + 0.005], [tx0, face + 0.028, ry + 0.005]], [0, 1, 0], cloth, [[u0, part(0.6)], [u1, part(0.6)], [u1, part(0)], [u0, part(0)]]);
+    m.face([[tx0, face + 0.028, ry + 0.005], [tx1, face + 0.028, ry + 0.005], [tx1, face + 0.046, ry + 0.006], [tx0, face + 0.046, ry + 0.006]], [0, 0, 1], cloth, [[u0, part(0.02)], [u1, part(0.02)], [u1, part(0)], [u0, part(0)]]);
+  }
   if (has) {
     sinkBowl(m, ...bowl, h, 0.19, look.sink);
     swanTap(m, sx, 0.075, h, 0.17, 0.27, BRASS);
@@ -858,8 +882,17 @@ function bottle(m: RoomMesh, x: number, z: number, h: number, r: number, f: Fini
 }
 
 const GAS = finish('smooth', 0x71828c, 0.5);
+/** The regulator screwed on a gas bottle's valve at (x, z), `y` high. */
+const regulator = (m: RoomMesh, x: number, z: number, y: number): void => spin(m, 'y', [x, z, y - 0.012], [[0.018, 0], [0.028, 0.006], [0.028, 0.02], [0.014, 0.028], [0, 0.028]], ALU, 9, { start: true });
+const HOSE = finish('smooth', 0xb4602c, 0.6);
+
+/** The bottle beside the cooker, which stands on its right. */
 const gasBottle: Maker = ({ m, w, d, h, solid }) => {
   bottle(m, w / 2, d / 2, h, Math.min(w, d) / 2 - 0.008, GAS);
+  // the hose goes behind the cooker, close by
+  const y = h - 0.076;
+  regulator(m, w / 2 - 0.012, d / 2 + 0.055, y);
+  m.tube(bent([[w / 2 + 0.01, d / 2 + 0.05, y], [w / 2 + 0.09, d / 2 + 0.03, y + 0.05], [w - 0.02, 0.08, y - 0.01], [w + 0.016, 0.02, y - 0.09]], 0.05, 3), 0.008, HOSE, 6, 'fit', false);
   const e = 0.03;
   solid(e, w - e, 0, d, 0, h - 0.13);
   solid(w / 2 - 0.1, w / 2 + 0.1, d / 2 - 0.1, d / 2 + 0.1, h - 0.13, h);
@@ -871,15 +904,27 @@ const gasBottles: Maker = ({ m, w, d, h, solid }) => {
   const [xa, xb] = [r + 0.012, w - r - 0.012];
   bottle(m, xa, d / 2, h, r, GAS, -0.2);
   bottle(m, xb, d / 2 + 0.02, h, r, finish('smooth', 0x7c8a8a, 0.55), 0.35);
-  // the regulator screwed on the valve, an orange hose behind
+  // the regulator, and an orange hose from it to the tap on the wall (gasPipe)
   const y = h - 0.076;
-  spin(m, 'y', [xa - 0.012, d / 2 + 0.055, y - 0.012], [[0.018, 0], [0.028, 0.006], [0.028, 0.02], [0.014, 0.028], [0, 0.028]], ALU, 9, { start: true });
-  m.tube(bent([[xa + 0.01, d / 2 + 0.05, y], [xa + 0.1, d / 2 + 0.02, h + 0.004], [xa + 0.2, d / 2 - 0.05, h - 0.14], [xa + 0.23, 0.05, h - 0.25], [xa + 0.23, 0, h - 0.25]], 0.05, 2), 0.008, finish('smooth', 0xb4602c, 0.6), 5, 'fit', false);
-  spin(m, 'z', [xa + 0.23, 0, h - 0.25], [[0.022, 0], [0.018, 0.012], [0.01, 0.014]], BRASS, 7);
+  regulator(m, xa - 0.012, d / 2 + 0.055, y);
+  const pipe = xa + 0.23;
+  m.tube(bent([[xa + 0.01, d / 2 + 0.05, y], [xa + 0.1, d / 2 + 0.02, h + 0.004], [xa + 0.2, d / 2 - 0.05, h - 0.14], [pipe, 0.055, h - 0.25], [pipe, 0.03, h - 0.25]], 0.05, 2), 0.008, HOSE, 6, 'fit', false);
   for (const x of [xa, xb]) {
     solid(x - r + 0.02, x + r - 0.02, d / 2 - r, d / 2 + r, 0, h - 0.13);
     solid(x - 0.1, x + 0.1, d / 2 - 0.1, d / 2 + 0.1, h - 0.13, h);
   }
+};
+
+/** The kitchen's gas tap on the wall, and from it the copper pipe up and through the wall. */
+const gasPipe: Maker = ({ m, w, d, h, solid }) => {
+  const [x, tap, high] = [w / 2, 0.06, h - 0.025];
+  m.box(x - 0.03, x + 0.03, 0, 0.012, 0.02, 0.1, ALU, { bevel: 0.003, skip: ['b0'] });
+  spin(m, 'z', [x, 0.012, tap], [[0.016, 0], [0.013, 0.02], [0.009, 0.026]], BRASS, 9);
+  m.box(x - 0.004, x + 0.004, 0.03, 0.036, tap, tap + 0.04, finish('smooth', 0xa3352a, 0.4), { bevel: 0.002 });
+  m.tube(bent([[x, 0.02, tap + 0.04], [x, 0.02, high], [x, 0, high]], 0.016, 3), 0.007, COPPER, 8, 'fit', false);
+  spin(m, 'z', [x, 0, high], [[0.022, 0], [0.018, 0.006], [0.008, 0.008]], BRASS, 10);
+  for (const k of [0.25, 0.55, 0.85]) m.box(x - 0.013, x + 0.013, 0, 0.029, h * k - 0.01, h * k + 0.01, ALU, { bevel: 0.003, skip: ['b0'] });
+  solid(0, w, 0, d, 0, h);
 };
 
 /** An electric water heater lying along the wall under the ceiling. */
@@ -917,7 +962,7 @@ const waterHeater: Maker = ({ m, w, d, h, solid }) => {
 const wc: Maker = ({ m, w, d, h, kind, solid }) => {
   const cx = w / 2;
   const rim = 0.395;
-  const n = 24;
+  const n = 20;
   /** The outline of the pan: flat towards the cistern, an egg in front. */
   const pan = (e: number, y: number, z0 = 0.2): P3[] =>
     oval(0, 0, 1, 1, y, n).map(([c, s]): P3 => {
@@ -954,6 +999,10 @@ const wc: Maker = ({ m, w, d, h, kind, solid }) => {
   const px = 0.035;
   spin(m, 'z', [px, 0, 0.19], [[0.024, 0.001], [0.01, 0.007], [0.01, 0.048], [0.015, 0.052], [0.015, 0.068], [0, 0.068]], CHROME, 6);
   m.tube([[px, 0.034, 0.19], [px, 0.034, 0.27], [px + 0.02, 0.06, 0.34], [px + 0.02, 0.06, rim + 0.01]], 0.006, CHROME, 5, 'fit', false);
+  // the brush in its pot, in the corner beside the pan
+  const [bx, bz] = [w - 0.045, 0.045];
+  spin(m, 'y', [bx, bz, 0], [[0.04, 0], [0.044, 0.02], [0.038, 0.12], [0.03, 0.125], [0.028, 0.1]], CERAMIC, 12);
+  m.tube([[bx, bz, 0.09], [bx, bz, 0.36]], 0.006, plastic, 6);
   solid(0, w, 0, 0.18, rim, h);
   solid(0.03, w - 0.03, 0.12, d - 0.02, 0.24, rim + (open ? 0.03 : 0.05));
   solid(cx - 0.11, cx + 0.11, 0.1, 0.5, 0, 0.24);
@@ -1411,6 +1460,19 @@ const garlic: Maker = ({ m, w, d, h, rnd, solid }) => {
   solid(cx - 0.06, cx + 0.06, 0, Math.min(d, 0.085), 0.02, h - 0.1);
 };
 
+/** A roll of paper on its holder, a sheet hanging from it. */
+const paperRoll: Maker = ({ m, w, d, h, solid }) => {
+  const [z, y, r] = [d * 0.55, h - 0.07, 0.052];
+  const paper = finish('cloth', 0xe9e5dc, 0.95);
+  spin(m, 'x', [0.018, z, y], [[0.018, 0], [r, 0], [r + 0.001, 0.003], [r + 0.001, w - 0.039], [r, w - 0.036], [0.018, w - 0.036]], paper, 14);
+  m.face([[0.02, z + r + 0.001, y], [w - 0.02, z + r + 0.001, y], [w - 0.02, z + r - 0.004, y - 0.1], [0.02, z + r - 0.004, y - 0.1]], [0, 1, 0], paper, [[0, 0], [0.1, 0], [0.1, 0.1], [0, 0.1]]);
+  m.face([[0.02, z + r - 0.005, y - 0.1], [w - 0.02, z + r - 0.005, y - 0.1], [w - 0.02, z + r, y], [0.02, z + r, y]], [0, -1, 0], paper, [[0, 0], [0.1, 0], [0.1, 0.1], [0, 0.1]]);
+  for (const x of [0.006, w - 0.006]) m.tube(bent([[x, 0, y + 0.03], [x, z, y + 0.03], [x, z, y - 0.006]], 0.02, 2), 0.004, CHROME, 6, 'fit', false);
+  m.tube([[0.004, z, y], [w - 0.004, z, y]], 0.008, CHROME, 8, 'fit');
+  m.box(-0.004, w + 0.004, 0, 0.005, y + 0.012, y + 0.05, CHROME, { bevel: 0.002, skip: ['b0'] });
+  solid(0, w, 0, z + r, y - r, y + r);
+};
+
 /** A chromed rail with a towel over it. */
 const towelRail: Maker = ({ m, w, d, h, solid }) => {
   const [y, z, r] = [h - 0.03, d * 0.62, 0.0085];
@@ -1502,5 +1564,5 @@ const shelfJars: Maker = ({ m, w, d, h, rnd, solid }) => {
 };
 
 export const PIECES: Record<string, Maker> = Object.fromEntries(
-  Object.entries({ fridge, barFridge, units, wallUnits, cooker, range, gasBottle, gasBottles, waterHeater, wc, basin, handBasin, bath, washer, stove, prepTable, sinkUnit, wallPans, garlic, towelRail, bathMirror, shelfJars }).map(([name, make]) => [name, shining(make)]),
+  Object.entries({ fridge, barFridge, units, wallUnits, cooker, range, gasBottle, gasBottles, gasPipe, waterHeater, wc, basin, handBasin, bath, washer, stove, prepTable, sinkUnit, wallPans, garlic, towelRail, paperRoll, bathMirror, shelfJars }).map(([name, make]) => [name, shining(make)]),
 );

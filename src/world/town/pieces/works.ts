@@ -50,9 +50,10 @@ const PLACES = {
   concrete: [333, 385, 60, 60],
   round: [399, 385, 40, 40],
   split: [445, 385, 40, 40],
-  dial: [267, 451, 42, 42],
-  scale: [315, 451, 42, 42],
-  gauge: [363, 451, 30, 42],
+  dial: [267, 451, 38, 38],
+  scale: [311, 451, 38, 38],
+  dialHot: [355, 451, 38, 38],
+  gauge: [491, 385, 18, 42],
   plate: [399, 431, 68, 30],
   press: [473, 431, 36, 30],
   carton: [399, 467, 74, 42],
@@ -808,6 +809,9 @@ function dialAt(m: RoomMesh, x: number, z: number, y: number, r: number, place: 
   m.face(c.map(([a, b]) => [x + a * q, z + 0.02, y + b * q]), [0, 1, 0], page(0xffffff, 0.2), c.map(([a, b]) => spot(place, 0.5 + a * 0.46, 0.5 - b * 0.46)), 'fit');
 }
 
+/** The brass collar where a pipe goes into the floor. */
+const collar = (m: RoomMesh, x: number, z: number): void => m.lathe(x, z, 0, [[0.024, 0], [0.022, 0.008], [0.011, 0.012]], BRASS, 10);
+
 const boiler: Maker = ({ m, w, d, h, solid }) => {
   const shell = finish('smooth', 0x8d9a8c, 0.42);
   const cast = finish('iron', 0x4a4844, 0.6);
@@ -847,8 +851,9 @@ const boiler: Maker = ({ m, w, d, h, solid }) => {
   m.tube([[mid + 0.08, z1 + 0.13, by - 0.02], [mid + 0.18, z1 + 0.13, by - 0.02]], 0.05, finish('iron', 0x5f6468, 0.5), 10);
   m.tube([[mid - 0.12, z1 + 0.13, by - 0.035], [mid - 0.155, z1 + 0.13, by - 0.035]], 0.032, BRASS, 8);
   m.tube([[mid - 0.03, d - 0.02, by + 0.045], [mid - 0.03, d - 0.004, by + 0.045]], 0.013, finish('glow', 0x2c0d04), 8);
-  // its hose comes along the floor; its wire goes up to the dial
-  m.tube([[mid - 0.15, z1 + 0.13, by - 0.035], [mid - 0.19, z1 + 0.13, by - 0.07], [mid - 0.2, z1 + 0.11, 0.06], [mid - 0.23, z1 + 0.06, 0.012], [x0 - 0.05, z1 - 0.02, 0.012]], 0.0085, COPPER, 6);
+  // its pipe comes up out of the floor; its wire goes up to the dial
+  m.tube([[mid - 0.15, z1 + 0.13, by - 0.035], [mid - 0.19, z1 + 0.13, by - 0.07], [mid - 0.205, z1 + 0.13, by - 0.12], [mid - 0.205, z1 + 0.13, 0]], 0.0085, COPPER, 6, 'fit', false);
+  collar(m, mid - 0.205, z1 + 0.13);
   m.tube([[mid + 0.03, z1 + 0.09, by + 0.09], [mid + 0.06, z1 + 0.07, by + 0.17], [x1 - 0.045, z1 + 0.035, h * 0.5], [x1 - 0.035, z1 + 0.012, h - 0.17]], 0.006, DARK, 5);
   // the flue: out of the back of the lid, up, and into the wall
   const [fx, fz, r] = [mid - 0.07, z0 + 0.14, 0.072];
@@ -905,13 +910,14 @@ const fuelTank: Maker = ({ m, w, d, h, solid }) => {
   const level = y0 + 0.1 + (y1 - y0 - 0.2) * 0.62;
   m.tube([[gx, g, y0 + 0.12], [gx, g, level]], 0.0085, finish('smooth', 0x8c3b32, 0.15), 6, 'fit', false);
   m.tube([[gx, g, level], [gx, g, y1 - 0.12]], 0.0085, finish('smooth', 0xc9cdc4, 0.12), 6, 'fit', false);
-  print(m, [gx - 0.15, z1 + 0.004, (y0 + y1) / 2 + 0.08], [0.125, 0, 0], [0, 0, 0.175], shows('gauge'));
-  // the tap, and the pipe to the boiler
+  print(m, [gx - 0.105, z1 + 0.004, (y0 + y1) / 2 + 0.08], [0.075, 0, 0], [0, 0, 0.175], shows('gauge'));
+  // the tap, and the pipe to the boiler: it runs under the floor
   const tx = x0 + 0.2;
   m.tube([[tx, z1 - 0.01, y0 + 0.08], [tx, z1 + 0.06, y0 + 0.08]], 0.015, BRASS, 8);
   m.tube([[tx, z1 + 0.034, y0 + 0.08], [tx, z1 + 0.034, y0 + 0.115]], 0.008, BRASS, 6);
   beam(m, [tx - 0.035, z1 + 0.034, y0 + 0.118], [tx + 0.035, z1 + 0.034, y0 + 0.118], [0, 1, 0], 0.013, 0.009, finish('smooth', 0xa52f24, 0.4));
-  pipe(m, [[tx, z1 + 0.058, y0 + 0.08], [tx, z1 + 0.058, 0.012], [w + 0.01, z1 + 0.058, 0.012]], 0.0085, COPPER, 6, 0.04);
+  m.tube([[tx, z1 + 0.058, y0 + 0.082], [tx, z1 + 0.058, 0]], 0.0085, COPPER, 6, 'fit', false);
+  collar(m, tx, z1 + 0.058);
   // filler and breather on the lid
   m.lathe(w * 0.35, d * 0.5, y1, [[0.05, 0], [0.05, 0.05], [0.062, 0.052], [0.062, 0.08], [0, 0.086]], IRON, 10);
   pipe(m, [[w * 0.72, d * 0.35, y1 - 0.01], [w * 0.72, d * 0.35, h - 0.02], [w * 0.72, d * 0.35 + 0.09, h - 0.02], [w * 0.72, d * 0.35 + 0.09, h - 0.07]], 0.016, edge, 7, 0.03);
@@ -1040,7 +1046,8 @@ const firewood: Maker = (p) => {
   m.plane([0.14, d - 0.15, 0], [w - end - 0.14, 0, 0], [0, 0, h * 0.48], [0, 1, 0], DEEP, { layer: 'fit', loose: true });
   logEnds(p, [[0.01, 0.002], [w - end - 0.005, 0.002], [w - end - 0.005, h * 0.97], [w * 0.45, h * 0.94], [w * 0.2, h * 0.8], [0.1, h * 0.55]], d - 0.02, 0.15, 0.12, d - 0.06);
   solid(w - end, w, 0.01, d - 0.01, 0, h - 0.06);
-  solid(w * 0.18, w - end, 0.02, d - 0.02, 0, h * 0.82);
+  solid(w * 0.18, w * 0.42, 0.02, d - 0.02, 0, h * 0.86);
+  solid(w * 0.42, w - end, 0.02, d - 0.02, 0, h * 0.95);
   solid(0.02, w * 0.18, 0.02, d - 0.02, 0, h * 0.55);
 };
 
@@ -1128,16 +1135,17 @@ const copperStill: Maker = ({ m, w, d, h, solid }) => {
 };
 
 /** A heap of embers: grey ash with the fire showing through it, hottest in the middle. */
-function embers(m: RoomMesh, x: number, z: number, y: number, r: number, h: number, n = 16): void {
+function embers(m: RoomMesh, x: number, z: number, y: number, r: number, h: number, n = 22): void {
   const chance = (i: number, j: number): number => Math.abs(Math.sin(i * 12.9 + j * 78.2) * 43758.5) % 1;
-  const heap = [[1, 0], [0.88, 0.3], [0.7, 0.6], [0.48, 0.82], [0.22, 0.95], [0, 1]].map(([a, b], j) =>
+  const heap = [[1, 0], [0.92, 0.2], [0.8, 0.42], [0.66, 0.62], [0.5, 0.79], [0.33, 0.91], [0.15, 0.98], [0, 1]].map(([a, b], j) =>
     ring(0, 0, 0, 1, 1, n).map((p, i): P3 => {
       const lump = 0.82 + 0.34 * chance(i % n, j);
-      return [x + p[0] * r * a * lump, z + p[1] * r * a * lump, y + h * b * (j < 5 ? lump : 1)];
+      return [x + p[0] * r * a * lump, z + p[1] * r * a * lump, y + h * b * (j < 7 ? lump : 1)];
     }));
-  // 0: ash, 1: dull, 2: bright
-  const heat = (i: number, j: number): number => (chance(i + 40, j + 9) > 0.2 + 0.16 * j ? 0 : chance(i + 7, j + 3) < 0.6 ? 1 : 2);
-  [finish('smooth', 0x3d3631, 0.95), finish('glow', 0x160603), finish('glow', 0x321004)].forEach((f, k) => skin(m, heap, f, (i, j) => [i * 0.1, j * 0.1], (i, j) => heat(i, j) !== k));
+  // 0: ash, then hotter and hotter
+  const looks = [finish('smooth', 0x3d3631, 0.95), ...[0x160603, 0x2a0c04, 0x421605, 0x602407].map((c) => finish('glow', c))];
+  const heat = (i: number, j: number): number => (chance(i + 40, j + 9) > 0.25 + 0.12 * j ? 0 : 1 + Math.min(3, Math.floor(chance(i + 7, j + 3) * (1.6 + 0.45 * j))));
+  looks.forEach((f, k) => skin(m, heap, f, (i, j) => [i * 0.1, j * 0.1], (i, j) => heat(i, j) !== k));
 }
 
 const coolingBarrel: Maker = ({ m, w, d, h, solid }) => {
@@ -1239,8 +1247,8 @@ const demijohns: Maker = ({ m, w, d, h, solid }) => {
 
 // ---------------------------------------------------------------- the bakery
 
-/** A round of flat bread, or a manousheh: 34 triangles at 12 sides. */
-function flatBread(m: RoomMesh, x: number, z: number, y: number, r: number, h: number, place: Place, n = 12, colour = 0xffffff, turn = 0): void {
+/** A round of flat bread, or a manousheh: 52 triangles at 18 sides. */
+function flatBread(m: RoomMesh, x: number, z: number, y: number, r: number, h: number, place: Place, n = 18, colour = 0xffffff, turn = 0): void {
   skin(m, [ring(x, z, y, r * 0.95, r * 0.95, n), ring(x, z, y + h * 0.6, r, r, n)], page(mixed(colour, 0xe6d2ae), 0.9), () => spot(place, 0.5, 0.03));
   // (one flat face, lit as if it swelled)
   const c = ring(0, 0, 0, 1, 1, n);
@@ -1249,7 +1257,7 @@ function flatBread(m: RoomMesh, x: number, z: number, y: number, r: number, h: n
 }
 
 /** A ball of dough settling under its own weight. `rows`: its rings, as angles above its middle. */
-function doughBall(m: RoomMesh, x: number, z: number, y: number, r: number, h: number, n = 8, rows = [-0.44, 0.4, 0.95]): void {
+function doughBall(m: RoomMesh, x: number, z: number, y: number, r: number, h: number, n = 12, rows = [-0.44, 0.4, 0.95]): void {
   dome(m, x, z, y + h * 0.3, r, h * 0.7, n, DOUGH, rows);
 }
 
@@ -1317,16 +1325,32 @@ const breadOven: Maker = ({ m, w, d, h, solid }) => {
     });
   });
   papered(m, [cx - half, f, hearth], [1, 0, 0], [0, -1, 0], [0, 0, 1], [oblong(0, half * 2, 0, 1.05)], 'brick', BRICKS, [0, 0], 0x9a8474);
-  [[0, 0.09, 0x100503], [0.09, 0.2, 0x0d0402], [0.2, 0.4, 0x0a0302]].forEach(([y0, y1, c]) => {
-    const band = within(vault, 0, w, hearth + y0, hearth + y1);
-    m.face(band.map(([x, y]): P3 => [x, ends[2], y]), [0, 1, 0], finish('glow', c), band.map(([x, y]): UV => [x, y]), 'fit');
-  });
+  m.face(vault.map(([x, y]): P3 => [x, ends[2], y]), [0, 1, 0], finish('glow', 0x140603), vault.map(([x, y]): UV => [x, y]), 'fit');
+  // (rings one before the other, hotter and hotter: together they fade out smoothly)
+  const fire = cx - 0.2;
+  const rings = 24;
+  for (let i = 0; i < rings; i++) {
+    const [k, big] = [(i + 1) / rings, 1 - i / rings];
+    const colour = (Math.round(20 + 80 * k ** 1.7) << 16) | (Math.round(6 + 26 * k ** 2) << 8) | Math.round(3 + 4 * k);
+    const half = Array.from({ length: 13 }, (_, j): P2 => [fire + (j < 7 ? 0.24 : 0.42) * big * Math.cos((Math.PI * (12 - j)) / 12), hearth + 0.25 * big * Math.sin((Math.PI * j) / 12)]);
+    m.face(half.map(([x, y]): P3 => [x, ends[2] + 0.0015 * (i + 1), y]), [0, 1, 0], finish('glow', colour), half.map(([x, y]): UV => [x, y]), 'fit');
+  }
+  // flames over the logs, one brighter tongue in the other, licking towards the draught
+  const lick = Array.from({ length: 9 }, (_, i): P2 => [Math.sin(Math.PI * (0.12 + (0.88 * i) / 8) ** 0.65) ** 1.25, i / 8]);
+  for (const [x, back, wide, high, sway] of [[-0.36, 0.95, 0.034, 0.12, 0.02], [-0.29, 0.9, 0.045, 0.19, 0.04], [-0.24, 0.97, 0.04, 0.15, 0.01], [-0.19, 0.93, 0.042, 0.21, 0.035], [-0.12, 0.9, 0.036, 0.14, 0.03], [-0.32, 0.77, 0.028, 0.09, 0.02], [-0.16, 0.74, 0.03, 0.1, 0.025], [-0.06, 0.86, 0.026, 0.08, 0.02]]) {
+    for (const [size, colour] of [[1, 0x5e1a05], [0.74, 0x8c3a0c], [0.46, 0xc07a2c]]) {
+      const p = [...lick, ...lick.slice(0, -1).reverse().map(([a, t]): P2 => [-a, t])];
+      const at = ([a, t]: P2): P3 => [cx + x + a * wide * size + sway * t * t + 0.008 * Math.sin(6 * t + x * 50), f - back + 0.006 * (1 - size), hearth + 0.035 + t * high * size];
+      m.face(p.map(at), [0, 1, 0], finish('glow', colour), p.map(([a, t]): UV => [a, t]), 'fit');
+    }
+  }
+  m.lamp([cx - 0.22, f - 0.72, hearth + 0.2], 3, 0xff7a30);
   // two split logs burning on it
   log(m, [cx - 0.38, f - 0.92, hearth + 0.05], [cx - 0.06, f - 0.72, hearth + 0.11], 0.036, 7, 0x6a5a50);
   log(m, [cx - 0.36, f - 0.68, hearth + 0.06], [cx - 0.12, f - 0.94, hearth + 0.12], 0.03, 7, 0x7a685c);
   embers(m, cx - 0.22, f - 0.8, hearth + 0.003, 0.2, 0.075);
   // two breads near the front, rising
-  for (const [x, q] of [[cx + 0.16, f - 0.34], [cx + 0.2, f - 0.68]]) flatBread(m, x, q, hearth + 0.003, 0.125, 0.035, 'bread', 10, 0xf6e6cc);
+  for (const [x, q] of [[cx + 0.16, f - 0.34], [cx + 0.2, f - 0.68]]) flatBread(m, x, q, hearth + 0.003, 0.125, 0.035, 'bread', 18, 0xf6e6cc);
   // the stone shelf the breads are pulled out on to
   const under = hearth - 0.075;
   m.box(0, w, f, d, under, hearth, finish('slab', 0xcfc4ae, 0.6), { bevel: 0.008, skip: ['b0'] });
@@ -1356,7 +1380,7 @@ const breadOven: Maker = ({ m, w, d, h, solid }) => {
   beam(m, on(0.05, 0.05, 0.005), on(wide - 0.05, 0.05, 0.005), lean, 0.03, 0.008, IRON);
   for (const x of [wide * 0.3, wide * 0.7]) m.tube([on(x, 0.1, 0), on(x, 0.105, 0.04), on(x, 0.195, 0.04), on(x, 0.2, 0)], 0.009, HANDLE, 6, 'fit', false);
   // a dial that says how hot it is
-  dialAt(m, cx - half - 0.3, f, 1.17, 0.065, 'dial', BRASS);
+  dialAt(m, cx - half - 0.3, f, 1.17, 0.065, 'dialHot', BRASS);
   // the front wall is a brick thick and stands above the dome behind it
   const lime = finish('lime', 0xe4dccb);
   const back = f - 0.13;
@@ -1559,7 +1583,7 @@ const bakeryCounter: Maker = ({ m, w, d, h, solid }) => {
     tray(m, x, z, top + 0.002, tw, td, iron);
     for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) {
       if (i === 2 && a === 1 && b === 1) continue; // (sold)
-      flatBread(m, x + tw / 2 + (a - 0.5) * (r * 2 + 0.014), z + td / 2 + (b - 0.5) * (r * 2 + 0.006), top + 0.008, r, 0.024, k, 12, 0xffffff, a * 2 + b * 1.3 + i);
+      flatBread(m, x + tw / 2 + (a - 0.5) * (r * 2 + 0.014), z + td / 2 + (b - 0.5) * (r * 2 + 0.006), top + 0.008, r, 0.024, k, 18, 0xffffff, a * 2 + b * 1.3 + i);
     }
   });
   // paper to wrap them in, held by a weight
@@ -1605,12 +1629,12 @@ const trayRack: Maker = ({ m, w, d, h, solid, kind, rnd }) => {
     const [a0, a1, b0, b1] = [x0 + 0.008, x1 - 0.008, z0 + 0.01, z1 - 0.012 + rnd() * 0.022];
     m.box(a0, a1, b0, b1, y, y + (kind ? 0.014 : 0.006), sheet, { skip: ['b0', 'y0'], loose: true });
     if (kind) {
-      for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) doughBall(m, a0 + 0.1 + (i * (a1 - a0 - 0.2)) / 2 + (j - 0.5) * 0.02, b1 - 0.1 - j * 0.22, y + 0.014, 0.078, 0.056, j ? 7 : 9, [-0.44, 0.72]);
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) doughBall(m, a0 + 0.1 + (i * (a1 - a0 - 0.2)) / 2 + (j - 0.5) * 0.02, b1 - 0.1 - j * 0.22, y + 0.014, 0.078, 0.056, j ? 9 : 12, j ? [-0.44, 0.72] : [-0.44, 0.4, 0.95]);
       continue;
     }
     m.box(a0, a1, b1 - 0.008, b1, y + 0.006, y + 0.02, sheet, { skip: ['y0'] });
     const r = Math.min((a1 - a0) / 4, (b1 - b0) / 4) - 0.004;
-    for (const i of [0, 1]) for (const j of [0, 1]) flatBread(m, (a0 + a1) / 2 + (i - 0.5) * (2 * r + 0.006), b1 - 0.014 - r - j * (2 * r + 0.004), y + 0.007, r, 0.03 + rnd() * 0.012, 'bread', j ? 9 : 12, 0xffffff, rnd() * 6);
+    for (const i of [0, 1]) for (const j of [0, 1]) flatBread(m, (a0 + a1) / 2 + (i - 0.5) * (2 * r + 0.006), b1 - 0.014 - r - j * (2 * r + 0.004), y + 0.007, r, 0.03 + rnd() * 0.012, 'bread', j ? 11 : 18, 0xffffff, rnd() * 6);
   }
   solid(0.01, w - 0.01, z0, z1, y0, h);
   for (const x of posts) for (const z of [z0, z1 - p]) solid(x - 0.01, x + p + 0.01, z - 0.01, z + p + 0.01, 0, y0);
@@ -1675,8 +1699,10 @@ const doughMixer: Maker = ({ m, w, d, h, solid }) => {
     const out = z + 0.202 - 0.056 * y;
     m.box(0.11, 0.245, out - 0.03, out, y, y + 0.013, DARK, { skip: ['b0', 'a0', 'a1', 'y0', 'y1'] });
   }
-  // the cable to the wall
-  m.tube([[0.06, z - 0.15, 0.1], [0.03, z - 0.24, 0.03], [0.05, 0.03, 0.012], [0.05, 0, 0.012]], 0.007, DARK, 5);
+  // the cable to its socket in the floor
+  m.box(0.02, 0.12, 0.02, 0.12, 0, 0.032, finish('smooth', 0xb9b5a6, 0.5), { bevel: 0.006, skip: ['y0'] });
+  m.tube([[0.07, 0.07, 0.03], [0.07, 0.07, 0.058]], 0.02, DARK, 8);
+  m.tube([[0.07, 0.07, 0.056], [0.07, 0.085, 0.085], [0.066, 0.13, 0.075], [0.06, 0.18, 0.014], [0.055, z - 0.225, 0.014], [0.06, z - 0.2, 0.05]], 0.007, DARK, 5);
   solid(0.01, w - 0.03, z - 0.21, z + 0.21, 0, 0.1);
   solid(0.02, 0.34 * k, z - 0.18, z + 0.18, 0.1, h - 0.02);
   solid(0.3 * k, 0.71 * k, z - 0.14, z + 0.14, h - 0.27, h - 0.01);
@@ -1776,8 +1802,8 @@ const blockStack: Maker = ({ m, w, d, h, solid, rnd }) => {
     for (let k = 0; k < high; k++) {
       block(m, x + (rnd() - 0.5) * 0.006, d - bd - 0.006 - rnd() * 0.01, k * t, bw, bd - 0.004, t - 0.003, tones[Math.floor(rnd() * 4)], { left: i === 0, right: k >= beside, top: true }, (rnd() - 0.5) * 0.02);
       // the row behind: only what shows of it
-      const [z0, long, grey] = [0.01, d - bd - 0.022, 0xe8e4da];
-      const look = page(mixed(grey, tones[(i + k) % 4]), 0.95);
+      const [z0, long] = [0.01, d - bd - 0.022];
+      const look = page(tones[(i + k) % 4], 0.95);
       const uv = [spot('concrete', 0, 0), spot('concrete', 0.75, 0), spot('concrete', 0.75, 0.5), spot('concrete', 0, 0.5)];
       const [y0, y1] = [k * t, k * t + t - 0.002];
       if (i === 0) m.face([[x, z0, y0], [x, z0 + long, y0], [x, z0 + long, y1], [x, z0, y1]], [-1, 0, 0], look, uv, 'fit');

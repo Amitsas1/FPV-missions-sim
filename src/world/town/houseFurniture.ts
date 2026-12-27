@@ -58,6 +58,7 @@ export function hang(k: Kit, [kind, a, b]: Lamp, top: number): void {
   if (kind === 'bare') {
     k.mesh.tube([[a, b, top - 0.32], [a, b, top]], 0.004, finish('iron', 0x2a2a2b, 0.5), 5, 'fit', false);
     bulb(k, a, b, top - 0.37, 9);
+    k.solid(a - 0.04, a + 0.04, b - 0.04, b + 0.04, top - 0.42, top - 0.3);
     return;
   }
   if (kind === 'pendant') {
