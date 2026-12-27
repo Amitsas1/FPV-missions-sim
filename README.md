@@ -80,14 +80,17 @@ You start on the south side of the square, facing north. Around you:
   Valley road heads west and down the valley. **Lanes** branch off them through the village, between
   houses at different levels.
 - **Buildings you can fly into:** the meeting hall, the café on the square, the Market shop, the Main road
-  shop, the Lane house and the Village house. Each has a door at the front and back and windows on every
-  floor, each with a frame round it; the windows are open holes you can fly through. Inside are
-  real-size rooms like the old Lebanese houses: painted walls (pale blue, cream, green, ochre or rose),
-  patterned cement-tile floors, a moulded ceiling with a painted band, a chandelier, and a round-topped
-  arch (1.4 m wide, 2.6 m high) between the front and back room. Stairs with a gap beside them lead to the
-  next floor. The furniture is real 3D models (sofas, armchairs, rugs, kitchen tables and chairs, beds,
-  café tables with plastic chairs, shop shelves, crates, plants); everything you see is solid. Upstairs,
-  fly out through a balcony door. The meeting hall is one big open room, its floor covered wall to wall in rows of prayer rugs
+  shop, the Lane house and the Village house. The five houses are two storeys each, furnished like real
+  Lebanese homes and shops, and everything you see in them is solid:
+  - **Lane house:** a salon behind three arches, a kitchen, bedrooms, a bathroom, and a stone-vaulted cellar with olive jars.
+  - **Village house:** a room of floor sofas, a salon, a big kitchen, a piano upstairs, and a cross-vaulted cellar with a workbench and a copper still.
+  - **Café:** a bar, marble tables and a kitchen; upstairs a billiard room; under it a wine cellar with a beamed ceiling.
+  - **Market shop:** a grocer's with full shelves and a store room; a flat upstairs; under it a stock room.
+  - **Main road shop:** a bakery with a wood-fired oven; a flat and a half-built room upstairs, with a stair up the outside wall. No cellar.
+
+  A proper staircase with a railing joins the floors, wide enough to fly up. Doors and windows stand
+  open: fly in at the front, out over a balcony, down the stairs, and out through the cellar's own door,
+  up the stone passage behind the house. The **meeting hall** is one big open room, its floor covered wall to wall in rows of prayer rugs
   (burgundy, brown, green and yellow), with two rows of columns to slalom, chandeliers and a plant in each corner; its round-topped windows are coloured glass (solid), and
   its doors are arched.
 - **The parking garage** on the Main road at the east edge of the village, its entrance on the road:
@@ -128,7 +131,10 @@ streets, asphalt on the Main road, concrete in the garage and patterned tiles on
 own plaster colour, with rain streaks and patches where it has peeled. The sky is a photographed one, and it
 also lights everything (bluer from above, brighter towards the sun; car paint reflects it). The sun casts sharp
 shadows around you and simpler ones across the whole village. Terraces, plots and roads are held up by drystone
-walls, and the mountain, valley and sea are baked pictures on a real relief (`tools/landscape/`). Rooms are darker
+walls, and the mountain, valley and sea are baked pictures on a real relief (`tools/landscape/`). In the houses
+you can fly into, the light is worked out beforehand with Blender's Cycles (sky through the windows, light thrown back by
+the floor and walls, the lamps), so rooms have soft shadows and cost no more to draw than a wall outside; only the sun
+on the floor is live. Rooms are darker
 than the street, and the camera adjusts when you fly in or out of a building, like a real FPV camera
 (about half a second). Settings → Quality: **Low** (the phone default) uses smaller textures, no bump
 maps, softer shadows, a simpler ground and modelled trees only within 80 m; **High** uses sharper textures with bump maps,
@@ -373,7 +379,10 @@ over the streets and roofs, every link between them checked clear of walls, leav
   landed quad; the cars are moving solid boxes in the collision world), `deliveries.ts` (the delivery
   drones: their slow-turning flight, stops and giving way, losing their parcel and landing; their loops are
   in `deliveries.json`, made once from the bots' waypoint map and checked by the tests),
-  `interiors.ts` (rooms, arches, stairs, painted ceilings, rugs and where the furniture goes),
+  `housePlans.ts` (the five houses you can fly into, as data: every opening, wall, lamp and piece of furniture),
+  `houseRooms.ts`, `roomJoinery.ts` and `cellarRooms.ts` (their rooms, stairs, doors and cellars), `houseOutsides.ts`, `houseFronts.ts` and
+  `houseSigns.ts` (balconies, roofs, corner stones, shop signs), `pieces/` (the furniture drawn in code, about 90 pieces), `rooms.ts` (what all of
+  that is made of, and where its light is kept), `interiors.ts` (the meeting hall's inside and the ceilings' colours),
   `furniture.ts` (the furniture and outdoor prop models and their sizes), `arches.ts` (round-topped openings and the
   meeting hall's coloured glass), `garage.ts` (the parking garage),
   `frame.ts` (a building's own front/back coordinates), `built.ts` (boxes, walls and ramps),
@@ -387,12 +396,15 @@ over the streets and roofs, every link between them checked clear of walls, leav
   `src/render/landscape.ts`: the far mountains and the road surfaces. `src/render/trees.ts`: the trees'
   shapes, drawn instanced (one draw call per kind), detailed near you and simple far away.
   `src/render/furniture.ts`: loads the furniture and prop models and draws the pieces near you, instanced.
+  `src/render/roomsView.ts` and `roomLook.ts`: the insides of the houses, one draw call each, with their ready-made light.
   `src/render/models.ts`: loads the cars, scooters, people and drones (four levels of detail each) and holds
   their paint, glass, lamps and spinning propellers. `src/render/fleet.ts` draws the parked cars,
   `src/render/trafficView.ts` the moving ones with their drivers and riders, `src/render/droneMesh.ts` the racing quads.
   `src/render/deliveryView.ts`: the delivery drones and their parcels, instanced.
 - `public/textures/` — the baked textures and their credits; `tools/bake-textures.sh` made them, and
-  `tools/make-tiles.py` drew the floor tiles, `tools/make-wear.py` the worn plaster and `tools/trees/` grew the trees. `public/models/` — the furniture and prop models and their credits, and the
+  `tools/make-tiles.py` drew the floor tiles, `tools/make-wear.py` the worn plaster and `tools/trees/` grew the trees. `tools/houses/` made the rooms' surfaces (`stuff.py`), printed things (`prints/`) and light:
+  after any change to a room or its furniture run `node tools/houses/export.mjs <folder>`, then `tools/houses/bake.py` with Blender's Python
+  (until then the rooms fall back to plain light, and the console says so). `public/models/` — the furniture and prop models and their credits, and the
   vehicles and drones (`models.bin`, `models-close.bin`), which `tools/vehicles/` made: `build.py make <kind>`, then `build.py pack`.
 - `src/game/` race code: `track.ts` (gates from the JSON files, their shapes and solid parts, and whether a
   path went through one), `gateRace.ts` (the race rules: countdown, laps, splits, missed gates),

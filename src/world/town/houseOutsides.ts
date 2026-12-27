@@ -2,6 +2,7 @@ import type { Built } from './built';
 import { cellarPassage } from './cellarRooms';
 import type { Frame } from './frame';
 import type { HousePlan } from './housePlans';
+import { signs } from './houseSigns';
 import { flight, railing } from './roomJoinery';
 import { Kit } from './roomKit';
 import { type P2, type P3, type RoomMesh, finish } from './rooms';
@@ -20,6 +21,7 @@ const IRON = finish('iron', 0x2c2d2e, 0.5);
 export function houseOutside(out: Built, f: Frame, house: HousePlan, floorHeight: number, mesh: RoomMesh): void {
   const k = new Kit(f, out, mesh);
   balcony(k, house, floorHeight);
+  signs(k, house.signs);
   if (house.outsideStair) stairOutside(k, house.outsideStair, floorHeight);
   if (house.cellar) cellarPassage(out, f, house.cellar, mesh);
 }

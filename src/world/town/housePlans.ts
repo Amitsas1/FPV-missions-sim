@@ -1,4 +1,5 @@
 import type { Cellar } from './cellar';
+import type { SignSpec } from './houseSigns';
 import type { FurnitureKind } from './furniture';
 import type { ShellOpening } from './houseRooms';
 import type { InnerHole, InnerWall } from './spaces';
@@ -60,6 +61,8 @@ export interface HousePlan {
   balcony: readonly [number, number, number];
   /** Steps up the right-hand side of the house, to a door upstairs at this b. */
   outsideStair?: number;
+  /** Boards and plates on the front. */
+  signs: readonly SignSpec[];
   /** Doors and shutters. */
   timber: Finish;
   joinery: Finish;
@@ -114,6 +117,7 @@ const lane: HousePlan = {
     win('R', 3.75, 0), win('R', 8.25, 0), win('R', 3.75, 1), win('R', 8.25, 1),
   ],
   balcony: [6.15, 7.75, 0.7],
+  signs: [['n21', 8.3, 1.95, 0.3], ['lane', 0.95, 2.72, 0.62]],
   storeys: [
     {
       walls: [across(6.38, 0.3, 9.7, [arch(6.9), arch(2.15)]), inward(4.5, 0.3, 6.38, [arch(1.425, 1.55, 2.525), arch(3.34, 1.55, 2.525), arch(5.255, 1.55, 2.525)], 0.22)],
@@ -175,6 +179,7 @@ const village: HousePlan = {
     win('R', 3.5, 0), win('R', 7.5, 0), win('R', 3.5, 1), win('R', 7.5, 1),
   ],
   balcony: [2.3, 9.5, 1.2],
+  signs: [['n7', 9.05, 1.95, 0.3], ['valley', 1.15, 2.6, 0.62]],
   storeys: [
     {
       walls: [across(5.38, 0.3, 10.7, [arch(7.65), arch(2.15)]), inward(4.6, 0.3, 5.38, [arch(2.9, 1.4, 2.6)])],
@@ -234,6 +239,7 @@ const cafe: HousePlan = {
     win('R', 2.4, 0), win('R', 8.4, 0, 0.7, 1.6, 0.9), win('R', 2.4, 1), win('R', 7.2, 1),
   ],
   balcony: [2.5, 9.5, 1.1],
+  signs: [['cafe', 6.0, 1.98, 2.3, 0.04], ['n3', 9.82, 1.95, 0.3], ['square', 1.35, 2.72, 0.62]],
   storeys: [
     {
       walls: [across(4.38, 0.3, 11.7, [arch(8.4), arch(3.6)]), across(7.0, 9.5, 11.7), inward(9.5, 7.12, 9.7, [door(7.9, [1, 1])]), inward(7.1, 6.3, 9.7)],
@@ -293,6 +299,7 @@ const market: HousePlan = {
     win('R', 8.25, 0), win('R', 3.75, 1), win('R', 8.25, 1),
   ],
   balcony: [5.8, 8.0, 1.0],
+  signs: [['grocer', 3.1, 3.34, 2.7, 0.04], ['n12', 8.22, 2.2, 0.3], ['soda', 8.55, 0.85, 0.68]],
   storeys: [
     {
       walls: [across(6.38, 0.3, 9.7, [arch(6.9), arch(2.15)])],
@@ -348,6 +355,7 @@ const bakery: HousePlan = {
     win('R', 3.5, 0), win('R', 6.4, 0), win('R', 2.2, 1), open('R', 6.4, 1.3, FLOOR, FLOOR + 2.3, 'balcony'), win('R', 8.9, 1),
   ],
   balcony: [2.6, 9.4, 1.0],
+  signs: [['bakery', 6.02, 1.98, 2.15, 0.04], ['n9', 9.82, 1.95, 0.3], ['main', 1.2, 2.72, 0.62]],
   outsideStair: 6.4,
   storeys: [
     {

@@ -68,12 +68,14 @@ export const STUFF = {
   goods: { layer: 16, tile: [1, 1], roughness: 0.5, relief: 0 },
   /** Sacks, crates, machine plates: the cellars, the bakery, the building site. */
   works: { layer: 17, tile: [1, 1], roughness: 0.7, relief: 0 },
+  /** Boards over the shops' doors, enamel numbers and street names. */
+  signs: { layer: 18, tile: [1, 1], roughness: 0.45, relief: 0 },
 } as const satisfies Record<string, Stuff>;
 
 export type StuffName = keyof typeof STUFF;
 
 /** The printed pages: each a picture of its own. */
-export const PAGES = ['rug', 'home', 'kitchen', 'cafe', 'goods', 'works'] as const satisfies readonly StuffName[];
+export const PAGES = ['rug', 'home', 'kitchen', 'cafe', 'goods', 'works', 'signs'] as const satisfies readonly StuffName[];
 export const isPage = (s: StuffName): boolean => (PAGES as readonly string[]).includes(s);
 
 /** How many layers the picture sheet has. */
