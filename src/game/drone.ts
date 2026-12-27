@@ -402,17 +402,16 @@ export const REST = { ny: 0.87, speed: 0.3 };
 /** How far round a continue spot to look for level ground, m, and how uneven it may be (height change over LEVEL.span), m. */
 export const LEVEL = { rings: [0, 0.5, 1, 1.5, 2, 3, 4, 5], span: 0.25, uneven: 0.05 };
 
-/** Indoors: how far up a roof counts, how far down the floor may be (a storey is 3.2), how far across to look, how far back along the way it came, and how far up to look over a rail, m. */
-const INDOORS = { roof: 6, drop: 3, across: 3, back: 6, rail: 1.5 };
+/** Indoors: how far up a roof counts, how far down the floor may be (a storey is 3.2), how far across to look, how far back along the way it came, how far up to look over a rail, and how far a floor goes on at least one way of each two (a window sill does not), m. */
+const INDOORS = { roof: 6, drop: 3, across: 3, back: 6, rail: 1.5, wide: 0.45 };
 
 /**
  * Where to put the quad down near p: dropped straight onto whatever is below
  * p if that is level, or else onto the nearest level spot round it that p
  * can see straight across (clear of walls and leaves at p's height, so never
  * behind a wall or inside a house), with nothing beside it touching it. With
- * `indoors`, only onto the same
- * storey's floor and under a roof (not out through a window). Null if
- * nothing near is level.
+ * `indoors`, only onto the same storey's floor and under a roof (not out
+ * through a window, nor on its sill). Null if nothing near is level.
  */
 export function levelSpot(world: CollisionWorld, p: Vec3, r: number, indoors = false): Vec3 | null {
   const L = LEVEL;
@@ -434,7 +433,9 @@ export function levelSpot(world: CollisionWorld, p: Vec3, r: number, indoors = f
           break;
         }
       }
-      if (level && (!indoors || underRoof(world, q))) return { x: q.x, y, z: q.z };
+      const goesOn = (ox: number, oz: number): boolean => Math.abs(world.floorBelow({ x: q.x + ox, y: q.y, z: q.z + oz }, r) - y) <= L.uneven;
+      const w = INDOORS.wide;
+      if (level && (!indoors || (underRoof(world, q) && (goesOn(w, 0) || goesOn(-w, 0)) && (goesOn(0, w) || goesOn(0, -w))))) return { x: q.x, y, z: q.z };
     }
   }
   return null;

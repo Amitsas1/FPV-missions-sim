@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { TownPiece } from '../world/town/buildingGen';
 import type { Built } from '../world/town/built';
-import { type Layer, roomsKey, spotsOf } from '../world/town/rooms';
+import { type Layer, roomsKey, spotIds } from '../world/town/rooms';
 import LIGHT from '../world/town/roomsLight.json';
 import { townRooms } from '../world/town/townRooms';
 import { placePoint } from '../world/town/place';
@@ -98,7 +98,7 @@ export class RoomsView {
     const stands: { of: Built; first: number; count: number }[] = [];
     for (const [i, { mesh: rooms, place, built }] of houses.entries()) {
       await new Promise((r) => setTimeout(r));
-      const { spots, of } = spotsOf(rooms);
+      const { count, of } = spotIds(rooms);
       const all = rooms.faces.map((face, k) => ({ face, spots: of[k] }));
       for (const layer of Object.keys(SEEN) as Layer[]) {
         const faces = all.filter((q) => q.face.layer === layer);
@@ -110,8 +110,8 @@ export class RoomsView {
         this.group.add(mesh);
         this.parts.push({ mesh, x: place.x, y: place.y + 2, z: place.z, range: SEEN[layer][this.low ? 'low' : 'high'], shaded: this.low ? 0 : SHADED[layer] });
       }
-      stands.push({ of: built, first: first.spots + spots.length - rooms.stands.length, count: rooms.stands.length });
-      first.spots += spots.length;
+      stands.push({ of: built, first: first.spots + count - rooms.stands.length, count: rooms.stands.length });
+      first.spots += count;
       first.charts += rooms.charts.length;
       // (nothing reads the faces again, and those of all the houses take 180 MB)
       rooms.faces.length = 0;
