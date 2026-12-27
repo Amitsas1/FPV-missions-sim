@@ -357,13 +357,8 @@ function cup(m: RoomMesh, x: number, z: number, y: number, r: number, h: number,
 
 const RIM = finish('smooth', 0xdfe6e1, 0.08);
 const FOOT = finish('smooth', 0xc3cec8, 0.08);
-/**
- * A drinking glass you really see through: nothing here can be half clear, so
- * only what catches the eye of one is drawn: its rim, its thick foot, thin
- * light down its sides. `down`: it stands on its rim. `drink`: what is in it,
- * up to `level` of its height.
- */
-/** The side of a glass above what is in it, from one radius and height to another: the same clear glass as the windows'. */
+
+/** The side of a glass, from a radius and height up to another (from the lower to the higher: that way round it faces out): the same clear glass as the windows'. */
 export function glassWall(m: RoomMesh, x: number, z: number, y: number, low: P2, high: P2, n: number): void {
   for (let i = 0; i < n; i++) {
     const on = (k: number, [r, up]: P2): P3 => m.frame.local(x + Math.sin((2 * Math.PI * k) / n) * r, z + Math.cos((2 * Math.PI * k) / n) * r, y + up);
@@ -372,6 +367,12 @@ export function glassWall(m: RoomMesh, x: number, z: number, y: number, low: P2,
   }
 }
 
+/**
+ * A drinking glass you really see through: what catches the eye of one is
+ * drawn (its rim, its thick foot, thin light down its sides), and clear
+ * glass between them. `down`: it stands on its rim. `drink`: what is in it,
+ * up to `level` of its height.
+ */
 export function drinkingGlass(m: RoomMesh, x: number, z: number, y: number, r: number, h: number, o: { down?: boolean; drink?: number; level?: number; sides?: number } = {}): void {
   const n = o.sides ?? 12;
   const at = (t: number): number => r * (0.8 + (0.2 * t) / h);
@@ -385,7 +386,8 @@ export function drinkingGlass(m: RoomMesh, x: number, z: number, y: number, r: n
     ring([[at(h - 0.004), h - 0.004], [r, h], [at(h - 0.004) - 0.002, h - 0.004]], RIM);
   }
   const level = o.drink === undefined ? 0.007 : h * (o.level ?? 0.7);
-  if (!o.down) glassWall(m, x, z, y, [at(level), level], [at(h - 0.004), h - 0.004], n);
+  const [foot, rim]: P2[] = [[at(level), o.down ? h - level : level], [at(h - 0.004), o.down ? 0.004 : h - 0.004]];
+  glassWall(m, x, z, y, ...(o.down ? ([rim, foot] as const) : ([foot, rim] as const)), n);
   if (o.drink !== undefined) ring([[at(0.007) - 0.001, 0.007], [at(level) - 0.001, level], [0, level]], glazed(o.drink));
   gleams(m, x, z, (t) => [at(t), y + (o.down ? h - t : t)], Math.max(0.012, level), h - 0.004, o.down ? 2 : 4);
 }

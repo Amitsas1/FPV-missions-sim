@@ -1,4 +1,5 @@
 import { type BoxOptions, type BoxSide, type Finish, type P2, type P3, type RoomMesh, finish } from '../rooms';
+import { drinkingGlass, glassWall, gleams, shining } from './kitchen';
 import { type Print, legs } from './parts';
 import type { Maker, Piece } from './piece';
 
@@ -264,8 +265,8 @@ function plate(m: RoomMesh, c: P3, axis: P3, r: number, p: Print, sides = 16): v
 function finjan(m: RoomMesh, x: number, z: number, y: number, f: Finish = CHINA, saucer = false): void {
   const s = saucer ? 0.008 : 0;
   if (saucer) spin(m, [x, z, y], UP, [[0.03, 0], [0.057, 0.012], [0, 0.006]], f, 12);
-  spin(m, [x, z, y + s], UP, [[0.017, 0], [0.027, 0.02], [0.031, 0.052], [0.025, 0.038]], f, 8);
-  spin(m, [x, z, y + s + 0.038], UP, [[0.026, 0], [0, 0.001]], finish('smooth', 0x3a2218, 0.12), 8);
+  spin(m, [x, z, y + s], UP, [[0.017, 0], [0.027, 0.02], [0.031, 0.052], [0.025, 0.038]], f, 12);
+  spin(m, [x, z, y + s + 0.038], UP, [[0.026, 0], [0, 0.001]], finish('smooth', 0x3a2218, 0.12), 12);
 }
 
 /** A long-handled coffee pot (rakweh). `turn`: which way its handle points. */
@@ -652,7 +653,7 @@ const kitchenTable: Maker = (p) => {
   // flat bread on its board
   const [bx, bz] = [w * 0.35, d * 0.45];
   block(m, bx - 0.19, bx + 0.19, bz - 0.13, bz + 0.13, y + 0.001, y + 0.019, OAK, { bevel: 0.004, skip: ['y0'] });
-  [[0, 0, 0xc99f66], [0.014, -0.006, 0xd8b480], [-0.012, 0.008, 0xcfa56c]].forEach(([x, z, c], i) => spin(m, [bx + x, bz + z, y + 0.019 + i * 0.013], UP, [[0.108, 0], [0.116, 0.007], [0.1, 0.014], [0, 0.017]], finish('lime', c, 0.95), 12));
+  [[0, 0, 0xc99f66], [0.014, -0.006, 0xd8b480], [-0.012, 0.008, 0xcfa56c]].forEach(([x, z, c], i) => spin(m, [bx + x, bz + z, y + 0.019 + i * 0.013], UP, [[0.108, 0], [0.116, 0.007], [0.1, 0.014], [0, 0.017]], finish('lime', c, 0.95), 22));
   // coffee
   rakweh(m, w * 0.62, d * 0.4, y, 0.5);
   for (const [x, z] of [[0.52, 0.62], [0.67, 0.68]]) finjan(m, w * x, d * z, y, CHINA, true);
@@ -1870,7 +1871,7 @@ const coatHooks: Maker = ({ m, w, d, h, kind, solid }) => {
 
 /** A bunch of flowers in a vase: `n` heads on stems that lean out, a few leaves under them. */
 function bunch(m: RoomMesh, x: number, z: number, y: number, vase: Finish, heads: readonly number[], n: number): void {
-  spin(m, [x, z, y], UP, [[0.036, 0], [0.056, 0.045], [0.058, 0.08], [0.036, 0.13], [0.028, 0.15], [0.04, 0.175], [0.032, 0.17], [0.022, 0.15]], vase, 14);
+  spin(m, [x, z, y], UP, [[0.036, 0], [0.049, 0.022], [0.057, 0.048], [0.057, 0.076], [0.049, 0.103], [0.036, 0.127], [0.029, 0.145], [0.031, 0.16], [0.04, 0.175], [0.032, 0.17], [0.022, 0.15]], vase, 16);
   const green = finish('smooth', 0x4c6138, 0.7);
   for (let i = 0; i < n; i++) {
     const [turn, out] = [i * 2.4, 0.035 + 0.075 * Math.sqrt(i / n)];
@@ -1894,7 +1895,17 @@ function bunch(m: RoomMesh, x: number, z: number, y: number, vase: Finish, heads
 /** An oil lamp for when the lights go out: a glass chimney on a brass bowl. */
 function oilLamp(m: RoomMesh, x: number, z: number, y: number): void {
   spin(m, [x, z, y], UP, [[0.052, 0], [0.05, 0.012], [0.018, 0.03], [0.018, 0.045], [0.056, 0.075], [0.058, 0.1], [0.026, 0.125], [0.026, 0.15], [0.034, 0.155]], BRASS, 14);
-  spin(m, [x, z, y], UP, [[0.03, 0.155], [0.042, 0.178], [0.045, 0.2], [0.038, 0.23], [0.026, 0.255], [0.021, 0.28], [0.021, 0.32]], finish('smooth', 0xaab4ac, 0.06), 12);
+  spin(m, [x, z, y], UP, [[0.012, 0.155], [0.009, 0.172], [0.003, 0.176], [0.003, 0.186], [0, 0.187]], IVORY, 7);
+  // (the chimney is clear: panes as in the windows, its rim and the light on it)
+  const glass: P2[] = [[0.03, 0.155], [0.042, 0.178], [0.045, 0.2], [0.038, 0.23], [0.026, 0.255], [0.021, 0.28], [0.021, 0.32]];
+  glass.slice(1).forEach((q, i) => glassWall(m, x, z, y, glass[i], q, 10));
+  spin(m, [x, z, y + 0.316], UP, [[0.021, 0], [0.0215, 0.004], [0.019, 0]], finish('smooth', 0xdfe6e1, 0.08), 10);
+  const wide = (t: number): number => {
+    const i = Math.max(1, glass.findIndex(([, h]) => h >= t));
+    const [[r0, h0], [r1, h1]] = [glass[i - 1], glass[i]];
+    return r0 + ((r1 - r0) * (t - h0)) / (h1 - h0);
+  };
+  gleams(m, x, z, (t) => [wide(t), y + t], 0.175, 0.235);
   spin(m, [x + 0.026, z, y + 0.14], RIGHT, [[0.004, 0], [0.004, 0.018], [0.011, 0.018], [0.011, 0.023], [0, 0.023]], BRASS, 8);
 }
 
@@ -1958,7 +1969,7 @@ const bedside: Maker = ({ m, w, d, h, kind, solid }) => {
     block(m, w * 0.5 + 0.003, w * 0.5 + 0.127, d * 0.56 + 0.003, d * 0.56 + 0.177, 0.004, 0.022, PAPER, { skip: ['y0', 'y1', 'a0'] });
     solid(w * 0.5, w * 0.5 + 0.13, d * 0.56, d * 0.56 + 0.18, 0, 0.026);
   }
-  if (kind % 3 === 0) spin(m, [w * 0.8, d * 0.34, 0], UP, [[0.026, 0], [0.032, 0.1], [0.029, 0.1], [0.025, 0.07], [0, 0.07]], finish('smooth', 0xb4bfba, 0.05), 12);
+  if (kind % 3 === 0) drinkingGlass(m, w * 0.8, d * 0.34, 0, 0.032, 0.1, { drink: 0xb9c4c0, level: 0.6 });
   if (kind % 3 === 1) {
     // two bells on top of a round tin case, its little feet
     const [cx, y] = [w * 0.72, 0.07];
@@ -2006,5 +2017,5 @@ export const PIECES: Record<string, Maker> = {
   wallClock,
   coatHooks,
   sideTop,
-  bedside,
+  bedside: shining(bedside), // (for its glass of water)
 };

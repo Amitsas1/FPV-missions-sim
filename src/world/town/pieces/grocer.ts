@@ -502,7 +502,7 @@ export function heap(m: RoomMesh, rnd: () => number, crop: Crop, o: P3, v: P3, n
   const dx = w / cols;
   const rows = Math.max(1, Math.round(d / (dx * 0.87)));
   const dz = d / rows;
-  const rise = dx * 0.24;
+  const rise = dx * 0.3;
   const level = (x: number, z: number): number => -hill * ((1 - (2 * x) / w) ** 2 + 0.6 * (1 - (2 * z) / d) ** 2);
   const put = (x: number, z: number, y: number): P3 => mix(o, X, x, v, z, n, y + level(x, z));
   const spots: P2[] = [];
@@ -527,14 +527,18 @@ export function heap(m: RoomMesh, rnd: () => number, crop: Crop, o: P3, v: P3, n
         return { p: put(x, z, 0), n: lean(a, b * 0.6, 0.55), uv: uv(x, z) };
       };
       const edge = ([[0, -2], [1, -1], [1, 1], [0, 2], [-1, 1], [-1, -1]] as P2[]).map(corner);
-      // (rounded over the top: a ring of six half way up, the last of it nearly flat)
-      const crown = Array.from({ length: 6 }, (_, q): Corner => {
-        const [a, b] = [Math.sin((q * Math.PI) / 3 + Math.PI), -Math.cos((q * Math.PI) / 3)];
-        const [x, z] = [cx + tx - a * dx * 0.24, cz + tz + b * dx * 0.24];
-        return { p: put(x, z, rise + lift), n: lean(-a * 0.55, b * 0.55, 1), uv: uv(x, z) };
+      // (rounded like a real one: a ring half way up, then nearly flat over the top)
+      const place = (a: number, b: number, y: number): Corner => {
+        const [x, z] = [cx + tx * y + a * dx, cz + tz * y + b * dx];
+        return { p: put(x, z, (rise + lift) * y), n: lean(a * 2, b * 2, 1.2), uv: uv(x, z) };
+      };
+      const shoulder = Array.from({ length: 6 }, (_, q) => place(0.31 * Math.sin((q * Math.PI) / 3), -0.31 * Math.cos((q * Math.PI) / 3), 0.72));
+      const top = place(0, 0, 1);
+      edge.forEach((e, q) => {
+        const next = (q + 1) % 6;
+        patch(m, [e, edge[next], shoulder[next], shoulder[q]], f);
+        patch(m, [shoulder[q], shoulder[next], top], f);
       });
-      edge.forEach((e, q) => patch(m, [e, edge[(q + 1) % 6], crown[(q + 1) % 6], crown[q]], f));
-      patch(m, crown, f);
       // at the ends of every second row half a cell is over: the dark down to the wall
       for (const [e, side] of [[0, -1], [count - 1, 1]]) if (j % 2 && i === e) patch(m, ([[side, -1], [side * 3, -2], [side * 3, 2], [side, 1]] as P2[]).map(corner), f);
     }
