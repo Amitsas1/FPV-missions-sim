@@ -50,7 +50,7 @@ def lift(a):
     a = np.maximum(a, 0)
     grey = np.maximum(a.mean(-1, keepdims=True), 1e-4)
     # (and it takes most of a lamp's yellow for white)
-    return 1.45 * (grey + (a - grey) * 0.55) * grey**-0.27
+    return 2.0 * (grey + (a - grey) * 0.42) * grey**-0.27
 
 
 def even(light, at):
@@ -101,6 +101,17 @@ def fill(a):
     return np.where(seen[..., None], a, soft / np.maximum(total, 1e-5)[..., None])
 
 
+def calm(a):
+    """A small face (a cupboard door) has too few points for the grain to be told from the light: its light is as smooth as it would be there, a few odd points left out."""
+    if min(a.shape[:2]) >= 24:
+        return a
+    m = cv2.copyMakeBorder(a.astype(np.float32), 3, 3, 3, 3, cv2.BORDER_REFLECT)
+    grey = m.mean(2)
+    usual = cv2.blur(grey, (7, 7)) + 1e-6
+    m *= (np.minimum(grey, 2.5 * usual) / np.maximum(grey, 1e-6))[..., None]
+    return cv2.GaussianBlur(m, (0, 0), 1.7)[3:-3, 3:-3]
+
+
 code = lambda a: np.sqrt(np.clip(lift(a) / TOP, 0, 1)).astype(np.float32)
 
 rng = np.random.default_rng(7)
@@ -108,7 +119,7 @@ out = np.zeros_like(light, dtype=np.float32)
 gains = []
 for x, y, w, h in info['charts']:
     # each face by itself, so no light crosses from one to its neighbour on the picture
-    q = denoise(cv2.copyMakeBorder(fill(light[y : y + h, x : x + w]).astype(np.float32), 16, 16, 16, 16, cv2.BORDER_REFLECT))[16:-16, 16:-16]
+    q = denoise(cv2.copyMakeBorder(calm(fill(light[y : y + h, x : x + w])).astype(np.float32), 16, 16, 16, 16, cv2.BORDER_REFLECT))[16:-16, 16:-16]
     q = code(q)
     # a dark face is stored brighter (the game turns it down again), so its shades are not eight steps of grey
     gain = next((g for g in (32, 64, 128) if q.max() * 255 / g <= 1), 255)

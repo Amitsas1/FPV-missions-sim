@@ -102,6 +102,7 @@ def sky():
 def material(name, image=None):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
+    m.cycles.emission_sampling = 'NONE'  # (the bulbs' own light is the lamps': looking for it here only adds grain)
     t = m.node_tree
     b = t.nodes['Principled BSDF']
     t.nodes.remove(b)

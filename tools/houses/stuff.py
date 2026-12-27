@@ -40,6 +40,12 @@ def fbm(c, octaves=5, gain=0.55, seed=0, cv=None):
     return sum(noise(c * 2 ** o, (cv or c) * 2 ** o, seed=seed * 31 + o) * gain ** o for o in range(octaves)) / sum(gain ** o for o in range(octaves)) * 1.4
 
 
+def soft(a, r):
+    """Blurred, and still repeating."""
+    k = np.hypot(np.fft.fftfreq(N)[:, None], np.fft.fftfreq(N)[None]) * N
+    return np.real(np.fft.ifft2(np.fft.fft2(a) * np.exp(-((k * r) ** 2) / 2 * (2 * np.pi / N) ** 2)))
+
+
 def photo(name, box=None):
     im = Image.open(f'{OUT}/{name}.webp').convert('L')
     if box:
@@ -65,13 +71,15 @@ stipple = noise(150, spread=0.35, seed=5)
 patch = smooth(0.35, 0.5, fbm(3, 4, 0.5, 9))
 L[0] = (paint(0.93 + 0.018 * wave + 0.010 * stipple + 0.012 * patch) * np.array([1, 0.998, 0.993]), 0.5 + 0.22 * wave + 0.10 * stipple + 0.05 * patch)
 
-# 1 lime wash on old plaster: brush strokes, thin places, small chips to the earth render below
-strokes = 0.6 * noise(9, 70, seed=21) + 0.6 * noise(60, 10, seed=22)
-thin = smooth(-0.1, 0.8, fbm(3, 5, 0.6, 23))
-lost = smooth(0.62, 0.68, fbm(4, 6, 0.62, 24)) * smooth(0.0, 0.3, noise(2, seed=25))
+# 1 lime wash on old plaster: a hand-trowelled wall (a photo), the wash thin here and there, hairline cracks
 plaster = photo('plaster')
-c = paint(0.86 + 0.05 * strokes - 0.13 * thin + 0.10 * (plaster - 1)) * np.array([1, 0.975, 0.92])
-L[1] = (mix(c, paint(0.42 + 0.1 * (plaster - 1)) * np.array([1.15, 0.98, 0.76]), lost), 0.55 + 0.1 * strokes + 0.5 * (plaster - 1) - 0.3 * lost)
+grain = plaster / np.maximum(soft(plaster, 5), 1e-3) - 1
+trowel = fbm(4, 4, 0.5, 21)
+thin = smooth(-0.1, 0.9, fbm(3, 6, 0.6, 23))
+bent = np.abs(fbm(2.2, 6, 0.6, 24))
+crack = smooth(0.012, 0.0, bent) * smooth(0.25, 0.7, noise(2.5, seed=25))
+c = paint(0.86 + 0.022 * trowel - 0.10 * thin + 0.16 * grain - 0.16 * crack) * np.array([1, 0.975, 0.92])
+L[1] = (c, 0.55 + 0.20 * trowel + 0.9 * grain - 0.35 * crack)
 
 # 2 wood, lengthwise: growth rings cut along the board, long fibres, pores, two small knots
 u, v = X, Y
@@ -106,12 +114,6 @@ def scan(name):
     """A photo with its colours (linear, average 1)."""
     a = (np.asarray(Image.open(f'{OUT}/{name}.webp').convert('RGB').resize((N, N), Image.LANCZOS)) / 255.0) ** 2.2
     return a / a.mean((0, 1))
-
-
-def soft(a, r):
-    """Blurred, and still repeating."""
-    k = np.hypot(np.fft.fftfreq(N)[:, None], np.fft.fftfreq(N)[None]) * N
-    return np.real(np.fft.ifft2(np.fft.fft2(a) * np.exp(-((k * r) ** 2) / 2 * (2 * np.pi / N) ** 2)))
 
 
 # 4 squared stone in courses (a photo): the grey stone made pale limestone, brushed clean, in lime mortar

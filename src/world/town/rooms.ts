@@ -291,20 +291,22 @@ export class RoomMesh {
     const names: [BoxSide, BoxSide][] = [['a0', 'a1'], ['b0', 'b1'], ['y0', 'y1']];
     const skip = new Set(opt.skip ?? []);
     const long = size.indexOf(Math.max(...size));
+    // (where a side is left out, its neighbours run right up to what hides it)
+    const cut = (k: number, side: 0 | 1): number => (skip.has(names[k][side]) ? 0 : e);
     for (let k = 0; k < 3; k++) {
       const [i, j] = [(k + 1) % 3, (k + 2) % 3];
       for (const side of [0, 1] as const) {
         if (skip.has(names[k][side])) continue;
         const o = [0, 0, 0];
         o[k] = side ? hi[k] : lo[k];
-        o[i] = lo[i] + e;
-        o[j] = lo[j] + e;
+        o[i] = lo[i] + cut(i, 0);
+        o[j] = lo[j] + cut(j, 0);
         const u = [0, 0, 0];
         const v = [0, 0, 0];
         // along the longest side the picture runs lengthwise
         const [p, q] = j === long || (i !== long && size[j] > size[i]) ? [j, i] : [i, j];
-        u[p] = size[p] - 2 * e;
-        v[q] = size[q] - 2 * e;
+        u[p] = size[p] - cut(p, 0) - cut(p, 1);
+        v[q] = size[q] - cut(q, 0) - cut(q, 1);
         const out = [0, 0, 0];
         out[k] = side ? 1 : -1;
         const uv0: P2 = opt.uv0 ?? [o[p], o[q]];
@@ -324,7 +326,7 @@ export class RoomMesh {
           if (skip.has(names[i][si]) || skip.has(names[j][sj])) continue;
           const p = (end: number, onI: boolean): P3 => {
             const q = [0, 0, 0];
-            q[k] = at(k, end) + inward(end);
+            q[k] = at(k, end) + (skip.has(names[k][end]) ? 0 : inward(end));
             q[i] = at(i, si) + (onI ? 0 : inward(si));
             q[j] = at(j, sj) + (onI ? inward(sj) : 0);
             return q as unknown as P3;

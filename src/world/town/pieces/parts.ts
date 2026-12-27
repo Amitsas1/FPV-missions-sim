@@ -18,7 +18,9 @@ export function print(m: RoomMesh, corner: P3, right: P3, up: P3, p: Print, laye
   const at = (s: number, t: number): P3 => [corner[0] + right[0] * s + up[0] * t, corner[1] + right[1] * s + up[1] * t, corner[2] + right[2] * s + up[2] * t];
   const [u0, v0, u1, v1] = p.at;
   // (towards you: `right` cross `up`, in x right, z to the front, y up)
-  const out: P3 = [right[2] * up[1] - right[1] * up[2], right[0] * up[2] - right[2] * up[0], right[1] * up[0] - right[0] * up[1]].map((v) => v) as unknown as P3;
+  const o = [right[2] * up[1] - right[1] * up[2], right[0] * up[2] - right[2] * up[0], right[1] * up[0] - right[0] * up[1]];
+  const long = Math.hypot(...o) || 1;
+  const out = o.map((v) => v / long) as unknown as P3;
   m.face([at(0, 0), at(1, 0), at(1, 1), at(0, 1)], out, finish(p.page, p.colour ?? 0xffffff, p.roughness), [[u0, v1], [u1, v1], [u1, v0], [u0, v0]], layer);
 }
 
