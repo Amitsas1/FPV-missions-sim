@@ -70,7 +70,10 @@ export class RoomSheet {
   readonly map: THREE.DataArrayTexture;
 
   constructor(private readonly size: number) {
-    this.map = new THREE.DataArrayTexture(new Uint8Array(size * size * LAYERS * 4).fill(200), size, size, LAYERS);
+    const blank = new Uint8Array(size * size * LAYERS * 4).fill(200);
+    // (how high the surface is: the middle, or old stone would be all dirt)
+    for (let i = 3; i < blank.length; i += 4) blank[i] = 140;
+    this.map = new THREE.DataArrayTexture(blank, size, size, LAYERS);
     this.map.colorSpace = THREE.SRGBColorSpace;
     this.map.wrapS = this.map.wrapT = THREE.RepeatWrapping;
     this.map.minFilter = THREE.LinearMipmapLinearFilter;

@@ -141,7 +141,7 @@ maps, softer shadows, a simpler ground and modelled trees only within 80 m; **Hi
 blades of grass near you and modelled trees within 150 m (further off, trees are pictures that turn to you); **Ultra** (computers only: a phone set to Ultra gets High) adds soft
 shading in corners and creases, where the sky's light doesn't reach (ambient occlusion: it draws the
 near scene twice, so it needs a good graphics card). Furniture is drawn within 30 m on Low and 50 m on
-High and Ultra, the other small things in the houses within 40 m and 60 m, the outdoor props within 55 m and 85 m.
+High and Ultra, the other small things in the houses within 60 m and 120 m, the outdoor props within 55 m and 85 m.
 The shadow, tree and model detail, and the insides of the houses, change on the next page load. The models (about 2 MB, free CC0 models from Poly Haven, see `public/models/CREDITS.md`)
 load after the village; until then plain boxes stand in for them.
 
@@ -340,7 +340,8 @@ Everyone starts on the village square; arm to start the 3-2-1 countdown. The bot
   (you too, once you continue).
 - The bots only fly outdoors, so **indoors the holder scores for 3 seconds and no more** (NO POINTS INDOORS)
   until it is out again: flying through a house is fine, hiding in its cellar (or on the way down to its door)
-  isn't. A ring dropped there goes back over the fountain.
+  isn't. After 10 seconds in there it loses the ring, which goes back over the fountain, and so does a ring
+  dropped indoors.
 - A marker shows the ring with its distance when it's on the screen, and a yellow **arrow** at the edge
   points to it when it isn't. ◆ marks who has it, by their name and on the scoreboard.
 - **Green flash** when you take the ring, **red** when someone takes it from you. 5 minutes, most points wins.

@@ -827,6 +827,8 @@ export class TownLook {
     this.pipeline?.dispose();
     const farPass = pass(this.farScene, this.farCamera);
     const prePass = pass(this.scene, camera);
+    // (glass would put its own slope over the ground behind it)
+    prePass.transparent = false;
     prePass.setMRT(mrt({ output: normalView }));
     const aoPass = ao(prePass.getTextureNode('depth'), prePass.getTextureNode(), camera);
     aoPass.resolutionScale = AO.resolution;

@@ -21,6 +21,8 @@ export const PASS = {
   perSecond: 1,
   /** Indoors, the holder still scores for this long (flying through a house is fine, hiding in it isn't), s. */
   indoors: 3,
+  /** Staying in there still longer loses it the ring, which goes back over the fountain: the bots can't come in for it, s. */
+  hide: 7,
   /** Round length and countdown, s (as the other game). */
   roundTime: TAG.roundTime,
   countdown: TAG.countdown,
@@ -32,7 +34,7 @@ export type PassEvent =
   | { kind: 'go' }
   /** `from` is -1 when the ring was floating (at the start, or dropped). */
   | { kind: 'take'; by: number; from: number }
-  /** `back`: it was indoors, so it went back to where it floats at GO. */
+  /** `back`: it was indoors (or its holder hid there too long), so it went back to where it floats at GO. */
   | { kind: 'drop'; of: number; back: boolean }
   | { kind: 'finish' };
 
@@ -74,6 +76,8 @@ export class PassRing {
   private readonly lastRing: RingPose;
   /** How long the holder has been indoors, s: runs back down outdoors, so popping out for a moment doesn't start it afresh. */
   private hidden = 0;
+  /** How long it has been hiding there without points, s: runs back down in the same way. */
+  private stuck = 0;
   private readonly lastP: Vec3[];
   private events: PassEvent[] = [];
 
@@ -163,6 +167,8 @@ export class PassRing {
         const within = this.indoors(at[this.holder]) || this.indoors(this.ring.c);
         this.hidden = within ? Math.min(PASS.indoors, this.hidden + dt) : Math.max(0, this.hidden - dt);
         if (!this.hiding) this.players[this.holder].score += dt * PASS.perSecond;
+        this.stuck = this.hiding ? this.stuck + dt : Math.max(0, this.stuck - dt);
+        if (this.stuck >= PASS.hide) this.drop(this.holder, true);
       }
     }
     const n = this.players.length;
@@ -204,16 +210,15 @@ export class PassRing {
     this.players[a].takes++;
     this.holder = a;
     this.protect = PASS.protect;
-    this.hidden = 0;
+    this.hidden = this.stuck = 0;
     this.followHolder(true);
     this.events.push({ kind: 'take', by: a, from });
   }
 
   /** The holder crashed: the ring stays where it was, upright, facing the way it was flying (or goes back to the start from indoors). */
-  private drop(i: number): void {
+  private drop(i: number, back = this.indoors(this.ring.c)): void {
     this.holder = -1;
-    this.hidden = 0;
-    const back = this.indoors(this.ring.c);
+    this.hidden = this.stuck = 0;
     if (back) copyPose(this.start, this.ring);
     const n = this.ring.n;
     const l = Math.hypot(n.x, n.z);

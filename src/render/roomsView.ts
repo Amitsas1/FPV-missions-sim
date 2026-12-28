@@ -186,6 +186,8 @@ function glazing(houses: Houses): THREE.Mesh {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
   g.setIndex(index);
   const m = new THREE.Mesh(g, paneMaterial());
+  // (glass in the shade must not show the sun)
+  m.receiveShadow = true;
   m.renderOrder = 2;
   return m;
 }

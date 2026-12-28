@@ -29,7 +29,7 @@ export function interiorZones(layout: TownLayout): AABB[] {
     if (z) zones.push(placeBox(z, b.place));
     if (b.cellar) {
       const e = CELLAR.wall;
-      zones.push(placeBox(box(b.x0 + e, b.cellar.floor, b.z0 + e, b.x0 + b.cellar.a1, 0, b.z0 + CELLAR.depth), b.place));
+      zones.push(placeBox(box(b.x0 + e, b.cellar.floor, b.z0 + e, b.x0 + b.cellar.a1, 0, b.z0 + e + CELLAR.depth), b.place));
     }
   }
   return zones;

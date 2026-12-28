@@ -159,7 +159,7 @@ describe('pass the ring', () => {
     fly(g, at, 1, { x: 0, y: 5, z: -25 });
     wait(g, at, PASS.indoors - 1);
     expect(g.hiding).toBe(false);
-    wait(g, at, 10);
+    wait(g, at, 3);
     expect(g.hiding).toBe(true);
     const s1 = g.players[1].score;
     expect(s1 - s0).toBeGreaterThan(PASS.indoors - 0.1);
@@ -176,9 +176,22 @@ describe('pass the ring', () => {
     expect(g.hiding).toBe(false);
     expect(g.players[1].score - s2).toBeCloseTo(0.5, 1);
     fly(g, at, 1, { x: 0, y: 5, z: -25 });
-    wait(g, at, 5);
+    wait(g, at, 2);
     expect(g.hiding).toBe(true);
     expect(g.players[1].score - s2).toBeLessThan(2);
+  });
+
+  it('a holder who hides indoors loses the ring in the end: a lead cannot be sat out in a cellar', () => {
+    const { g, at } = taken(-25);
+    wait(g, at, PASS.indoors + PASS.hide - 2);
+    expect(g.holder).toBe(1);
+    wait(g, at, 3);
+    expect(g.holder).toBe(-1);
+    expect(g.takeEvents()).toContainEqual({ kind: 'drop', of: 1, back: true });
+    expect(g.ring).toEqual(START);
+    const s = g.players[1].score;
+    wait(g, at, 5);
+    expect(g.players[1].score).toBe(s);
   });
 
   it('a ring dropped indoors goes back to where it floats at the start, for anyone to take', () => {
