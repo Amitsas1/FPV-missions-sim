@@ -6,6 +6,7 @@ import { shellPlan } from './buildingGen';
 import { CELLAR } from './cellar';
 import { HOUSE_PLANS } from './housePlans';
 import type { BuildingSpec } from './layout';
+import { placePoint } from './place';
 import { townWorld } from './townWorld';
 
 const { world, layout } = townWorld();
@@ -118,6 +119,35 @@ describe('crashing in the houses', () => {
       expect(crashes).toBeGreaterThan(40);
     });
   }
+
+  it('finding where to go on takes no time, even high up in the bell tower and the meeting hall', () => {
+    let looks = 0;
+    const counting = Object.create(world) as typeof world;
+    counting.sphereContacts = (...a) => (looks++, world.sphereContacts(...a));
+    for (const name of ['Bell tower', 'Meeting hall']) {
+      const b = layout.buildings.find((q) => q.name === name)!;
+      for (const [along, up] of [[0.5, 5], [0.35, 7], [0.6, 8]]) {
+        const p = placePoint(b.place, b.x0 + (b.x1 - b.x0) * along, up, b.z0 + (b.z1 - b.z0) * along);
+        const d = new Drone(cloneConfig());
+        d.reset({ x: p[0], y: p[1], z: p[2] }, 0);
+        d.step(0.002, idle, false, world);
+        for (let i = 0; i < 2400; i++) {
+          // climbing slowly, so that it remembers many places without a floor near them
+          Object.assign(d.state.v, { x: 0, y: 0.3, z: 0 });
+          d.step(0.002, idle, true, world);
+        }
+        for (let i = 0; i < 3000 && !d.crashed; i++) {
+          Object.assign(d.state.v, { x: 7, y: 0, z: 0 });
+          d.step(0.002, idle, true, world);
+        }
+        expect(d.crashed, name).toBe(true);
+        looks = 0;
+        d.continueHere(counting, { x: 0, y: 0.11, z: 14 }, 0);
+        // (it was 350,000 once, which froze the game for seconds)
+        expect(looks, `${name}, ${up} m up`).toBeLessThan(25000);
+      }
+    }
+  });
 
   it('the camera gets used to the dark in a cellar, and to the light outside its door', () => {
     for (const [name, { cellar }] of Object.entries(HOUSE_PLANS)) {

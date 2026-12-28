@@ -154,6 +154,7 @@ export class Drone {
       const i = this.trail.indexOf(pick);
       for (const p of [...this.trail.slice(i), ...this.trail.slice(0, i).reverse()]) {
         if (Math.hypot(p.x - pick.x, p.z - pick.z) > INDOORS.back) break;
+        if (p !== pick && p.y - world.floorBelow(p, r, INDOORS.drop) > INDOORS.drop) continue;
         const at = underRoof(world, p) ? levelSpot(world, p, r, true) : null;
         if (at) return { ...at, yaw: p.yaw };
       }
@@ -416,6 +417,7 @@ const INDOORS = { roof: 6, drop: 3, across: 3, back: 6, rail: 1.5, wide: 0.45 };
 export function levelSpot(world: CollisionWorld, p: Vec3, r: number, indoors = false): Vec3 | null {
   const L = LEVEL;
   const out: Contact[] = [];
+  const drop = indoors ? INDOORS.drop : Infinity;
   for (const ring of L.rings) {
     if (indoors && ring > INDOORS.across) break;
     const n = ring === 0 ? 1 : Math.max(8, Math.round((2 * Math.PI * ring) / 0.5));
@@ -423,17 +425,17 @@ export function levelSpot(world: CollisionWorld, p: Vec3, r: number, indoors = f
       const a = (2 * Math.PI * k) / n;
       const q = { x: p.x + ring * Math.sin(a), y: p.y, z: p.z + ring * Math.cos(a) };
       if (ring > 0 && !clearLine(world, p, q, r + 0.1, out)) continue;
-      const y = world.floorBelow(q, r);
-      if (indoors && p.y - y > INDOORS.drop) continue;
+      const y = world.floorBelow(q, r, drop);
+      if (p.y - y > drop) continue;
       if (world.sphereContacts({ x: q.x, y: y + 0.03, z: q.z }, r, out, false) > 0) continue;
       let level = true;
       for (const [ox, oz] of [[L.span, 0], [-L.span, 0], [0, L.span], [0, -L.span]]) {
-        if (Math.abs(world.floorBelow({ x: q.x + ox, y: q.y, z: q.z + oz }, r) - y) > L.uneven) {
+        if (Math.abs(world.floorBelow({ x: q.x + ox, y: q.y, z: q.z + oz }, r, drop) - y) > L.uneven) {
           level = false;
           break;
         }
       }
-      const goesOn = (ox: number, oz: number): boolean => Math.abs(world.floorBelow({ x: q.x + ox, y: q.y, z: q.z + oz }, r) - y) <= L.uneven;
+      const goesOn = (ox: number, oz: number): boolean => Math.abs(world.floorBelow({ x: q.x + ox, y: q.y, z: q.z + oz }, r, drop) - y) <= L.uneven;
       const w = INDOORS.wide;
       if (level && (!indoors || (underRoof(world, q) && (goesOn(w, 0) || goesOn(-w, 0)) && (goesOn(0, w) || goesOn(0, -w))))) return { x: q.x, y, z: q.z };
     }

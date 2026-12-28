@@ -182,19 +182,31 @@ export class CollisionWorld {
   /**
    * Drop a sphere straight down from p until it rests on something facing up
    * (a floor, deck, ramp, roof or the ground). Returns the sphere centre's
-   * height there. Walls it slides past on the way down are ignored.
+   * height there. Walls it slides past on the way down are ignored. A floor
+   * more than `drop` below p is not looked for (-Infinity).
    */
-  floorBelow(p: Vec3, r: number): number {
+  floorBelow(p: Vec3, r: number, drop = Infinity): number {
     const out: Contact[] = [];
     const step = 0.05;
     const groundY = this.groundAt(p.x, p.z);
     const q = { x: p.x, y: Math.max(p.y, groundY + r), z: p.z };
+    // where a bigger sphere touches nothing, a small one can fall as far as that is bigger: in a high hall
+    // that takes a few strides, not hundreds of small steps (and ends at the same height)
+    let stride = 0.8;
+    let wait = 0;
     for (; q.y > groundY + r - step; q.y -= step) {
+      if (p.y - q.y > drop + 2 * step) return -Infinity;
       // not onto a passing car's roof
       const n = this.sphereContacts(q, r, out, false);
       let lift = -1;
       for (let i = 0; i < n; i++) if (out[i].ny > 0.7) lift = Math.max(lift, out[i].depth);
       if (lift >= 0) return q.y + lift;
+      if (n > 0 || wait-- > 0) continue;
+      if (this.sphereContacts(q, r + stride, out, false) === 0) {
+        q.y -= stride;
+        stride = Math.min(1.6, stride * 2);
+      } else if (stride > 0.1) stride /= 2;
+      else wait = 5;
     }
     return groundY + r;
   }

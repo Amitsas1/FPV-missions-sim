@@ -74,7 +74,9 @@ export function dressHouse(out: Built, spec: BuildingSpec, holes: Record<Side, F
   if (awning) {
     const [a, b, y] = awning;
     awningCloth(out, faces[0], a, b, y + 0.42, 0.03, y + 0.02, 1.0, C.awning[2]);
-    out.parts.push({ b: wallBox(faces[0], a, b, y - 0.02, y + 0.42, 0, 1.0), colour: C.awning[2], solid: true, drawn: false });
+    // (solid in strips that follow the cloth)
+    const top = [0.42, 0.28, 0.14, 0.08, 0.02];
+    for (let i = 0; i < 4; i++) out.parts.push({ b: wallBox(faces[0], a, b, y + top[i + 1] - 0.04, y + top[i], i * 0.25, (i + 1) * 0.25), colour: C.awning[2], solid: true, drawn: false });
   }
 }
 
