@@ -372,8 +372,8 @@ const smallJars: Maker = (p) => {
 const tallJar: Maker = (p) => {
   const { m, w, d, h } = p;
   const r = Math.min(w, d) / 2;
-  const mouth = clayJar(m, w / 2, d / 2, r, h - 0.045, SLIM, 0xf0e2d0, { n: 16, ears: 0.35, part: [0.05, 1] });
-  woodLid(m, w / 2 + 0.004, d / 2, h - 0.044, mouth + 0.012, 0.9);
+  const mouth = clayJar(m, w / 2, d / 2, r, h - 0.045, SLIM, 0xf0e2d0, { n: 24, ears: 0.35, part: [0.05, 1] });
+  woodLid(m, w / 2 + 0.004, d / 2, h - 0.049, mouth + 0.012, 0.9);
   solidJar(p, w / 2, d / 2, r, h, h * 0.2, h * 0.68);
 };
 
@@ -383,17 +383,17 @@ const LABEL: Record<Preserve, Place> = { makdous: 'label0', olives: 'label1', to
 
 /** A glass jar of something put up for the winter. `round`: seen from above too, so more of its back is drawn. */
 function preserve(m: RoomMesh, x: number, z: number, y: number, r: number, h: number, what: Preserve, lid: Finish, labelled: boolean, round: boolean): void {
-  const c = ring(0, 0, 0, 1, 1, 8);
-  const put = (i: number, a: number, b: number): P3 => [x + c[i % 8][0] * a, z + c[i % 8][1] * a, b];
+  const c = ring(0, 0, 0, 1, 1, 16);
+  const put = (i: number, a: number, b: number): P3 => [x + c[i % 16][0] * a, z + c[i % 16][1] * a, b];
   const band = (i: number, r0: number, y0: number, r1: number, y1: number, f: Finish, uv: UV[], up = 0): void => {
-    const n = [i, i + 1].map((k) => unit([c[k % 8][0], c[k % 8][1], up]));
+    const n = [i, i + 1].map((k) => unit([c[k % 16][0], c[k % 16][1], up]));
     m.face([put(i, r0, y0), put(i + 1, r0, y0), put(i + 1, r1, y1), put(i, r1, y1)], unit(add(n[0], n[1])), f, uv, 'fit', null, [], [n[0], n[1], n[1], n[0]]);
   };
   const glass = page(0xffffff, 0.12);
   const [neck, shoulder] = [y + h - 0.03, y + h * 0.8];
-  // (columns 2 to 5 are the front half)
-  for (let i = round ? 1 : 2; i < (round ? 7 : 6); i++) {
-    const [s0, s1] = [fold((i - 2) / 4), fold((i - 1) / 4)];
+  // (columns 4 to 11 are the front half)
+  for (let i = round ? 3 : 4; i < (round ? 13 : 12); i++) {
+    const [s0, s1] = [fold((i - 4) / 8), fold((i - 3) / 8)];
     band(i, r, y, r, shoulder, glass, [spot(what, s0, 1), spot(what, s1, 1), spot(what, s1, 0.16), spot(what, s0, 0.16)]);
     band(i, r, shoulder, r * 0.8, neck, glass, [spot(what, s0, 0.1), spot(what, s1, 0.1), spot(what, s1, 0), spot(what, s0, 0)], 0.6);
     band(i, r * 0.86, neck - 0.002, r * 0.86, y + h, lid, [[0, 0], [0.03, 0], [0.03, 0.03], [0, 0.03]]);
@@ -401,7 +401,7 @@ function preserve(m: RoomMesh, x: number, z: number, y: number, r: number, h: nu
   m.face(c.map((_, i) => put(i, r * 0.86, y + h)), [0, 0, 1], lid, c.map((p): UV => [p[0] * r, p[1] * r]));
   if (labelled) {
     const [y0, y1] = [y + h * 0.2, y + h * 0.2 + r * 0.92];
-    for (const i of [3, 4]) band(i, r + 0.003, y0, r + 0.003, y1, page(0xf6efe0), [spot(LABEL[what], (i - 3) / 2, 1), spot(LABEL[what], (i - 2) / 2, 1), spot(LABEL[what], (i - 2) / 2, 0), spot(LABEL[what], (i - 3) / 2, 0)]);
+    for (const i of [6, 7, 8, 9]) band(i, r + 0.003, y0, r + 0.003, y1, page(0xf6efe0), [spot(LABEL[what], (i - 6) / 4, 1), spot(LABEL[what], (i - 5) / 4, 1), spot(LABEL[what], (i - 5) / 4, 0), spot(LABEL[what], (i - 6) / 4, 0)]);
   }
 }
 
@@ -1318,7 +1318,7 @@ const breadOven: Maker = ({ m, w, d, h, solid }) => {
   // the way in: brick floor, sooty vault, and at the far end the glow of the fire
   const ends = [f, f - 0.34, f - 1.05];
   const vault: P2[] = [[cx - half, hearth], ...across.map((x): P2 => [x, mouth(x)]), [cx + half, hearth]];
-  [0x4a3429, 0x2c1d17].forEach((c, k) => {
+  [0x6a4c3c, 0x8a6450].forEach((c, k) => {
     vault.slice(1).forEach((q, i) => {
       const p = vault[i];
       m.face([[p[0], ends[k], p[1]], [q[0], ends[k], q[1]], [q[0], ends[k + 1], q[1]], [p[0], ends[k + 1], p[1]]], [q[1] - p[1], 0, p[0] - q[0]], finish('smooth', c, 0.95), [[0, 0], [0.1, 0], [0.1, 0.4], [0, 0.4]], 'fit');

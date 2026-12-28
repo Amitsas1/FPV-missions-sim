@@ -224,6 +224,7 @@ for h in info['houses']:
     spot = np.zeros((SPOT_H, SPOT_W, 3), np.float32)
     i, made = h['id'], []
     pos, uv = flip(f32(f'{i}-pos').reshape(-1, 3)), f32(f'{i}-uv').reshape(-1, 2)
+    shades = None
     for part, mat in (('chart', onto), ('loose', plain)):
         t = u32(f'{i}-{part}').reshape(-1, 3)
         m = f32(f'{i}-{part}-mat').reshape(-1, 7)
@@ -238,8 +239,19 @@ for h in info['houses']:
             thin = np.linalg.norm(np.cross(e[:, 0], e[:, 1]), axis=1) / np.maximum(side, 1e-6)
             bar = (side > 0.25) & (thin < 0.024)
             bpy.data.meshes.remove(made.pop().data)
-            made.append(mesh('loose', pos, t[~bar], col[~bar], mat, (m[:, :3] * m[:, 4:5] * GLOW)[~bar]))
+            # the shades over lamps whose light goes past them, by themselves (see RoomMesh.lamp)
+            mid, shade = pos[t].mean(1), np.zeros(len(t), bool)
+            for q in h['lamps']:
+                if q['past']:
+                    d = mid - np.array([q['at'][0], -q['at'][2], q['at'][1]])
+                    shade |= (np.hypot(d[:, 0], d[:, 1]) < 0.25) & (d[:, 2] > 0) & (d[:, 2] < 1.1)
+            glow = m[:, :3] * m[:, 4:5] * GLOW
+            made.append(mesh('loose', pos, t[~bar & ~shade], col[~bar & ~shade], mat, glow[~bar & ~shade]))
+            if shade.any():
+                shades = mesh('shades', pos, t[shade], col[shade], mat, glow[shade])
     charted = made[0]
+    if shades:
+        made.append(shades)
     town = flip(f32(f'{i}-town').reshape(-1, 3))
     made.append(mesh('town', town, np.arange(len(town)).reshape(-1, 3), np.minimum(f32(f'{i}-town-colour').reshape(-1, 3, 3)[:, 0], 0.85), plain))
     # the land, cut open where a cellar is dug
@@ -308,6 +320,11 @@ for h in info['houses']:
         p.location = (q['at'][0], -q['at'][2], q['at'][1])
         scene.collection.objects.link(p)
         bulbs.append(p)
+        if q['past']:
+            free = bpy.data.collections.new('past')
+            free.objects.link(shades)
+            free.collection_objects[0].light_linking.link_state = 'EXCLUDE'
+            p.light_linking.blocker_collection = free
     # the sky and the lamps, whole; then the sun, only once it has bounced
     for sky_on, passes in ((1, {'DIRECT', 'INDIRECT'}), (0, {'INDIRECT'})):
         strength.default_value = sky_on

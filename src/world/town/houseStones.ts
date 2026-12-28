@@ -111,7 +111,7 @@ export function surround(out: Built, f: Face, h: FaceHole, near: number, rand: (
 
 /** A worn slab in front of a door, a finger higher than the ground. It runs in under the leaves, over the edge of the soil. */
 function doorstep(out: Built, f: Face, h: FaceHole): void {
-  moulding(out, f, h.s0 - 0.16, h.s1 + 0.16, [[0.36, -0.4], [0.36, 0.004], [0.344, 0.02], [-0.16, 0.02]], C.bare, [false, false]);
+  moulding(out, f, h.s0 - 0.16, h.s1 + 0.16, [[0.36, -0.4], [0.36, 0.004], [0.344, 0.02], [-0.16, 0.02]], C.dressed, [false, false]);
 }
 
 /** A slim column between two round-topped windows, with a foot and a small capital: the front half of it, as it stands against the wall. */

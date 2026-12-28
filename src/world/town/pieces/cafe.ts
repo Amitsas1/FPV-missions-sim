@@ -1297,9 +1297,9 @@ function barrel(m: RoomMesh, o: P3, axis: P3, r0: number, r1: number, long: numb
   const bulge = (t: number): number => r1 - (r1 - r0) * ((2 * t) / long - 1) ** 2;
   // every stave is a board of its own: a shade lighter or darker, its grain begun elsewhere
   const staves = [1, 0.9, 1.07, 0.95, 1.02, 0.86, 1.05].map((k) => finish('wood', shade(tone, k), 0.62));
-  const body = [0, 0.23, 0.5, 0.77, 1].map((k): P2 => [bulge(k * long), k * long]);
+  const body = [0, 0.055, 0.235, 0.5, 0.765, 0.945, 1].map((k): P2 => [bulge(k * long), k * long]);
   for (let i = 0; i < sides; i++) turned(m, o, body, staves[(i * 3) % 7], 1, { axis, grain: true, from: (i * 2 * Math.PI) / sides, sweep: (2 * Math.PI) / sides, shift: i * 0.37 });
-  for (const a of [0.03, 0.21, 0.74, 0.92]) turned(m, o, [[bulge(a * long) + 0.005, a * long], [bulge((a + 0.05) * long) + 0.005, (a + 0.05) * long]], finish('iron', 0x4a4640, 0.6), sides, { axis });
+  for (const a of [0.03, 0.21, 0.74, 0.92]) turned(m, o, [[bulge(a * long) - 0.002, a * long], [bulge(a * long) + 0.004, a * long], [bulge((a + 0.05) * long) + 0.004, (a + 0.05) * long], [bulge((a + 0.05) * long) - 0.002, (a + 0.05) * long]], finish('iron', 0x4a4640, 0.6), sides, { axis });
   // the end of the staves, and the head set back in them
   turned(m, o, [[r0 - 0.02, 0.028], [r0 - 0.018, 0], [r0, 0]], wood, sides, { axis, grain: true });
 }
@@ -1365,8 +1365,8 @@ const barrels: Maker = ({ m, w, d, h, solid }) => {
   for (let i = 0; i < n; i++) {
     const c = (i + 0.5) * step;
     const tone = [0xa27a4c, 0x94693f, 0xa67f54][i % 3];
-    barrel(m, [c, face, y], [0, -1, 0], r0, r1, long, 18, tone);
-    head(m, [c, face - 0.026, y], r0 - 0.018, [0, 1, 0], 18, tone);
+    barrel(m, [c, face, y], [0, -1, 0], r0, r1, long, 28, tone);
+    head(m, [c, face - 0.026, y], r0 - 0.018, [0, 1, 0], 28, tone);
     const flat = face - 0.022;
     // the tap, low on the head, a drip dark under it
     const ty = y - r0 * 0.6;
@@ -1392,9 +1392,9 @@ const tastingBarrel: Maker = ({ m, w, d, h, solid }) => {
   const [x, z] = [w / 2, d / 2];
   const r1 = Math.min(w, d) / 2 - 0.006;
   const r0 = r1 * 0.85;
-  barrel(m, [x, z, 0], [0, 0, 1], r0, r1, h, 18, 0x9c7347);
-  turned(m, [x, z, h], [[r0, 0], [r0 - 0.018, 0], [r0 - 0.022, -0.022]], finish('wood', 0x9c7347, 0.62), 18, { grain: true });
-  head(m, [x, z, h - 0.02], r0 - 0.018, [0, 0, 1], 18, 0x9c7347);
+  barrel(m, [x, z, 0], [0, 0, 1], r0, r1, h, 28, 0x9c7347);
+  turned(m, [x, z, h], [[r0, 0], [r0 - 0.018, 0], [r0 - 0.022, -0.022]], finish('wood', 0x9c7347, 0.62), 28, { grain: true });
+  head(m, [x, z, h - 0.02], r0 - 0.018, [0, 0, 1], 28, 0x9c7347);
   const y = h - 0.016;
   /** A small wine glass, `level` full. */
   const goblet = (gx: number, gz: number, wine: number): void => {

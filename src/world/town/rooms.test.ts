@@ -80,6 +80,33 @@ describe('the rooms', () => {
     }
   });
 
+  it('never have two faces of different stuff in the same place: they would flicker', () => {
+    // (faces along the axes that are rectangles, which is what walls, floors and steps are made of)
+    for (const { mesh, id } of houses) {
+      const planes = new Map<string, { f: RoomFace; low: number[]; high: number[] }[]>();
+      const clash: string[] = [];
+      for (const f of mesh.faces) {
+        const n = f.normals[0];
+        const k = n.findIndex((v) => Math.abs(v) > 0.9999);
+        if (f.layer !== 'shell' || k < 0 || f.normals.length > 1 || f.points.length !== 4) continue;
+        const [i, j] = [0, 1, 2].filter((x) => x !== k);
+        const span = [i, j].map((x) => [Math.min(...f.points.map((p) => p[x])), Math.max(...f.points.map((p) => p[x]))]);
+        if (f.points.some((p) => [i, j].some((x, q) => Math.min(p[x] - span[q][0], span[q][1] - p[x]) > 1e-3))) continue;
+        const [low, high] = [span.map((v) => v[0]), span.map((v) => v[1])];
+        const key = `${k} ${Math.sign(n[k])} ${Math.round(f.points[0][k] * 1000)}`;
+        const there = planes.get(key) ?? [];
+        planes.set(key, there);
+        for (const o of there) {
+          if (o.f.finish.stuff === f.finish.stuff && o.f.finish.colour === f.finish.colour) continue;
+          const [w, h] = [0, 1].map((q) => Math.min(high[q], o.high[q]) - Math.max(low[q], o.low[q]));
+          if (w > 0.005 && h > 0.005) clash.push(`${o.f.finish.stuff} and ${f.finish.stuff} at ${f.points[0].map((v) => v.toFixed(2))}, ${w.toFixed(2)} x ${h.toFixed(2)} m`);
+        }
+        there.push({ f, low, high });
+      }
+      expect(clash, id).toEqual([]);
+    }
+  });
+
   it('draw no more small things than a phone can take', () => {
     for (const { mesh, id } of houses) {
       expect(triangles(mesh.faces.filter((f) => f.layer === 'fit')), id).toBeLessThan(80000);
@@ -124,6 +151,7 @@ describe('the key of the light', () => {
       (m) => (m.lamps[0].power = 11),
       (m) => (m.lamps[0].at[1] += 0.01),
       (m) => (m.lamps[0].colour = 0xffffff),
+      (m) => (m.lamps[0].past = true),
       (m) => (m.portals[0].u[0] = 1.1),
       (m) => (m.charts[0][0] += 0.01),
       (m) => (m.faces[0].chart = null),

@@ -32,7 +32,7 @@ def damask(repeat):
     return cv2.GaussianBlur(m.astype(np.float32), (0, 0), 0.6)
 
 
-def cover(a, dark, repeat):
+def cover(a, dark, repeat, strong):
     grey = a.mean(2)
     y = np.mgrid[0:SIZE, 0:SIZE][0] / SIZE
     wood = np.clip((dark + 0.07 - cv2.GaussianBlur(grey, (0, 0), 0.8)) / 0.10, 0, 1)[..., None]
@@ -40,12 +40,13 @@ def cover(a, dark, repeat):
     cloth = np.array([0.43, 0.185, 0.17]) * (np.clip(rel, 0.4, 1.2) ** 1.2)[..., None]
     cloth = cloth * (1 + 0.20 * damask(repeat) - 0.04)[..., None] + np.array([0.035, 0.03, 0.012]) * damask(repeat)[..., None]
     own = np.clip(grey / dark, 0, 1)
-    grain = 0.05 * np.sin(y * 900 + 6 * cv2.GaussianBlur(np.random.default_rng(1).normal(size=grey.shape), (0, 0), 14) * 14)
+    grain = strong * np.sin(y * 900 + 6 * cv2.GaussianBlur(np.random.default_rng(1).normal(size=grey.shape), (0, 0), 14) * 14)
     walnut = np.array([0.47, 0.30, 0.185]) * (0.62 + 0.75 * own + grain)[..., None]
     return (cloth if repeat else a) * (1 - wood) + walnut * wood
 
 
-for name, dark, repeat in (('ArmChair_01', 0.40, 8), ('Sofa_01', 0.27, 8), ('painted_wooden_cabinet', 0.30, 0)):
+# (the armchair's own wood already has a grain: a second one across it looks woven)
+for name, dark, repeat, strong in (('ArmChair_01', 0.40, 8, 0), ('Sofa_01', 0.27, 8, 0.05), ('painted_wooden_cabinet', 0.30, 0, 0.05)):
     b = open(f'{sys.argv[1]}/{name}.glb', 'rb').read()
     n = struct.unpack_from('<I', b, 12)[0]
     j, data = json.loads(b[20 : 20 + n]), b[28 + n :]
@@ -58,7 +59,7 @@ for name, dark, repeat in (('ArmChair_01', 0.40, 8), ('Sofa_01', 0.27, 8), ('pai
         if i == pick:
             a = np.asarray(Image.open(io.BytesIO(q)).convert('RGB').resize((SIZE, SIZE))) / 255.0
             out = io.BytesIO()
-            Image.fromarray((np.clip(cover(a, dark, repeat), 0, 1) * 255 + 0.5).astype('u1')).save(out, 'WEBP', quality=86, method=6)
+            Image.fromarray((np.clip(cover(a, dark, repeat, strong), 0, 1) * 255 + 0.5).astype('u1')).save(out, 'WEBP', quality=86, method=6)
             q = out.getvalue()
         parts.append(q)
     at = 0

@@ -15,8 +15,8 @@ import { FOOT_BLUR, LIGHT_TOP, RoomSheet, footMaterial, lightUp, paneMaterial, p
  */
 const SEEN: Record<Layer, { high: number; low: number }> = {
   shell: { high: Infinity, low: Infinity },
-  front: { high: 130, low: 130 },
-  fit: { high: 60, low: 40 },
+  front: { high: 280, low: 200 },
+  fit: { high: 120, low: 60 },
 };
 /** They throw live shadows only this near, metres: a chair's is lost in its room beyond, and so is the soft dark at its feet. */
 const SHADED: Record<Layer, number> = { shell: 0, front: 60, fit: 25 };
@@ -38,6 +38,8 @@ type Houses = ReturnType<typeof townRooms>['houses'];
 export class RoomsView {
   readonly group = new THREE.Group();
   private readonly feet: THREE.Mesh;
+  /** The plain walls and floors that keep the sun out of the rooms. */
+  readonly shades: THREE.Mesh;
   private readonly parts: { mesh: THREE.Mesh; x: number; y: number; z: number; range: number; shaded: number }[] = [];
   /** The light the 3D models in each house stand in, once it has loaded; none if it is out of date. */
   readonly lit: Promise<Stood>;
@@ -59,7 +61,8 @@ export class RoomsView {
     light.generateMipmaps = false;
     light.minFilter = light.magFilter = THREE.LinearFilter;
     this.feet = footmarks(houses);
-    this.group.add(shades(pieces), glazing(houses), this.feet);
+    this.shades = shades(pieces);
+    this.group.add(this.shades, glazing(houses), this.feet);
 
     const fresh = LIGHT.key === roomsKey(houses.map((h) => h.mesh));
     // (named after the rooms they belong to: a browser never pairs these with the light of older ones it has kept)
@@ -136,14 +139,14 @@ function footmarks(houses: Houses): THREE.Mesh {
   const print: number[] = [];
   const index: number[] = [];
   for (const { mesh, place } of houses) {
-    for (const [x0, x1, z0, z1, y] of mesh.feet) {
+    for (const [x0, x1, z0, z1, y, round] of mesh.feet) {
       const n = at.length / 3;
       const [w, d] = [(x1 - x0) / 2, (z1 - z0) / 2];
       for (const [i, j] of [[-1, -1], [-1, 1], [1, 1], [1, -1]]) {
         const [x, z] = [i * (w + FOOT_BLUR), j * (d + FOOT_BLUR)];
         // (just over the thickness of a rug, as many of them stand on one)
         at.push(...placePoint(place, (x0 + x1) / 2 + x, y + 0.015, (z0 + z1) / 2 + z));
-        print.push(x, z, w, d);
+        print.push(x, z, round ? -w : w, d);
       }
       index.push(n, n + 1, n + 2, n, n + 2, n + 3);
     }
@@ -171,7 +174,11 @@ function glazing(houses: Houses): THREE.Mesh {
         at.push(...placePoint(place, p[0], p[1], p[2]));
         normal.push(d[0] - o[0], 0, d[2] - o[2]);
       }
-      for (let i = 1; i + 1 < points.length; i++) index.push(n, n + i, n + i + 1);
+      // (one leaf of a pair is the other in a mirror: its corners go round the other way, and seen from its back glass mirrors the whole sky)
+      const [p, q, r] = [0, 1, 2].map((i) => at.slice(3 * (n + i), 3 * (n + i) + 3));
+      const [e, h] = [q, r].map((v) => [v[0] - p[0], v[1] - p[1], v[2] - p[2]]);
+      const same = (e[1] * h[2] - e[2] * h[1]) * (d[0] - o[0]) + (e[0] * h[1] - e[1] * h[0]) * (d[2] - o[2]) > 0;
+      for (let i = 1; i + 1 < points.length; i++) index.push(n, same ? n + i : n + i + 1, same ? n + i + 1 : n + i);
     }
   }
   const g = new THREE.BufferGeometry();

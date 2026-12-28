@@ -230,7 +230,7 @@ function roomedParts(spec: BuildingSpec, out: Built, house: HousePlan): void {
   out.parts.push({ b: box(spec.x0, h - 0.3, spec.z0, spec.x1, h, spec.z1), colour: SLAB_COLOUR, solid: true, drawn: false });
   out.parts.push({ b: box(spec.x0 + 0.02, h - 0.3, spec.z0 + 0.02, spec.x1 - 0.02, h - 0.02, spec.z1 - 0.02), colour: SLAB_COLOUR, solid: false, drawn: false, shade: true });
   dressHouse(out, spec, seen, house);
-  houseTop(out, spec);
+  houseTop(out, spec, house.chimney);
 }
 
 /** The meeting hall (it was the church): one tall space with round-topped doors front and back and windows of coloured glass. */

@@ -40,7 +40,7 @@ import {
 
 import { FAR_HALF, LAND_WARP, SEA_LEVEL, farLandGeometry, loadFarHeights } from './landscape';
 import { WALL_LINE } from '../world/terrain';
-import { SHADE_LAYER, VillageShadow } from './villageShadow';
+import { SHADE_LAYER, VillageShadow, shadeAt } from './villageShadow';
 import { LIGHT, SKY_GLOW, SUN_DIRECTION, Sky } from './sky';
 import { softEdge } from './softEdge';
 import { roadWear } from './marketRoad';
@@ -209,6 +209,8 @@ export class TownLook {
       // coloured glass shines with the daylight behind it
       if (s.name === 'glass') this.materials[i].emissiveNode = vertexColor().rgb.mul(GLASS_GLOW);
     });
+
+    for (const m of this.materials) m.receivedShadowPositionNode = shadeAt;
 
     // light: the sun, and the sky photo all round (see sky.ts)
     this.sun = new THREE.DirectionalLight(LIGHT.sunColour, LIGHT.sun);

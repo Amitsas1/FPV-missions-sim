@@ -220,7 +220,7 @@ function strip(land: Terrain, line: { x: number; z: number }[], hold: (land: Ter
       if (j > i) long += Math.hypot(line[j].x - line[j - 1].x, line[j].z - line[j - 1].z);
       j++;
     }
-    if (long < 1.5 && j > i && inner(line[i].x, line[i].z) && inner(line[j - 1].x, line[j - 1].z)) holds.fill(null, i, j);
+    if (long < 3 && j > i && inner(line[i].x, line[i].z) && inner(line[j - 1].x, line[j - 1].z)) holds.fill(null, i, j);
     i = j + 1;
   }
   const uneven = line.map((p) => [luck(p.x, p.z, 1) * 0.05, luck(p.x, p.z, 2) * 0.05]);

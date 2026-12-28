@@ -10,10 +10,13 @@ import {
   mix,
   normalView,
   normalWorld,
+  normalWorldGeometry,
   output,
+  positionGeometry,
   positionView,
   positionWorld,
   reflect,
+  select,
   smoothstep,
   texture,
   uv,
@@ -22,6 +25,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
+import { shadeAt } from './villageShadow';
 import { type Atlas, LAYERS, PAGES, type RoomFace, STUFF, isPage, lightPlace } from '../world/town/rooms';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -125,6 +129,22 @@ export async function pixels(file: string, width = 0, height = 0): Promise<Uint8
   return g.getImageData(0, 0, canvas.width, canvas.height).data;
 }
 
+const WEATHERS = new Set(['slab', 'paint', 'lime', 'ashlar']);
+
+/** What years of rain leave on the stone and plaster outside: streaks down the walls, blotches on what lies flat or faces down, a dark foot. */
+function weather(sheet: THREE.DataArrayTexture, low: boolean): ShaderNode {
+  const [p, n] = [positionWorld, normalWorldGeometry] as ShaderNode[];
+  const flat = n.y.abs().greaterThan(0.5);
+  const along = p.x.mul(n.z).sub(p.z.mul(n.x)) as ShaderNode;
+  const stain = (at: ShaderNode): ShaderNode => (texture(sheet, at) as ShaderNode).depth(STUFF.lime.layer).level(low ? 2 : 3).a;
+  const streaks = stain(select(flat, p.xz.div(2.3), vec2(along.div(0.9), p.y.div(7))));
+  const blotches = stain(select(flat, p.xz.div(5), vec2(along, p.y).div(4)));
+  const up = positionGeometry.y as ShaderNode;
+  const foot = smoothstep(0.7, 0, up).mul(smoothstep(-0.2, -0.05, up)) as ShaderNode;
+  const grime = streaks.mul(0.6).add(blotches.mul(0.4)).sub(0.47).mul(4.5).clamp(0, 1).mul(0.8).add(foot.mul(0.45)).min(0.85) as ShaderNode;
+  return mix(vec3(0.93, 0.92, 0.9), vec3(0.52, 0.45, 0.37), grime) as ShaderNode;
+}
+
 /** Which way the two windows lie that shiny things in the rooms mirror (x and z). */
 const WINDOWS = [vec2(0.8, 0.6), vec2(-0.45, -0.893)] as ShaderNode[];
 
@@ -144,12 +164,14 @@ export function roomMaterial(sheet: THREE.DataArrayTexture, light: THREE.Texture
   const m = new RoomMaterial(given);
   // (the backs of things that nobody sees are not drawn: seen from one side only, the sun would shine through a cupboard)
   m.shadowSide = THREE.DoubleSide;
+  m.receivedShadowPositionNode = shadeAt;
   // big walls of stone show the same blocks again and again: slow lighter and darker patches, out of step with them
   // (the waves of the plaster, far too coarse to see as plaster), hide the rows
   const patches = (texture(sheet, at.mul(0.23)) as ShaderNode).depth(STUFF.paint.layer).level(low ? 4 : 5).a as ShaderNode;
   const slow = mix(float(1), patches.sub(0.5).mul(1.3).add(0.98).clamp(0.8, 1.12), layer.equal(STUFF.ashlar.layer).toFloat()) as ShaderNode;
   // (colours are kept as square roots too: a byte each)
-  const colour = picture.rgb.mul(paint.rgb.mul(paint.rgb)).mul(slow).toVar() as ShaderNode;
+  const plain = picture.rgb.mul(paint.rgb.mul(paint.rgb)).mul(slow) as ShaderNode;
+  const colour = plain.mul(mix(vec3(1), weather(sheet, low), paint.w.oneMinus())).toVar() as ShaderNode;
   const metal = made.z as ShaderNode;
   // relief below a half; above it, how strongly the thing shines by itself
   const relief = made.w.mul(2).mul(made.w.lessThan(0.5).toFloat()) as ShaderNode;
@@ -219,7 +241,11 @@ export function paneMaterial(): THREE.MeshStandardNodeMaterial {
 export function footMaterial(): THREE.MeshBasicNodeMaterial {
   const m = new THREE.MeshBasicNodeMaterial({ color: 0x000000, transparent: true, depthWrite: false, fog: false });
   const print = attribute('print', 'vec4') as ShaderNode;
-  const off = print.xy.abs().sub(print.zw).max(0).length().div(FOOT_BLUR) as ShaderNode;
+  const size = print.zw.abs() as ShaderNode;
+  const box = print.xy.abs().sub(size).max(0).length() as ShaderNode;
+  // (a round one's width is given below nothing)
+  const oval = print.xy.div(size).length().sub(1).max(0).mul(size.x.min(size.y)) as ShaderNode;
+  const off = print.z.lessThan(0).select(oval, box).div(FOOT_BLUR) as ShaderNode;
   m.opacityNode = off.oneMinus().clamp(0, 1).pow(2).mul(0.62);
   return m;
 }
@@ -286,6 +312,7 @@ export function roomGeometry(faces: { face: RoomFace; spots: number[] | null }[]
     _c.setHex(f.finish.colour);
     const rgb = [_c.r, _c.g, _c.b].map((x) => Math.round(Math.sqrt(x) * 255));
     const glow = f.finish.stuff === 'glow';
+    const weathers = f.outside && WEATHERS.has(f.finish.stuff);
     const printed = isPage(f.finish.stuff);
     const how = [s.layer, Math.round((f.finish.roughness ?? s.roughness) * 255), Math.round(('metal' in s ? s.metal : 0) * 255), glow ? 255 : Math.round(s.relief * 126)];
     f.points.forEach((p, i) => {
@@ -295,7 +322,7 @@ export function roomGeometry(faces: { face: RoomFace; spots: number[] | null }[]
       for (let j = 0; j < 3; j++) normal[k * 4 + j] = Math.round(n[j] * 127);
       at[k * 2] = printed ? f.uv[i][0] : f.uv[i][0] / s.tile[0];
       at[k * 2 + 1] = printed ? f.uv[i][1] : f.uv[i][1] / s.tile[1];
-      tint.set([...rgb, 255], k * 4);
+      tint.set([...rgb, weathers ? 0 : 255], k * 4);
       made.set(how, k * 4);
       glim.set([90, 88, 84, 255], k * 4);
       if (f.chart !== null) {

@@ -118,6 +118,15 @@ def calm(a):
     return cv2.GaussianBlur(m, (0, 0), 1.7)[3:-3, 3:-3]
 
 
+def tint(a):
+    """The colour of light changes slowly over a wall, its strength may not: patches of colour in what grain is left are smoothed away."""
+    m = cv2.copyMakeBorder(np.maximum(a, 0).astype(np.float32), 24, 24, 24, 24, cv2.BORDER_REPLICATE)
+    grey = m.mean(2, keepdims=True)
+    # (each point counts by its light: next to a bright one a dark one's colour tells little)
+    soft = cv2.GaussianBlur(m, (0, 0), 6)
+    return (grey * soft / np.maximum(soft.mean(2, keepdims=True), 1e-5))[24:-24, 24:-24]
+
+
 code = lambda a: np.sqrt(np.clip(lift(a) / TOP, 0, 1)).astype(np.float32)
 
 rng = np.random.default_rng(7)
@@ -126,7 +135,7 @@ gains = []
 for x, y, w, h in info['charts']:
     # each face by itself, so no light crosses from one to its neighbour on the picture
     q = denoise(cv2.copyMakeBorder(calm(fill(light[y : y + h, x : x + w])).astype(np.float32), 16, 16, 16, 16, cv2.BORDER_REFLECT))[16:-16, 16:-16]
-    q = code(q)
+    q = code(tint(q))
     # a dark face is stored brighter (the game turns it down again), so its shades are not eight steps of grey
     gain = next((g for g in (32, 64, 128) if q.max() * 255 / g <= 1), 255)
     gains.append(gain)

@@ -99,7 +99,7 @@ function coolers(out: Built, faces: Face[], holes: Record<Side, FaceHole[]>, pla
 }
 
 /** The roof of a house with rooms: tiles on the old ones, on the others a flat roof with a wall round it. */
-export function houseTop(out: Built, spec: BuildingSpec): void {
+export function houseTop(out: Built, spec: BuildingSpec, chimney?: readonly [number, number]): void {
   const { x0, z0, x1, z1 } = spec;
   const h = spec.floors * spec.floorHeight;
   if (spec.roof === ROOF_TERRACOTTA) {
@@ -117,7 +117,7 @@ export function houseTop(out: Built, spec: BuildingSpec): void {
     parapet(out, face, inset, face.len - inset, h, 0.62, t, spec.colour, full);
     moulding(out, face, 0, face.len, COPING.map(([d, y]) => [d, h + y]), C.bare, [true, true]);
   }
-  roofClutter(out, spec, x0 + t, z0 + t, x1 - t, z1 - t, h, houseRandom(spec.id), spec.colour);
+  roofClutter(out, spec, x0 + t, z0 + t, x1 - t, z1 - t, h, houseRandom(spec.id), spec.colour, chimney ? [{ x0: x0 + chimney[0] - 0.9, x1: x0 + chimney[0] + 0.9, z0: z1 - chimney[1] - 0.9, z1: z1 - chimney[1] + 0.9 }] : []);
 }
 
 /** Round tiles, one lapped over the next, along the ridge of a hip roof and down its four corners. */

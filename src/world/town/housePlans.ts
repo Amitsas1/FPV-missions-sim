@@ -153,7 +153,7 @@ const lane: HousePlan = {
         ['seats/ironBed', 0.35, 2.4, 1.0, 2.6, 1.15, 'L'], ['nightstand', 0.33, 0.83, 0.45, 0.95, 0.62, 'L'], ['wood/bedside', 0.36, 0.8, 0.48, 0.92, 0.38, 'L', { y: 0.62 }], ['wood/bridalChest', 0.33, 0.83, 4.55, 5.7, 0.6, 'L'], ['wood/wardrobe', 0.9, 2.5, 5.76, 6.36, 2.1, 'B'], ['chair', 3.6, 4.03, 0.95, 1.47, 0.96, 'F'],
         rug(2.55, 4.4, 1.6, 4.2, 1),
         ['seats/guestBed', 8.77, 9.67, 4.4, 6.35, 0.8, 'R'], ['wood/desk', 9.12, 9.67, 1.7, 2.8, 0.75, 'R'], ['chair', 8.6, 9.12, 2.0, 2.43, 0.96, 'L'], ['wood/sewingMachine', 5.05, 5.55, 1.6, 2.6, 0.98, 'L'], rug(5.9, 7.9, 2.6, 5.4, 2),
-        ['kitchen/bath', 7.9, 9.5, 10.95, 11.65, 0.56, 'B'], ['kitchen/wc', 9.02, 9.68, 9.7, 10.07, 0.78, 'R'], ['kitchen/basin', 8.2, 8.76, 7.54, 8.02, 0.85, 'F'], picture('F', 7.54, 8.48, 1.35, 0.5, 0.65, 0, 'kitchen/bathMirror', 0.12), picture('R', 9.7, 10.35, 0.65, 0.13, 0.19, 0, 'kitchen/paperRoll', 0.12), ['kitchen/washer', 5.75, 6.35, 11.1, 11.65, 0.85, 'B'], ['kitchen/waterHeater', 8.0, 8.9, 11.2, 11.65, 0.45, 'B', { y: 1.95 }],
+        ['kitchen/bath', 7.9, 9.5, 10.95, 11.65, 0.56, 'B'], ['kitchen/wc', 9.02, 9.68, 9.7, 10.07, 0.78, 'R', { kind: 1 }], ['kitchen/basin', 8.2, 8.76, 7.54, 8.02, 0.85, 'F'], picture('F', 7.54, 8.48, 1.35, 0.5, 0.65, 0, 'kitchen/bathMirror', 0.12), picture('R', 9.7, 10.35, 0.65, 0.13, 0.19, 0, 'kitchen/paperRoll', 0.12), ['kitchen/washer', 5.75, 6.35, 11.1, 11.65, 0.85, 'B'], ['kitchen/waterHeater', 8.0, 8.9, 11.2, 11.65, 0.45, 'B', { y: 1.95 }],
         ['wood/bookcase', 5.25, 5.57, 8.2, 9.2, 2.05, 'R'], ['wood/chest', 4.2, 5.4, 11.2, 11.68, 0.85, 'B'], rug(3.45, 4.65, 7.6, 10.6, 1), picture('R', 5.6, 10.3, 1.5, 0.45, 0.55, 3),
         picture('L', 0.3, 1.8, 1.7, 0.6, 0.45, 4), picture('R', 4.9, 3.0, 1.5, 0.45, 0.55, 5), picture('L', 5.02, 3.6, 1.45, 0.6, 0.45, 6), picture('R', 9.7, 5.5, 1.5, 0.45, 0.55, 7),
         picture('F', 6.5, 5.3, 1.5, 0.45, 0.35, 2), picture('L', 5.72, 9.4, 1.0, 0.6, 0.5, 0, 'kitchen/towelRail', 0.1), rug(8.05, 8.9, 8.1, 8.65, 3),
@@ -163,7 +163,7 @@ const lane: HousePlan = {
   ],
   cellar: {
     floor: -2.75, a1: 9.7, halls: [[8.1, 10.1, 2.25]], side: 'R', at: 9.1, door: 1.5, passage: 2.9, ceiling: 'barrel',
-    tops: { low: [[1.95, 0.15], [3.1, -1.5]], high: [[1.75, 0.15], [3.1, -1.5]] },
+    tops: { low: [[2.05, 0.15], [3.1, -1.5]], high: [[2.45, 0.15], [3.1, -1.5]] },
     items: [
       ['works/bigJars', 3.7, 6.5, 10.98, 11.63, 1.0, 'B'], ['works/jarShelves', 6.7, 9.3, 11.31, 11.69, 1.1, 'B'], ['works/smallJars', 3.6, 5.6, 6.55, 7.0, 0.62, 'F'], ['works/oilTins', 5.9, 6.7, 6.55, 7.0, 0.7, 'F'],
       ['works/appleCrates', 7.0, 8.6, 6.55, 7.15, 0.85, 'F'], ['works/sacks', 8.8, 9.6, 6.55, 7.2, 0.6, 'F'],
@@ -213,7 +213,7 @@ const village: HousePlan = {
       items: [
         ['seats/walnutBed', 0.35, 2.4, 0.95, 2.55, 1.15, 'L'], ['nightstand', 0.33, 0.83, 0.4, 0.9, 0.62, 'L'], ['wood/bedside', 0.36, 0.8, 0.43, 0.87, 0.38, 'L', { y: 0.62, kind: 2 }], ['wood/wardrobe', 0.9, 2.5, 4.76, 5.36, 2.1, 'B', { kind: 2 }], ['chair', 0.4, 0.92, 4.25, 4.68, 0.96, 'L'], rug(2.6, 4.7, 1.2, 4.0, 3),
         ['seats/diwan', 9.93, 10.68, 1.4, 4.6, 0.78, 'R', { kind: 1 }], ['wood/piano', 5.34, 5.96, 3.6, 5.0, 1.25, 'L'], ['seats/settee', 9.0, 9.75, 4.65, 5.33, 0.85, 'B'], ['wood/octagonTable', 9.2, 9.62, 2.8, 3.22, 0.55, 'R'], ['plant', 9.95, 10.61, 0.4, 1.1, 0.84, 'R'], rug(6.5, 9.7, 1.8, 4.2),
-        ['kitchen/bath', 8.6, 10.2, 9.95, 10.65, 0.56, 'B'], ['kitchen/wc', 10.02, 10.68, 8.7, 9.07, 0.78, 'R'], ['kitchen/basin', 8.9, 9.46, 6.52, 7.0, 0.85, 'F'], picture('F', 6.52, 9.18, 1.35, 0.5, 0.65, 0, 'kitchen/bathMirror', 0.12), picture('R', 10.7, 9.4, 0.65, 0.13, 0.19, 0, 'kitchen/paperRoll', 0.12), ['kitchen/washer', 6.68, 7.28, 10.1, 10.65, 0.85, 'B'], ['kitchen/waterHeater', 9.0, 9.9, 10.2, 10.65, 0.45, 'B', { y: 1.95 }],
+        ['kitchen/bath', 8.6, 10.2, 9.95, 10.65, 0.56, 'B'], ['kitchen/wc', 10.02, 10.68, 8.7, 9.07, 0.78, 'R', { kind: 1 }], ['kitchen/basin', 8.9, 9.46, 6.52, 7.0, 0.85, 'F'], picture('F', 6.52, 9.18, 1.35, 0.5, 0.65, 0, 'kitchen/bathMirror', 0.12), picture('R', 10.7, 9.4, 0.65, 0.13, 0.19, 0, 'kitchen/paperRoll', 0.12), ['kitchen/washer', 6.68, 7.28, 10.1, 10.65, 0.85, 'B'], ['kitchen/waterHeater', 9.0, 9.9, 10.2, 10.65, 0.45, 'B', { y: 1.95 }],
         ['wood/bookcase', 6.13, 6.45, 7.4, 8.6, 2.05, 'R', { kind: 1 }], ['seats/settee', 4.6, 6.2, 9.98, 10.66, 0.8, 'B', { kind: 2 }],
         picture('L', 0.3, 1.75, 1.7, 0.6, 0.45, 7), picture('R', 5.2, 2.6, 1.5, 0.45, 0.55, 4), picture('L', 5.32, 4.3, 1.55, 0.6, 0.45, 0), picture('R', 10.7, 4.75, 1.5, 0.45, 0.55, 2), picture('B', 10.7, 5.4, 1.35, 0.5, 0.75, 0, 'wood/mirror', 0.04),
         picture('L', 6.6, 8.6, 1.0, 0.6, 0.5, 0, 'kitchen/towelRail', 0.1), rug(8.75, 9.6, 7.1, 7.65, 3), rug(4.6, 6.0, 8.5, 9.85, 2),
@@ -223,7 +223,7 @@ const village: HousePlan = {
   ],
   cellar: {
     floor: -2.65, a1: 10.7, halls: [[6.1, 7.7, 2.1], [8.5, 10.1, 2.1]], side: 'B', at: 2.15, door: 1.4, passage: 3.5, ceiling: 'groin',
-    tops: { low: [[2.6, 0.15], [3.7, -1.45]], high: [[2.6, 0.15], [3.7, -1.45]] },
+    tops: { low: [[2.75, 0.15], [3.7, -1.45]], high: [[2.75, 0.15], [3.7, -1.45]] },
     items: [
       ['works/workbench', 7.3, 8.9, 10.03, 10.68, 0.88, 'B'], ['works/boiler', 9.75, 10.5, 5.52, 6.27, 1.05, 'F'], ['works/fuelTank', 9.65, 10.65, 7.6, 8.6, 1.2, 'R'], ['works/woodStack', 7.2, 9.4, 5.55, 5.95, 1.2, 'F'],
       ['works/copperStill', 5.1, 6.2, 5.6, 6.5, 1.5, 'F'], ['works/coolingBarrel', 4.3, 5.0, 5.6, 6.3, 0.95, 'F'], ['works/demijohns', 9.1, 10.5, 10.2, 10.65, 0.6, 'B'], ['works/sacks', 3.9, 4.9, 9.98, 10.64, 0.6, 'B'], ['works/oilTins', 5.3, 6.1, 10.2, 10.65, 0.7, 'B'], picture('B', 10.7, 8.1, 1.15, 1.4, 0.9, 0, 'works/toolBoard', 0.06),
@@ -257,7 +257,7 @@ const cafe: HousePlan = {
         ['cafe/marbleTable', 5.75, 6.45, 2.75, 3.45, 0.74, 'F', { kind: 2 }], ['seats/caneChair', 5.25, 5.7, 2.88, 3.33, 0.88, 'L', { turn: -0.1 }], ['seats/caneChair', 6.5, 6.95, 2.88, 3.33, 0.88, 'R', { turn: 0.08 }],
         ['seats/diwan', 11.0, 11.67, 0.8, 3.9, 0.78, 'R', { kind: 2 }], ['cafe/backgammonTable', 10.1, 10.6, 1.6, 2.1, 0.5, 'R'], ['wood/octagonTable', 10.1, 10.6, 2.9, 3.4, 0.5, 'R'], ['cafe/waterPipe', 10.95, 11.25, 4.0, 4.3, 0.85, 'R', { kind: 1 }],
         ['kitchen/prepTable', 4.5, 5.8, 6.6, 7.2, 0.9, 'F'], ['kitchen/units', 4.4, 7.05, 9.08, 9.68, 0.9, 'B', { kind: 2 }], ['kitchen/range', 6.45, 7.08, 7.4, 8.3, 0.9, 'R'], ['kitchen/barFridge', 6.4, 7.08, 8.35, 8.95, 1.9, 'R'],
-        ['grocer/crateStack', 11.29, 11.67, 4.5, 5.5, 1.1, 'R'], ['kitchen/gasBottles', 11.28, 11.68, 5.7, 6.5, 0.55, 'R'], picture('R', 11.7, 6.1, 0.24, 0.08, 1.2, 0, 'kitchen/gasPipe', 0.04), ['kitchen/handBasin', 10.0, 10.5, 6.52, 6.98, 0.85, 'B'], ['kitchen/wc', 11.02, 11.68, 9.2, 9.57, 0.78, 'R'], ['kitchen/basin', 10.0, 10.5, 7.14, 7.54, 0.85, 'F'],
+        ['grocer/crateStack', 11.29, 11.67, 4.5, 5.5, 1.1, 'R'], ['kitchen/gasBottles', 11.28, 11.68, 5.7, 6.5, 0.55, 'R'], picture('R', 11.7, 6.1, 0.24, 0.08, 1.2, 0, 'kitchen/gasPipe', 0.04), ['kitchen/handBasin', 10.0, 10.5, 6.52, 6.98, 0.85, 'B'], ['kitchen/wc', 11.02, 11.68, 9.2, 9.57, 0.78, 'R', { kind: 1 }], ['kitchen/basin', 10.0, 10.5, 7.14, 7.54, 0.85, 'F'],
         picture('B', 4.38, 6.0, 1.4, 0.8, 1.1, 0, 'cafe/menuBoard', 0.04), picture('B', 4.38, 10.2, 1.5, 0.45, 0.35, 0, 'cafe/coffeePictures'), picture('B', 4.38, 10.75, 1.45, 0.45, 0.35, 1, 'cafe/coffeePictures'), picture('F', 0.3, 10.7, 1.55, 0.45, 0.35, 2, 'cafe/coffeePictures'),
         picture('F', 0.3, 6.0, 1.9, 0.5, 0.5, 0, 'cafe/cafeClock', 0.08), ['cafe/hatStand', 9.75, 10.2, 0.45, 0.9, 1.75, 'F'], picture('F', 7.12, 10.25, 1.35, 0.5, 0.65, 0, 'kitchen/bathMirror', 0.12), picture('R', 11.7, 8.9, 0.65, 0.13, 0.19, 0, 'kitchen/paperRoll', 0.12), picture('F', 4.5, 5.6, 1.5, 0.9, 0.7, 1, 'kitchen/wallPans', 0.15),
       ],
@@ -276,7 +276,7 @@ const cafe: HousePlan = {
         ['seats/clubSeat', 10.92, 11.67, 1.0, 2.75, 0.8, 'R'], ['seats/clubSeat', 9.7, 10.65, 3.2, 3.95, 0.8, 'B'], ['wood/lowTable', 9.9, 10.5, 1.4, 2.5, 0.45, 'R'], ['plant', 10.99, 11.65, 3.6, 4.3, 0.84, 'R'], rug(9.2, 10.9, 0.9, 3.1, 4),
         ['wood/desk', 9.6, 11.2, 8.9, 9.65, 0.75, 'B', { kind: 2 }], ['chair', 10.2, 10.63, 8.3, 8.82, 0.96, 'F'], ['cafe/safe', 11.1, 11.67, 5.0, 6.2, 1.3, 'R'],
         ['plasticChair', 7.1, 7.73, 8.98, 9.6, 0.88, 'B'], ['plasticChair', 7.1, 7.73, 8.98, 9.6, 0.88, 'B', { y: 0.12 }], ['plasticChair', 7.1, 7.73, 8.98, 9.6, 0.88, 'B', { y: 0.24 }],
-        ['grocer/storeShelves', 4.6, 6.0, 9.27, 9.67, 2.0, 'B'], ['grocer/bottleCrates', 6.1, 6.85, 8.98, 9.68, 0.9, 'B'],
+        ['grocer/storeShelves', 4.6, 6.0, 9.27, 9.67, 2.0, 'B'], ['grocer/bottleCrates', 6.1, 6.85, 8.98, 9.68, 0.9, 'B'], ['grocer/crateStack', 6.48, 6.88, 6.6, 7.6, 1.1, 'R'], ['wood/bookcase', 7.04, 7.36, 6.6, 7.8, 2.05, 'L'], rug(9.4, 11.4, 6.6, 8.1, 3),
         picture('R', 6.9, 7.6, 1.5, 0.45, 0.35, 2, 'cafe/coffeePictures'), picture('F', 4.5, 5.6, 1.4, 0.35, 0.5, 8), picture('B', 4.38, 5.6, 1.45, 0.45, 0.35, 3, 'cafe/coffeePictures'), picture('B', 4.38, 10.3, 1.5, 0.45, 0.35, 4, 'cafe/coffeePictures'), picture('L', 0.3, 1.2, 1.5, 0.45, 0.35, 0, 'cafe/coffeePictures'), picture('R', 11.7, 3.6, 1.5, 0.45, 0.55, 3),
       ],
       lamps: [['chandelier', 5.6, 2.0], ['chandelier', 8.9, 2.3], ['pendant', 4.6, 7.0], ['pendant', 9.4, 7.3]],
@@ -284,7 +284,7 @@ const cafe: HousePlan = {
   ],
   cellar: {
     floor: -2.65, a1: 7.1, halls: [[5.1, 6.7, 2.1], [7.5, 9.1, 2.1]], side: 'B', at: 5.15, door: 1.4, passage: 3.9, ceiling: 'timber', steps: [[3.0, -2.47], [3.3, -2.29], [3.6, -2.12]],
-    tops: { low: [[2.1, 0.15], [3, -0.75], [4.1, -1.35]], high: [[1.8, 0.15], [4.1, -1.35]] },
+    tops: { low: [[2.1, 0.15], [3, -0.75], [4.1, -1.35]], high: [[2.4, 0.15], [4.1, -1.35]] },
     items: [
       ['cafe/bottleRack', 3.5, 6.9, 4.52, 4.84, 1.8, 'F'], ['cafe/barrels', 6.4, 7.08, 5.4, 7.6, 0.85, 'R'], ['cafe/tastingBarrel', 5.6, 6.2, 7.6, 8.2, 0.95, 'R'], ['cafe/bottleRack', 6.76, 7.09, 7.9, 9.5, 1.8, 'R', { kind: 1 }],
     ],
@@ -332,7 +332,7 @@ const market: HousePlan = {
         ['seats/plainBed', 0.35, 2.4, 1.0, 2.6, 1.15, 'L'], ['nightstand', 0.33, 0.83, 0.45, 0.95, 0.62, 'L'], ['wood/bedside', 0.36, 0.8, 0.48, 0.92, 0.38, 'L', { y: 0.62 }], ['wood/wardrobe', 0.9, 2.5, 5.76, 6.36, 2.1, 'B', { kind: 3 }], ['wood/chest', 4.59, 5.07, 1.6, 2.8, 0.85, 'R'], ['chair', 4.55, 5.07, 3.1, 3.53, 0.96, 'R'], rug(2.5, 3.9, 2.8, 5.0, 2),
         ['seats/teakSeat', 8.97, 9.67, 1.2, 2.95, 0.78, 'R'], ['wood/lowTable', 8.0, 8.6, 1.5, 2.6, 0.42, 'R'], ['wood/tvUnit', 5.25, 5.67, 1.6, 3.0, 0.5, 'L'], ['seats/teakSeat', 8.25, 8.97, 4.75, 5.5, 0.8, 'R'], ['plant', 9.02, 9.68, 5.65, 6.35, 0.84, 'R'], rug(6.2, 8.8, 1.2, 4.2, 1),
         ['kitchen/units', 4.0, 5.57, 11.08, 11.68, 0.9, 'B', { kind: 6 }], ['kitchen/cooker', 4.98, 5.58, 9.65, 10.25, 0.9, 'R'], ['kitchen/gasBottle', 5.24, 5.57, 10.27, 10.6, 0.55, 'R'], ['kitchen/fridge', 4.95, 5.58, 7.58, 8.2, 1.75, 'R'], ['wood/kitchenTable', 4.7, 5.5, 8.3, 9.5, 0.76, 'R'], ['chair', 4.18, 4.7, 8.4, 8.83, 0.96, 'L'], ['chair', 4.18, 4.7, 8.97, 9.4, 0.96, 'L'],
-        ['kitchen/bath', 7.9, 9.5, 10.95, 11.65, 0.56, 'B', { kind: 1 }], ['kitchen/waterHeater', 8.0, 8.9, 11.2, 11.65, 0.45, 'B', { y: 1.95 }], ['kitchen/wc', 9.02, 9.68, 9.7, 10.07, 0.78, 'R'], ['kitchen/basin', 8.2, 8.76, 7.54, 8.02, 0.85, 'F'], picture('F', 7.54, 8.48, 1.35, 0.5, 0.65, 0, 'kitchen/bathMirror', 0.12), picture('R', 9.7, 10.35, 0.65, 0.13, 0.19, 0, 'kitchen/paperRoll', 0.12), ['kitchen/washer', 5.75, 6.35, 11.1, 11.65, 0.85, 'B'],
+        ['kitchen/bath', 7.9, 9.5, 10.95, 11.65, 0.56, 'B', { kind: 1 }], ['kitchen/waterHeater', 8.0, 8.9, 11.2, 11.65, 0.45, 'B', { y: 1.95 }], ['kitchen/wc', 9.02, 9.68, 9.7, 10.07, 0.78, 'R', { kind: 1 }], ['kitchen/basin', 8.2, 8.76, 7.54, 8.02, 0.85, 'F'], picture('F', 7.54, 8.48, 1.35, 0.5, 0.65, 0, 'kitchen/bathMirror', 0.12), picture('R', 9.7, 10.35, 0.65, 0.13, 0.19, 0, 'kitchen/paperRoll', 0.12), ['kitchen/washer', 5.75, 6.35, 11.1, 11.65, 0.85, 'B'],
         picture('L', 0.3, 1.8, 1.7, 0.6, 0.45, 6), picture('L', 5.22, 4.4, 1.5, 0.6, 0.45, 1), picture('R', 9.7, 2.05, 1.45, 0.6, 0.45, 0), picture('R', 5.1, 2.2, 1.45, 0.45, 0.55, 5), picture('F', 6.5, 4.8, 1.4, 0.35, 0.5, 8), picture('R', 9.7, 5.15, 1.5, 0.45, 0.55, 3), picture('B', 11.7, 4.75, 1.5, 1.0, 0.35, 0, 'kitchen/shelfJars', 0.22), picture('L', 5.72, 9.4, 1.0, 0.6, 0.5, 1, 'kitchen/towelRail', 0.1), rug(8.05, 8.9, 8.1, 8.65, 3),
       ],
       lamps: [['chandelier', 7.2, 3.3], ['pendant', 2.8, 3.4], ['pendant', 4.2, 9.3], ['pendant', 7.7, 9.6]],
@@ -371,7 +371,7 @@ const bakery: HousePlan = {
         ['works/breadOven', 0.31, 2.91, 2.76, 5.36, 1.55, 'L'], ['works/ovenHood', 0.31, 1.58, 4.31, 5.36, 1.4, 'L', { y: 1.55 }], ['works/doughBench', 4.75, 6.7, 4.6, 5.35, 0.9, 'B'], ['works/bakeryCounter', 4.4, 5.0, 1.4, 3.6, 1.05, 'L'],
         ['works/trayRack', 6.2, 6.8, 0.42, 1.12, 1.7, 'L'], ['grocer/drinksFridge', 11.02, 11.67, 0.5, 1.12, 1.95, 'R', { kind: 2 }],
         ['works/formicaTable', 10.2, 10.9, 1.8, 2.5, 0.75, 'R'], ['plasticChair', 9.5, 10.13, 1.83, 2.47, 0.88, 'L'], ['works/formicaTable', 10.2, 10.9, 3.7, 4.4, 0.75, 'R', { kind: 1 }], ['plasticChair', 9.5, 10.13, 3.73, 4.37, 0.88, 'L'], ['plasticChair', 10.97, 11.6, 3.73, 4.37, 0.88, 'R'],
-        ['works/doughMixer', 4.6, 5.3, 8.4, 9.3, 1.25, 'L'], ['works/flourSacks', 4.4, 5.6, 9.92, 10.67, 0.9, 'B'], ['works/trayRack', 5.9, 6.5, 9.95, 10.65, 1.7, 'L', { kind: 1 }], ['kitchen/sinkUnit', 9.9, 11.0, 10.1, 10.68, 0.9, 'B'], ['works/firewood', 11.0, 11.67, 7.4, 9.0, 1.3, 'R'], ['works/oilTins', 11.2, 11.65, 9.2, 9.9, 0.7, 'R'],
+        ['works/sacks', 5.2, 6.4, 5.52, 6.17, 0.6, 'F'], picture('F', 5.5, 5.8, 1.6, 0.6, 0.45, 6), ['works/doughMixer', 4.6, 5.3, 8.4, 9.3, 1.25, 'L'], ['works/flourSacks', 4.4, 5.6, 9.92, 10.67, 0.9, 'B'], ['works/trayRack', 5.9, 6.5, 9.95, 10.65, 1.7, 'L', { kind: 1 }], ['kitchen/sinkUnit', 9.9, 11.0, 10.1, 10.68, 0.9, 'B'], ['works/firewood', 11.0, 11.67, 7.4, 9.0, 1.3, 'R'], ['works/oilTins', 11.2, 11.65, 9.2, 9.9, 0.7, 'R'],
         picture('B', 5.38, 7.35, 0.0, 0.5, 2.2, 0, 'works/peels', 0.12), picture('F', 0.3, 10.4, 1.7, 0.5, 0.5, 1, 'cafe/cafeClock', 0.08), picture('B', 5.38, 10.2, 1.7, 0.6, 0.45, 5), picture('F', 5.5, 10.3, 1.55, 0.9, 0.25, 0, 'wood/coatHooks', 0.12), picture('B', 10.7, 10.45, 1.55, 1.0, 0.35, 0, 'kitchen/shelfJars', 0.22),
       ],
       lamps: [['chandelier', 8.4, 2.6], ['pendant', 3.9, 2.4], ['pendant', 4.8, 7.6], ['pendant', 8.6, 7.8]],

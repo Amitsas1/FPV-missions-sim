@@ -198,7 +198,7 @@ export function flight(k: Kit, s: Flight, tread: Finish, riser: Finish, under: F
     // the riser
     k.mesh.plane(at(run, 0, top - s.rise), [over[0] * s.width, over[1] * s.width, 0], [0, 0, s.rise - th], back, riser, { loose: true });
     // the tread and its nose (the top one belongs to the landing: only its nose)
-    const deep = last ? 0.06 : s.going + 0.002;
+    const deep = last ? 0 : s.going + 0.002;
     k.mesh.plane(at(run - nosing + 0.012, 0, top), [over[0] * s.width, over[1] * s.width, 0], [way[0] * (deep + nosing - 0.012), way[1] * (deep + nosing - 0.012), 0], [0, 0, 1], tread, { uv0: [i * 0.37, i * 0.61] });
     for (let q = 0; q + 1 < nose.length; q++) {
       const [p0, p1] = [nose[q], nose[q + 1]];
@@ -234,6 +234,8 @@ export function flight(k: Kit, s: Flight, tread: Finish, riser: Finish, under: F
   if (r1 <= r0) return;
   const [y0, y1] = [sole(r0), sole(r1)];
   k.mesh.plane(at(r0, 0, y0), [over[0] * s.width, over[1] * s.width, 0], [way[0] * (r1 - r0), way[1] * (r1 - r0), y1 - y0], [way[0] * slope, way[1] * slope, -1], under);
+  // the end of the flight, up to the floor or landing it arrives at
+  k.mesh.plane(at(r1, 0, y1), [over[0] * s.width, over[1] * s.width, 0], [0, 0, s.y + (s.steps - 1) * s.rise - y1], way, under);
 }
 
 /**
@@ -270,6 +272,13 @@ export function railing(k: Kit, path: readonly P3[], height: number, wood: Finis
     k.mesh.box(p[0] - 0.014, p[0] + 0.014, p[1] - 0.014, p[1] + 0.014, p[2], p[2] + height - 0.045, IRON, { bevel: 0.003, skip: ['y0', 'y1'] });
     k.mesh.box(p[0] - 0.03, p[0] + 0.03, p[1] - 0.03, p[1] + 0.03, p[2], p[2] + 0.012, IRON, { bevel: 0.003, skip: ['y0'] });
   }
+}
+
+/** The square wooden post at a turn of the stairs that both rails run into. */
+export function newel(k: Kit, a: number, b: number, y0: number, y1: number): void {
+  const r = 0.05;
+  k.mesh.box(a - r, a + r, b - r, b + r, y0, y1, HANDRAIL, { bevel: 0.006, skip: ['y0'] });
+  k.solid(a - r, a + r, b - r, b + r, y0, y1);
 }
 
 /** A rounded wooden rail along `path` (its middle line), 5 cm wide. */

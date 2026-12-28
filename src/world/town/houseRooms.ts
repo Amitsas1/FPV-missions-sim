@@ -8,7 +8,7 @@ import { type InteriorPlan, CEILING_PAINT, ceilingOver } from './interiors';
 import { type Rect, cutHoles } from './rects';
 import { type Finish, type P2, type P3, type Pane, finish } from './rooms';
 import { Kit, type Opening, PROFILE, type Room, type Wall, skylight } from './roomKit';
-import { HANDRAIL, RISER, TREAD, doorLeaf, fanlight, flight, openWindow, railing } from './roomJoinery';
+import { HANDRAIL, RISER, TREAD, doorLeaf, fanlight, flight, newel, openWindow, railing } from './roomJoinery';
 import { type InnerHole, type InnerWall, type Side, type Space, sideRoom, spacesOf, within } from './spaces';
 
 /**
@@ -97,13 +97,13 @@ function drawRoom(k: Kit, s: Space, look: RoomLook, y: number, top: number, cut:
     // (a finger past the ceiling, so no light comes in along the corner)
     k.wall(r, side.wall, look.walls, holes, dado, top + 0.012);
   }
-  const run = (profile: readonly P2[], at: number, f: Finish, step?: number): void => {
+  const run = (profile: readonly P2[], at: number, f: Finish, step?: number, open?: Rect[]): void => {
     const [low, high] = [at + Math.min(...profile.map((p) => p[1])), at + Math.max(...profile.map((p) => p[1]))];
-    k.round(s.ring, sides.map(({ holes }) => holes.filter((h) => h.y0 < high - 1e-6 && h.y1 + h.gap > low + 1e-6).map((h) => [h.s - h.w / 2 - h.gap, h.s + h.w / 2 + h.gap])), at, profile, f, step);
+    k.round(s.ring, sides.map(({ side, holes }) => holes.filter((h) => h.y0 < high - 1e-6 && h.y1 + h.gap > low + 1e-6).map((h): [number, number] => [h.s - h.w / 2 - h.gap, h.s + h.w / 2 + h.gap]).concat(overWell(side, open))), at, profile, f, step);
   };
   if (look.skirting === 'wood') run(PROFILE.skirting, y, house.joinery, LIT);
   if (look.skirting === 'stone') run(PROFILE.tileSkirting, y, finish('slab', 0xb9a98f, 0.3), LIT);
-  if (look.cornice !== 'none') run(look.cornice === 'deep' ? PROFILE.cornice : PROFILE.smallCornice, top, CEILING);
+  if (look.cornice !== 'none') run(look.cornice === 'deep' ? PROFILE.cornice : PROFILE.smallCornice, top, CEILING, undefined, cut.ceiling);
   if (look.dado) {
     const [, f] = look.dado;
     if (f.stuff === 'wood') run(PROFILE.dado, dado - 0.03, f, LIT);
@@ -111,6 +111,12 @@ function drawRoom(k: Kit, s: Space, look: RoomLook, y: number, top: number, cut:
     else run(PROFILE.line, dado - 0.012, LINE, LIT);
   }
   if (look.band) paintedBand(k, box, top);
+}
+
+/** Where a wall runs along holes in the ceiling: no cornice there. */
+function overWell(s: Side, open: readonly Rect[] = []): [number, number][] {
+  const back = s.wall === 'F' || s.wall === 'B';
+  return open.filter((r) => Math.abs((back ? (s.wall === 'F' ? r.t0 : r.t1) : s.wall === 'L' ? r.s0 : r.s1) - s.at) < 0.01).map((r): [number, number] => (back ? [r.s0, r.s1] : [r.t0, r.t1]));
 }
 
 /** The painted ceiling: a coloured band round the room and a thin gold line inside it. */
@@ -190,19 +196,19 @@ function stairUp(k: Kit, plan: InteriorPlan, w: Well, rooms: readonly RoomLook[]
   const ly = WELL.lower * rise;
   landing(k, WELL.wall, w.side, w.gallery, w.back, ly);
   flight(k, { a: w.side, b: w.gallery, y: ly, way: [1, 0], over: [0, 1], width: WELL.gallery, steps: WELL.upper, rise, going: WELL.going, open: 'near', base: ly - 0.2 }, TREAD, RISER, LIME);
-  // the edges of the hole above
+  // the edges of the hole above (at the head of the stairs the flight itself closes it)
   const hall = rooms[rooms.length - 1];
-  wellWalls(k, w, ceil, top, (rooms.find((r) => r.in[1] > k.f.D / 2) ?? hall).walls, house.openings.filter((o) => o.kind === 'stair'));
+  wellWalls(k, w, ceil + 0.012, top, (rooms.find((r) => r.in[1] > k.f.D / 2) ?? hall).walls, house.openings.filter((o) => o.kind === 'stair'));
   const edge = (a0: number, b0: number, a1: number, b1: number, n: P3): void => k.mesh.plane([a0, b0, ceil], [a1 - a0, b1 - b0, 0], [0, 0, top - ceil], n, CEILING);
   const [hole] = w.up;
   edge(hole.s0, hole.t0, hole.s1, hole.t0, [0, 1, 0]);
   edge(hole.s1, hole.t0, hole.s1, hole.t1, [-1, 0, 0]);
   edge(w.top, hole.t1, hole.s1, hole.t1, [0, -1, 0]);
-  edge(w.top, w.gallery, w.top, w.back, [-1, 0, 0]);
   // railings: up the flight, round the landing, along the hole above
   const e = w.side - 0.035;
   railing(k, [[e, w.start + 0.05, rise - 0.02], [e, w.gallery - 0.02, ly]], 0.9, HANDRAIL);
   const side = w.gallery + 0.035;
+  newel(k, w.side - 0.005, w.gallery + 0.01, ly - rise, ly + rise + 0.95);
   railing(k, [[w.side + 0.03, side, ly + rise], [w.top, side, top]], 0.9, HANDRAIL);
   railing(k, [[w.top + 0.06, w.gallery + 0.05, top], [WELL.far + 0.05, w.gallery + 0.05, top], [WELL.far + 0.05, w.start - 0.1, top], [WELL.wall + 0.03, w.start - 0.1, top]], 0.9, HANDRAIL);
 }
@@ -211,7 +217,6 @@ function stairUp(k: Kit, plan: InteriorPlan, w: Well, rooms: readonly RoomLook[]
 function landing(k: Kit, a0: number, a1: number, b0: number, b1: number, y: number): void {
   k.mesh.plane([a0, b0, y], [a1 - a0, 0, 0], [0, b1 - b0, 0], [0, 0, 1], TREAD);
   k.mesh.plane([a0, b0, y - 0.2], [a1 - a0, 0, 0], [0, b1 - b0, 0], [0, 0, -1], LIME);
-  k.mesh.plane([a0, b0, y - 0.2], [a1 - a0, 0, 0], [0, 0, 0.16], [0, -1, 0], LIME);
   k.mesh.plane([a1, b0, y - 0.2], [0, b1 - b0, 0], [0, 0, 0.16], [1, 0, 0], LIME);
   k.solid(a0, a1, b0, b1, y - 0.2, y, true);
 }

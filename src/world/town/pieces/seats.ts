@@ -629,8 +629,8 @@ const ironBed: Maker = (p) => {
     m.tube([[w / 2, z, low], [w / 2, z, line(w / 2)]], 0.0065, paint, 5, 'fit', false);
     m.lathe(w / 2, z, cy - 0.02, [[0.009, 0], [0.017, 0.01], [0.017, 0.03], [0.009, 0.04]], BRASS, 6);
   };
-  end(0.03, h, 0.62, h - 0.2, h - 0.07, 14);
-  end(d - 0.03, h * 0.76, 0.3, h * 0.6, h * 0.71, 22);
+  end(0.03, h, 0.62, h - 0.2, h - 0.07, 28);
+  end(d - 0.03, h * 0.76, 0.3, h * 0.6, h * 0.71, 40);
   for (const x of [0.056, w - 0.056]) m.box(x - 0.012, x + 0.012, 0.03, d - 0.03, 0.32, 0.36, paint);
   // the bedspread, its squares in rows down the bed
   const c = spreadOver(0.026, w - 0.026, 0.055, d - 0.125, top, 0.22, 0.075);

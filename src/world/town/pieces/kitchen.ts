@@ -1506,8 +1506,8 @@ const bathMirror: Maker = ({ m, w, d, h, solid }) => {
   const low = 0.13;
   // the glass: a grey silver that takes the light of the room, its edge ground
   const at = (e: number, z: number): P3[] => stood(rounded(0.012 + e, w - 0.012 - e, low + e, h - e, z, 0.03, 2));
-  loft(m, [at(0, 0.004), at(0, 0.008), at(0.012, 0.012)], finish('kitchen', 0xffffff, 0.05), { end: finish('kitchen', 0xffffff, 0.05), uv: across('mirror', 0.012, low, w - 0.024, h - low) });
-  for (const [x, y] of [[0.07, h - 0.012], [w - 0.07, h - 0.012], [0.07, low + 0.012], [w - 0.07, low + 0.012]]) spin(m, 'z', [x, 0.008, y], [[0.012, 0], [0.009, 0.009], [0, 0.009]], CHROME, 6);
+  loft(m, [at(0, 0.002), at(0, 0.02), at(0.012, 0.024)], finish('kitchen', 0xffffff, 0.05), { end: finish('kitchen', 0xffffff, 0.05), uv: across('mirror', 0.012, low, w - 0.024, h - low) });
+  for (const [x, y] of [[0.07, h - 0.012], [w - 0.07, h - 0.012], [0.07, low + 0.012], [w - 0.07, low + 0.012]]) spin(m, 'z', [x, 0.02, y], [[0.012, 0], [0.009, 0.009], [0, 0.009]], CHROME, 6);
   const y = 0.072;
   m.box(0.01, w - 0.01, 0.004, d - 0.004, y - 0.005, y + 0.003, finish('smooth', 0x9fb8ae, 0.05), { bevel: 0.002, skip: ['b0'] });
   for (const x of [0.06, w - 0.06]) {
@@ -1525,7 +1525,7 @@ const bathMirror: Maker = ({ m, w, d, h, solid }) => {
   spin(m, 'y', [w - 0.13, cz, top], [[0.015, 0], [0.008, 0.03], [0.012, 0.042]], finish('wood', 0x5c3a26, 0.3), 7);
   spin(m, 'y', [w - 0.13, cz, top + 0.042], [[0.01, 0], [0.018, 0.04], [0, 0.05]], finish('cloth', 0xb9a88c), 7);
   spin(m, 'y', [w - 0.2, cz + 0.004, top], [[0.03, 0], [0.029, 0.024], [0, 0.024]], finish('smooth', 0x3f5f86, 0.35), 10);
-  solid(0, w, 0, 0.012, low, h);
+  solid(0, w, 0, 0.024, low, h);
   solid(0, w, 0, d, y - 0.01, y + 0.035);
   solid(cx - 0.04, w - 0.1, cz - 0.03, cz + 0.03, y, y + 0.09);
 };

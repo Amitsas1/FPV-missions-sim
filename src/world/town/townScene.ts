@@ -154,7 +154,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   treeView.group.renderOrder = 2;
   scene.add(treeView.group);
   // the whole village's shadows, seen from far off
-  look.village.cast(town);
+  look.village.cast(town, rooms.shades);
   scene.add(look.village.trees(trees));
   // blades of grass round the camera (not on phones)
   const grass = opts.landDetail >= 1 ? new GrassView(land, layout, (xz) => look.landColour(xz)) : null;

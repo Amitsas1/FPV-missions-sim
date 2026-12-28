@@ -37,9 +37,11 @@ const APART = 0.03;
 /** Where the faces drawn since the `from`th touch the floor. */
 function feetOf(mesh: RoomMesh, from: number, floor: number): void {
   const found: [number, number, number, number][] = [];
+  const points: [number, number][] = [];
   for (let i = from; i < mesh.faces.length; i++) {
     const low = mesh.faces[i].points.filter((p) => Math.abs(p[1] - floor) < 0.02);
     if (!low.length) continue;
+    for (const p of low) points.push([p[0], p[2]]);
     const [x, z] = [low.map((p) => p[0]), low.map((p) => p[2])];
     let foot: (typeof found)[0] = [Math.min(...x), Math.max(...x), Math.min(...z), Math.max(...z)];
     // (it may bridge two feet found before)
@@ -52,7 +54,12 @@ function feetOf(mesh: RoomMesh, from: number, floor: number): void {
     }
     found.push(foot);
   }
-  for (const f of found) mesh.feet.push([...f, floor]);
+  for (const f of found) {
+    // round: nothing touches the floor near the corners of the box round it
+    const [cx, cz, w, d] = [(f[0] + f[1]) / 2, (f[2] + f[3]) / 2, (f[1] - f[0]) / 2, (f[3] - f[2]) / 2];
+    const round = Math.min(w, d) > 0.05 && !points.some(([x, z]) => x >= f[0] - 1e-6 && x <= f[1] + 1e-6 && z >= f[2] - 1e-6 && z <= f[3] + 1e-6 && Math.hypot((x - cx) / w, (z - cz) / d) > 1.12);
+    mesh.feet.push([...f, floor, round]);
+  }
 }
 
 export function stand(k: Kit, [name, a0, a1, b0, b1, h, back, more]: Item, floor: number): void {
@@ -121,6 +128,6 @@ export function hang(k: Kit, [kind, a, b]: Lamp, top: number): void {
   k.out.models.push({ kind, box: k.f.box(a - w / 2, a + w / 2, b - d / 2, b + d / 2, top - h, top), yaw: k.f.yaw(0, 1), stand: lit });
   k.out.parts.push({ b: k.f.box(a - w / 2 + 0.08, a + w / 2 - 0.08, b - d / 2 + 0.08, b + d / 2 - 0.08, top - h, top), colour: 0x9aa0a6, solid: true, drawn: true, furniture: true });
   // the plaster rose it hangs from
-  k.mesh.lathe(a, b, top, [[0.07, -0.03], [0.12, -0.026], [0.15, -0.012], [0.27, -0.014], [0.31, -0.03], [0.35, -0.026], [0.38, 0]], PLASTER, 20);
+  k.mesh.lathe(a, b, top, [[0.07, -0.03], [0.12, -0.026], [0.15, -0.012], [0.27, -0.014], [0.31, -0.03], [0.35, -0.026], [0.38, 0]], PLASTER, 40);
   k.mesh.lamp([a, b, top - h - 0.05], 16);
 }

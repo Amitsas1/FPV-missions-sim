@@ -192,18 +192,18 @@ export function awningCloth(out: Built, f: Face, s0: number, s1: number, y0: num
     }
     // (the stripes show through from below, but nobody sees the sag there)
     addPoly(out, [at(i, 1), at(i + 1, 1), at(i + 1, 0), at(i, 0)], [-f.out[0] * 0.4, -1, -f.out[2] * 0.4], c, true);
-    const q = [flap(i + 0.12, 0.17), flap(i + 0.88, 0.17), at(i + 1, 1), at(i, 1)];
-    addPoly(out, q, f.out, c, true);
-    addPoly(out, [...q].reverse(), back, c, true);
+    // (the flaps hang side by side, their lower edge round; plainer on the side towards the wall)
+    const hung = (along: number[]): number[][] => [...along.map((k) => flap(i + k, 0.1 + 0.07 * Math.sqrt(1 - (k * 2 - 1) ** 2))), at(i + 1, 1), at(i, 1)];
+    addPoly(out, hung([0, 0.1, 0.5, 0.9, 1]), f.out, c, true);
+    addPoly(out, hung([0, 0.5, 1]).reverse(), back, c, true);
   }
 }
 
 /** A window or door with a round top (the arch springs at y1 - half the width). */
-function wallArch(out: Built, f: Face, s0: number, s1: number, y0: number, y1: number, d: number, colour: number): void {
+function wallArch(out: Built, f: Face, s0: number, s1: number, y0: number, y1: number, d: number, colour: number, steps = 10): void {
   const r = (s1 - s0) / 2;
   const spring = y1 - r;
   const pts = [f.at(s0, y0, d), f.at(s1, y0, d)];
-  const steps = 10;
   for (let i = 0; i <= steps; i++) {
     const a = (Math.PI * i) / steps;
     pts.push(f.at(s0 + r + r * Math.cos(a), spring + r * Math.sin(a), d));
@@ -471,11 +471,13 @@ function southInHouse(spec: BuildingSpec): [number, number] {
 
 /**
  * What stands on a flat roof at height y over x0..x1, z0..z1: a stair hut,
- * water tanks and rows of solar panels facing south.
+ * water tanks and rows of solar panels facing south. `taken`: what already
+ * stands there (a chimney).
  */
-export function roofClutter(out: Built, spec: BuildingSpec, x0: number, z0: number, x1: number, z1: number, y: number, rand: () => number, wall: number): void {
+export function roofClutter(out: Built, spec: BuildingSpec, x0: number, z0: number, x1: number, z1: number, y: number, rand: () => number, wall: number, taken: readonly Spot[] = []): void {
   const C = HOUSE_COLOURS;
   const plan = new RoofPlan({ x0: x0 + 0.5, z0: z0 + 0.5, x1: x1 - 0.5, z1: z1 - 0.5 }, rand);
+  for (const s of taken) plan.take(s);
   const area = (x1 - x0) * (z1 - z0);
   // a stair hut over the stairs, in a corner
   if (area > 60 && rand() < 0.6) {
@@ -879,7 +881,7 @@ export function houseParts(spec: BuildingSpec, out: Built): void {
         const fw = 0.07;
         if (stone) {
           wallArch(out, face, s - winW / 2, s + winW / 2, sill, sill + winH, 0.02, C.frame[1]);
-          wallArch(out, face, s - winW / 2 + fw, s + winW / 2 - fw, sill + fw, sill + winH - fw, 0.03, C.glass);
+          wallArch(out, face, s - winW / 2 + fw, s + winW / 2 - fw, sill + fw, sill + winH - fw, 0.03, C.glass, 8);
         } else {
           casement(out, face, s, winW, sill, winH, frame);
         }

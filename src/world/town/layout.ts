@@ -136,7 +136,7 @@ export const ROAD_CLEAR = 1.2 + PLOT.core + 0.2;
  * would come and go (see Pad).
  */
 const PLOTS: Readonly<Record<string, { street?: number; leastWall?: number }>> = {
-  'Market shop': { street: 1.5 },
+  'Market shop': { street: 1.5, leastWall: 0.85 },
   'Main road shop': { street: 1.5 },
   'Lane house': { leastWall: 0.85 },
 };

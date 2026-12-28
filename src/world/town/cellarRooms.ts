@@ -3,7 +3,7 @@ import { WELL, type Well, footOf, wellWalls } from './houseWell';
 import type { Rect } from './rects';
 import { type Finish, type P2, type P3, finish } from './rooms';
 import { Kit, type Opening, type Room, type Wall, archLine, skylight, spandrels } from './roomKit';
-import { HANDRAIL, RISER, TREAD, bulb, bulkhead, flight, pendant, railing } from './roomJoinery';
+import { HANDRAIL, RISER, TREAD, bulb, bulkhead, flight, newel, pendant, railing } from './roomJoinery';
 
 /**
  * The cellars under the houses: the foot of the stairs, arches into one big
@@ -46,17 +46,20 @@ export function buildCellar(k: Kit, c: Cellar, w: Well): void {
   // ---- the hall at the foot of the stairs ----
   k.floor(hall, FLAGS);
   k.ceiling(hall, ROUGH, [w.down]);
-  for (const side of ['F', 'B', 'L'] as const) k.wall(hall, side, walls, doors(hall, side));
-  k.wall(hall, 'R', walls, arches);
+  // (the walls a finger past floor and ceiling, so no light comes in along the corners)
+  const [low, high] = [y0 - 0.012, SLAB + 0.012];
+  for (const side of ['F', 'B', 'L'] as const) k.wall(hall, side, walls, doors(hall, side), low, high);
+  k.wall(hall, 'R', walls, arches, low, high);
   for (const o of arches) k.reveal(hall, 'R', o, t, STONE, FLAGS);
   k.wallSolid({ s0: b0, s1: b1, t0: y0, t1: SLAB }, 'b', WELL.far, room.a0, arches);
   // the hole in the ground floor: its edges, and rails round it
   const d = w.down;
   const edge = (p: P3, u: P3, n: P3): void => k.mesh.plane(p, u, [0, 0, -SLAB], n, ROUGH);
   edge([d.s0, d.t0, SLAB], [d.s1 - d.s0, 0, 0], [0, 1, 0]);
-  edge([d.s0, d.t1, SLAB], [d.s1 - d.s0, 0, 0], [0, -1, 0]);
+  // (over the stairs the end of the flight closes it)
+  edge([w.side, d.t1, SLAB], [d.s1 - w.side, 0, 0], [0, -1, 0]);
   edge([d.s1, d.t0, SLAB], [0, d.t1 - d.t0, 0], [-1, 0, 0]);
-  wellWalls(k, w, SLAB, 0, walls);
+  wellWalls(k, w, SLAB + 0.012, 0, walls);
   const [near, far] = [w.side + 0.05, WELL.far + 0.05];
   railing(k, [[near, w.gallery + 0.05, 0], [far, w.gallery + 0.05, 0], [far, w.start - 0.1, 0], [near, w.start - 0.1, 0]], 0.9, HANDRAIL);
   stairsDown(k, c, w, b0);
@@ -85,8 +88,8 @@ export function buildCellar(k: Kit, c: Cellar, w: Well): void {
     if (c.ceiling === 'timber' || c.ceiling === 'steel') caged(k, a, b, SLAB - 0.2);
     else {
       pendant(k, a, b, CROWN, 0.3, 10);
-      // (the rest of its light from lower down: right under the vault, the shade would throw a hard dark ring on it)
-      k.mesh.lamp([a, b, CROWN - 0.65], 4);
+      // (the rest of its light from lower down and past the shade, as so near the vault that would leave a dark ring on it)
+      k.mesh.lamp([a, b, CROWN - 1], 5, undefined, true);
     }
   }
   // the lamp at the foot of the stairs: over the back wall, or beside the door if that is there
@@ -124,6 +127,7 @@ function stairsDown(k: Kit, c: Cellar, w: Well, b0: number): void {
   const end = a1 + (WELL.foot - 1) * WELL.going;
   flight(k, { a: end, b: b0, y: y0, way: [-1, 0], over: [0, 1], width: foot - b0, steps: WELL.foot, rise, going: WELL.going, open: 'far' }, TREAD, RISER, ROUGH);
   const e = a1 - 0.035;
+  newel(k, e, foot - 0.035, ly - rise, ly + rise + 0.95);
   // (two rails on one post: at the corner the long flight's first step is already a step higher)
   railing(k, [[end - 0.03, foot - 0.035, y0 + rise], [e, foot - 0.035, ly]], 0.9, HANDRAIL);
   railing(k, [[e, foot - 0.035, ly + rise - 0.02], [e, w.gallery - 0.02, 0]], 0.9, HANDRAIL);

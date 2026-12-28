@@ -85,7 +85,7 @@ for (const [i, h] of houses.entries()) {
   bin(`${h.id}-ground.bin`, ground);
   const leafy = trees.filter((t) => Math.hypot(t.x - c.x, t.z - c.z) < 40).map((t) => [trunkOf(t), canopyOf(t)]).map(([t, k]) => ({ trunk: t && [t.min.x, t.min.y, t.min.z, t.max.x, t.max.y, t.max.z], leaves: [k.x, k.y, k.z, k.rx, k.ry] }));
   const portals = h.mesh.portals.map((p) => ({ at: at(p.at), u: placeDir(h.place, ...p.u), v: placeDir(h.place, ...p.v), into: placeDir(h.place, ...p.into) }));
-  list.push({ id: h.id, place: c, portals, lamps: h.mesh.lamps.map((l) => ({ at: at(l.at), power: l.power, colour: lin(l.colour) })), spots: spots.length, first, ground: { n, step, x: c.x - R, z: c.z - R }, pits: land.pits.map((p) => ({ ...p })), trees: leafy, furniture: boxes });
+  list.push({ id: h.id, place: c, portals, lamps: h.mesh.lamps.map((l) => ({ at: at(l.at), power: l.power, colour: lin(l.colour), past: l.past })), spots: spots.length, first, ground: { n, step, x: c.x - R, z: c.z - R }, pits: land.pits.map((p) => ({ ...p })), trees: leafy, furniture: boxes });
   first += spots.length;
 }
 for (const file of new Set(list.flatMap((h) => h.furniture.map((m) => m.file)))) {

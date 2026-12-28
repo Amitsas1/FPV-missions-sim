@@ -137,7 +137,11 @@ export class FurnitureView {
         // the scanned boulder is reddish; the stones here are pale limestone
         if (kind === 'rock') {
           m.map = null;
-          m.color = new THREE.Color(0x9c9280);
+          m.color = new THREE.Color(0xa08f70);
+          m.vertexColors = false;
+          m.metalness = 0;
+          m.metalnessMap = m.roughnessMap = null;
+          m.roughness = 0.95;
         }
       }
       let geometry = mesh.geometry;

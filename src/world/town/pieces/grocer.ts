@@ -370,7 +370,7 @@ function stock(p: Pick<Piece, 'rnd'>, m: RoomMesh, x0: number, x1: number, z: nu
   // the back row: prints of eight things side by side, one on the other as far as there is room
   const long = Math.min(1, (x1 - x0) / 0.9);
   let top = y;
-  for (const [row, tall] of (room < 0.2 || rnd() < 0.5 ? [['rowTins', 0.185], ['rowTins', 0.185]] : [['rowBoxes', 0.168], ['rowTins', 0.185]]) as [Name, number][]) {
+  for (const [row, tall] of (room < 0.2 || rnd() < 0.5 ? [['rowTins', 0.185]] : [['rowBoxes', 0.168]]) as [Name, number][]) {
     // (where half of the print is too tall: its upper line of tins)
     const part = top + tall < y + room - 0.03 ? 1 : row === 'rowTins' && top + tall / 2 < y + room - 0.03 ? 0.5 : top === y ? 1 : 0;
     if (!part) break;
@@ -379,7 +379,7 @@ function stock(p: Pick<Piece, 'rnd'>, m: RoomMesh, x0: number, x1: number, z: nu
     const from = (1 + Math.floor(rnd() * 7)) / 8;
     const first = Math.min(long, 1 - from);
     const wide = (x1 - x0 - 0.008) / long;
-    for (const [u, n, at] of [[from, first, 0], [0, long - first, first]]) if (n > 0) print(m, [x0 + 0.004 + at * wide, back, top], [n * wide, 0, 0], [0, 0, h], show(row, 0xd8cec0, u, 0, u + n, part));
+    for (const [u, n, at] of [[from, first, 0], [0, long - first, first]]) if (n > 0) print(m, [x0 + 0.004 + at * wide, back, top], [n * wide, 0, 0], [0, 0, h], show(row, 0xffffff, u, 0, u + n, part));
     top += h;
   }
   print(m, [x0 + 0.004, back, top], [x1 - x0 - 0.008, 0, 0], [0, -back + 0.012, 0], { ...show('card', 0x5d564e) });
@@ -517,8 +517,8 @@ export function heap(m: RoomMesh, rnd: () => number, crop: Crop, o: P3, v: P3, n
       const f = finish('goods', up, 0.8); // (dull: a shine in the hollows between them would look like wet paper)
       const [tx, tz] = [(rnd() - 0.5) * 0.16 * dx, (rnd() - 0.5) * 0.16 * dz];
       const uv = (x: number, z: number): [number, number] => {
-        const [a, b] = [((x - cx - tx) / dx) * 1.94, ((z - cz - tz) / dx) * 1.94];
-        return onFace(face, a * c - b * s, a * s + b * c);
+        const [a, b] = [((x - cx - tx) / dx) * 1.72, ((z - cz - tz) / dx) * 1.72];
+        return onFace(face, a * c - b * s, (a * s + b * c) * crop.oval);
       };
       const lean = (a: number, b: number, y: number): P3 => unit(mix([0, 0, 0], X, a, v, b, n, y));
       const corner = ([a, b]: P2): Corner => {
@@ -559,7 +559,7 @@ function rowOf(m: RoomMesh, rnd: () => number, kind: 'cucumber' | 'aubergine', o
   const count = Math.floor(w / pitch);
   const step = w / count;
   const face = kind === 'cucumber' ? 10 : 11;
-  m.plane(o, [w, 0, 0], times(v, d), n, finish('smooth', kind === 'cucumber' ? 0x2c3a1e : 0x2a2026, 0.9), { layer: 'fit', loose: true });
+  m.plane(o, [w, 0, 0], times(v, d), n, finish('smooth', 0x9aa88c, 0.9), { layer: 'fit', loose: true });
   const one = (x: number, z: number, y: number, turn: number, top: boolean): void => {
     const back = kind === 'cucumber' || rnd() < 0.7 ? -1 : 1;
     const a = unit(mix(times(v, back), X, turn, Y, 0, Y, 0));
@@ -570,7 +570,7 @@ function rowOf(m: RoomMesh, rnd: () => number, kind: 'cucumber' | 'aubergine', o
     const f = finish('goods', tint(0xffffff, 0.86 + rnd() * 0.14), kind === 'cucumber' ? 0.5 : 0.24);
     // (of those below, only what is turned up)
     const hidden = (q: P3): boolean => q[0] * n[0] + q[1] * n[1] + q[2] * n[2] < (top ? -1.6 : -0.3);
-    const sides = kind === 'cucumber' ? 6 : 7;
+    const sides = kind === 'cucumber' ? 9 : 9;
     spindle(m, c, a, profile, f, sides, rnd() * 6, true, (i, h) => onFace(face, 1 - Math.abs(((i * 4) / sides) % 4 - 2), 1 - (2 * (h - l0)) / (l1 - l0)), hidden);
     if (kind === 'aubergine') spindle(m, c, a, [[r * 0.78, 0.036], [r * 0.4, 0.074], [0.005, 0.1]], finish('smooth', 0x66743f, 0.8), 5, rnd() * 6, false, undefined, hidden);
   };
@@ -1212,7 +1212,7 @@ const cartons: Maker = ({ m, w, d, h, solid }) => {
   // flattened ones leaning on the right stack
   for (let i = 0; i < 3; i++) {
     const [z, tall] = [0.53 + i * 0.012, 0.5 - i * 0.05];
-    block(m, [b - 0.2 + i * 0.03, z + 0.075, 0], [0.36, 0, 0], [0, 0.007, 0.001], [0, -0.06, tall], finish('smooth', [0xa8845a, 0x9c7950, 0xae8a60][i], 0.9), ['w0', 'v0']);
+    block(m, [b - 0.2 + i * 0.03, z + 0.075, 0], [0.36, 0, 0], [0, 0.007, 0.001], [0, -0.06, tall], finish('smooth', [0xa8845a, 0x9c7950, 0xae8a60][i], 0.9), ['w0']);
   }
   // the open one: its flaps folded back, tins of sardines in it
   const [ow, od, oh] = [0.36, 0.2, 0.17];

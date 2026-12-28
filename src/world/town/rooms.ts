@@ -102,6 +102,8 @@ export interface RoomFace {
   uv: [number, number][];
   finish: Finish;
   layer: Layer;
+  /** Part of the house's outside: the weather has been at it. */
+  outside: boolean;
   /** Its chart and each corner's place on it, metres; null: lit by the air around it. */
   chart: number | null;
   st: [number, number][];
@@ -174,7 +176,7 @@ export class RoomMesh {
   /** While true, small things are part of the house's outside: they are drawn from afar too. */
   front = false;
   /** Where furniture touches the floor: from and to along the building's own x and z, and the floor's height. */
-  readonly feet: [number, number, number, number, number][] = [];
+  readonly feet: [number, number, number, number, number, boolean?][] = [];
 
   /** `into`: another mesh whose faces, charts and lamps this one adds to (a piece of furniture drawing in its own coordinates). */
   constructor(readonly frame: Pick<Frame, 'local' | 'dir'>, into?: RoomMesh) {
@@ -196,10 +198,11 @@ export class RoomMesh {
   }
 
   /** A lit lamp, for the baker: where its bulb is, how strong (watts, as Blender counts them), and its colour. */
-  readonly lamps: { at: number[]; power: number; colour: number }[] = [];
+  readonly lamps: { at: number[]; power: number; colour: number; past: boolean }[] = [];
 
-  lamp(p: P3, power: number, colour = 0xffd29a): void {
-    this.lamps.push({ at: this.frame.local(p[0], p[1], p[2]), power, colour });
+  /** `past`: its light goes past the shade that hangs right above it. */
+  lamp(p: P3, power: number, colour = 0xffd29a, past = false): void {
+    this.lamps.push({ at: this.frame.local(p[0], p[1], p[2]), power, colour, past });
   }
 
   portal(o: P3, u: P3, v: P3, into: P3): void {
@@ -251,7 +254,7 @@ export class RoomMesh {
       uv = uv.slice().reverse();
       st = st.slice().reverse();
     }
-    this.faces.push({ points: world, normals: turned, uv, finish: f, layer: this.front && layer === 'fit' ? 'front' : layer, chart, st });
+    this.faces.push({ points: world, normals: turned, uv, finish: f, layer: this.front && layer === 'fit' ? 'front' : layer, chart, st, outside: this.front });
   }
 
   /**
@@ -727,7 +730,7 @@ export function roomsKey(houses: readonly RoomMesh[]): string {
     }
     m.charts.forEach(all);
     for (const s of m.stands) s.forEach(all);
-    for (const l of m.lamps) all([...l.at, l.power, l.colour]);
+    for (const l of m.lamps) all([...l.at, l.power, l.colour, Number(l.past)]);
     for (const p of m.portals) all([...p.at, ...p.u, ...p.v, ...p.into]);
   }
   return (h >>> 0).toString(16);
