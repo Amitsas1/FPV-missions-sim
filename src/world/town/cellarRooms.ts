@@ -59,7 +59,7 @@ export function buildCellar(k: Kit, c: Cellar, w: Well): void {
   // (over the stairs the end of the flight closes it)
   edge([w.side, d.t1, SLAB], [d.s1 - w.side, 0, 0], [0, -1, 0]);
   edge([d.s1, d.t0, SLAB], [0, d.t1 - d.t0, 0], [-1, 0, 0]);
-  wellWalls(k, w, SLAB + 0.012, 0, walls);
+  wellWalls(k, w, SLAB + 0.01, 0, walls);
   const [near, far] = [w.side + 0.05, WELL.far + 0.05];
   railing(k, [[near, w.gallery + 0.05, 0], [far, w.gallery + 0.05, 0], [far, w.start - 0.1, 0], [near, w.start - 0.1, 0]], 0.9, HANDRAIL);
   stairsDown(k, c, w, b0);

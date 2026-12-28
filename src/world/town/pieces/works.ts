@@ -1661,6 +1661,16 @@ const doughMixer: Maker = ({ m, w, d, h, solid }) => {
     [0.715, h - 0.14, 0, 0, 1.57],
   ];
   skin(m, body.map(([x, y, a, b, t]) => ring(0, 0, 0, a, b, 14, 0.5).map((p): P3 => [x * k + p[0] * Math.cos(t), z + p[1], y - p[0] * Math.sin(t)])), enamel, (i, j) => [i * 0.07, j * 0.15]);
+  // the head is a second casting: a rubber lip where it lies on the column, and the bolt it tips on, at both sides
+  const lip = (y: number, out: number): P3[] => ring(0.1755 * k, z, y, 0.15 + out, 0.1635 + out, 14, 0.5);
+  skin(m, [lip(h - 0.408, 0), lip(h - 0.405, 0.004), lip(h - 0.394, 0.004), lip(h - 0.391, 0)], DARK, (i, j) => [i * 0.07, j * 0.01]);
+  const bolt = finish('steel', 0x9da09d, 0.35);
+  for (const s of [-1, 1]) m.tube([[0.19 * k, z + s * 0.15, h - 0.3], [0.19 * k, z + s * 0.171, h - 0.3], [0.19 * k, z + s * 0.174, h - 0.3]], 0.026, bolt, 10);
+  // behind, the plate over the motor: four screws, and slots that let the heat out
+  const back = 0.0215 * k;
+  m.box(back - 0.008, back + 0.03, z - 0.098, z + 0.098, 0.235, h - 0.47, enamel, { bevel: 0.005, skip: ['a1'] });
+  for (const y of [0.262, h - 0.497]) for (const s of [-1, 1]) m.tube([[back, z + s * 0.076, y], [back - 0.0115, z + s * 0.076, y]], 0.0085, bolt, 6);
+  for (let i = 0; i < 7; i++) m.box(back - 0.0092, back, z - 0.062, z + 0.062, 0.3 + i * 0.026, 0.311 + i * 0.026, DARK, { skip: ['a1', 'b0', 'b1', 'y0', 'y1'] });
   // the base plate goes on under the bowl
   m.box(0.004, w - 0.03, z - 0.215, z + 0.215, 0.018, 0.1, dark, { bevel: 0.012, skip: ['y0'] });
   for (const x of [0.06, w - 0.12]) for (const q of [z - 0.18, z + 0.13]) m.box(x, x + 0.05, q, q + 0.05, 0, 0.018, DARK, { skip: ['y0', 'y1'] });

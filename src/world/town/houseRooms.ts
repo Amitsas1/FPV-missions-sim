@@ -198,7 +198,7 @@ function stairUp(k: Kit, plan: InteriorPlan, w: Well, rooms: readonly RoomLook[]
   flight(k, { a: w.side, b: w.gallery, y: ly, way: [1, 0], over: [0, 1], width: WELL.gallery, steps: WELL.upper, rise, going: WELL.going, open: 'near', base: ly - 0.2 }, TREAD, RISER, LIME);
   // the edges of the hole above (at the head of the stairs the flight itself closes it)
   const hall = rooms[rooms.length - 1];
-  wellWalls(k, w, ceil + 0.012, top, (rooms.find((r) => r.in[1] > k.f.D / 2) ?? hall).walls, house.openings.filter((o) => o.kind === 'stair'));
+  wellWalls(k, w, ceil + 0.01, top, (rooms.find((r) => r.in[1] > k.f.D / 2) ?? hall).walls, house.openings.filter((o) => o.kind === 'stair'));
   const edge = (a0: number, b0: number, a1: number, b1: number, n: P3): void => k.mesh.plane([a0, b0, ceil], [a1 - a0, b1 - b0, 0], [0, 0, top - ceil], n, CEILING);
   const [hole] = w.up;
   edge(hole.s0, hole.t0, hole.s1, hole.t0, [0, 1, 0]);
