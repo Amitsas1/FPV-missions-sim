@@ -846,6 +846,30 @@ def solid_mesh(mesh):
     return mesh
 
 
+def car_rotation(layout, c, yaw_off):
+    """A parked car lying on the slope under it: its front along the road, its up the ground's.
+    c is a layout car row with the ground's heights at its axles and sides; None for an older layout."""
+    if len(c) < 10:
+        return None
+    h = -math.radians(c[3])  # layout heading (layout.facing_yaw turned back)
+    cx, cy = math.cos(h), math.sin(h)
+    zf, zb, zl, zr = c[6:10]
+    # a bank beside the road is not the road: at most 15 degrees along it and 5 across
+    m, d = (zf + zb) / 2, max(-0.75, min(0.75, zf - zb)) / 2
+    zf, zb = m + d, m - d
+    m, d = (zl + zr) / 2, max(-0.14, min(0.14, zl - zr)) / 2
+    zl, zr = m + d, m - d
+    f = W(layout, c[0] + 1.4 * cx, c[1] + 1.4 * cy, zf) - W(layout, c[0] - 1.4 * cx, c[1] - 1.4 * cy, zb)
+    l = W(layout, c[0] - 0.8 * cy, c[1] + 0.8 * cx, zl) - W(layout, c[0] + 0.8 * cy, c[1] - 0.8 * cx, zr)
+    up = f.cross(l) if f.cross(l).z > 0 else l.cross(f)
+    up = up.normal()
+    f = f.normal()
+    # the packs' models face +X (yaw_off 90), the wrecks +Y (0)
+    if yaw_off == 90.0:
+        return unreal.MathLibrary.make_rot_from_xz(f, up)
+    return unreal.MathLibrary.make_rot_from_yz(f, up)
+
+
 def fab_vehicles():
     """{group: [(parts, yaw offset)]}: each model's meshes ((mesh, solid) pairs, all on one pivot, wheels on z = 0).
     The packs face +X, kit's cars local +Y: 90 degrees more."""
@@ -1213,8 +1237,14 @@ def build():
         models = fab.get(group) if group else None
         if models:
             parts, yaw_off = models[(i * 7 + c[5]) % len(models)]
+            rot = car_rotation(layout, c, yaw_off)
+            if len(c) >= 10:
+                # on the wheels: their ends' height in a dip, the middle's over a crest
+                loc = W(layout, c[0], c[1], max(c[2], (c[6] + c[7]) / 2))
             for j, (mesh, solid) in enumerate(parts):
                 a = mesh_actor(mesh, loc, c[3] + yaw_off, label=f"Car_{i:03d}" + (f"_{j}" if j else ""), folder="Village/Cars")
+                if rot:
+                    a.set_actor_rotation(rot, False)
                 if not solid:
                     a.static_mesh_component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
             n_fab += 1

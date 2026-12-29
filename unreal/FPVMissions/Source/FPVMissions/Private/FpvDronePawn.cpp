@@ -556,6 +556,22 @@ void AFpvDronePawn::RunVillageCollisionTest()
 				Crowded.FindOrAdd(T.Kind)++;
 				continue;
 			}
+			// the drone coasts there disarmed and drops on the way (about 30 cm at 12 m/s over the 3 m): the face
+			// must go on below the aim by that and the drone's size, and a little above, or it flies under a thin
+			// edge (a balcony slab, a window head) into what stands behind, which says nothing about this face
+			bool bFull = true;
+			for (const double Dz : { -45.0, -25.0, R * 100 + 5 })
+			{
+				FHitResult Edge;
+				const FVector From = Hit.ImpactPoint + Out * 300 + FVector(0, 0, Dz);
+				bFull &= GetWorld()->LineTraceSingleByChannel(Edge, From, From - Out * 330, ECC_FpvDrone, FCollisionQueryParams(SCENE_QUERY_STAT(FpvCollideTest), false, this))
+					&& Edge.GetComponent() == T.Comp && FMath::Abs(Edge.Distance - 300) < 25 && FVector::DotProduct(Edge.ImpactNormal, Hit.ImpactNormal) > 0.9;
+			}
+			if (!bFull)
+			{
+				Crowded.FindOrAdd(T.Kind)++;
+				continue;
+			}
 			K.X++;
 			// 1. the drone's sphere 5 cm into the face touches it, pushed straight back out; 30 cm off it, nothing
 			const int NIn = Scene->sphereContacts(FpvUnits::SimPos(In, Origin), R, Contacts);
@@ -616,7 +632,7 @@ void AFpvDronePawn::RunVillageCollisionTest()
 		const FIntVector4& K = E.Value;
 		const int32 G = Gaps.FindRef(E.Key);
 		bOk &= K.X > 0 && K.Y == K.X && K.Z == K.X && K.W == 0 && G == 0;
-		UE_LOG(LogFpv, Display, TEXT("Collide %s: %d faces, contact right on %d, crashed into %d (12 and 25 m/s), went through %d; drawn but not solid %d; %d more faces left out (ground or another thing in front)"),
+		UE_LOG(LogFpv, Display, TEXT("Collide %s: %d faces, contact right on %d, crashed into %d (12 and 25 m/s), went through %d; drawn but not solid %d; %d more faces left out (ground or another thing in front, or an edge too thin to fly into)"),
 			*E.Key, K.X, K.Y, K.Z, K.W, G, Crowded.FindRef(E.Key));
 	}
 	UE_LOG(LogFpv, Display, TEXT("Village collision test %s (%d objects)"), bOk ? TEXT("PASSED") : TEXT("FAILED"), Targets.Num());

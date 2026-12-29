@@ -1115,7 +1115,10 @@ def cars(rng, G, h, paths, houses, occ):
     def add(x, y, heading):
         kind = int(rng.choice(len(CARS), p=CAR_SHARE))
         paint = int(rng.integers(0, PAINTS))
-        out.append([round(x, 2), round(y, 2), round(float(G.sample(h, x, y)), 2), round(facing_yaw(heading), 1), kind, paint])
+        # the ground under the axles and the sides, so the car can lie on the slope: [.., z front, z back, z left, z right]
+        cx, cy = math.cos(heading), math.sin(heading)
+        zs = [round(float(G.sample(h, x + a * cx - b * cy, y + a * cy + b * cx)), 3) for a, b in ((1.4, 0), (-1.4, 0), (0, 0.8), (0, -0.8))]
+        out.append([round(x, 2), round(y, 2), round(float(G.sample(h, x, y)), 2), round(facing_yaw(heading), 1), kind, paint] + zs)
         i, j = int(round(x)), int(round(y))
         occ[max(0, j - 3):j + 4, max(0, i - 3):i + 4] = True
 
