@@ -138,7 +138,7 @@ const WEATHERS = new Set(['slab', 'paint', 'lime', 'ashlar']);
 const TALL = { from: -0.75, span: 17 };
 
 /** What years of rain leave on the stone and plaster outside: streaks down the walls, blotches on what lies flat or faces down, a dark foot. */
-function weather(sheet: THREE.DataArrayTexture, low: boolean): ShaderNode {
+function weather(sheet: THREE.DataArrayTexture, low: boolean, layer: ShaderNode): ShaderNode {
   const [p, n] = [positionWorld, normalWorldGeometry] as ShaderNode[];
   const flat = n.y.abs().greaterThan(0.5);
   const along = p.x.mul(n.z).sub(p.z.mul(n.x)) as ShaderNode;
@@ -148,7 +148,9 @@ function weather(sheet: THREE.DataArrayTexture, low: boolean): ShaderNode {
   // (how high it is over the house's own ground: see TALL)
   const up = (attribute('tint', 'vec4') as ShaderNode).w.mul(TALL.span).add(TALL.from) as ShaderNode;
   const foot = smoothstep(0.7, 0, up).mul(smoothstep(-0.2, -0.05, up)) as ShaderNode;
-  const grime = streaks.mul(0.6).add(blotches.mul(0.4)).sub(0.47).mul(4.5).clamp(0, 1).mul(0.8).add(foot.mul(0.45)).min(0.85) as ShaderNode;
+  // (on the dressed stone round openings and along the foot, streaks would look like the grain of wood)
+  const trim = layer.equal(STUFF.slab.layer).toFloat() as ShaderNode;
+  const grime = mix(streaks.mul(0.6).add(blotches.mul(0.4)), blotches.mul(0.85).add(streaks.mul(0.15)), trim).sub(0.47).mul(4.5).clamp(0, 1).mul(mix(float(0.8), float(0.4), trim)).add(foot.mul(0.45)).min(0.85) as ShaderNode;
   return mix(vec3(0.93, 0.92, 0.9), vec3(0.52, 0.45, 0.37), grime) as ShaderNode;
 }
 
@@ -178,7 +180,7 @@ export function roomMaterial(sheet: THREE.DataArrayTexture, light: THREE.Texture
   const slow = mix(float(1), patches.sub(0.5).mul(1.3).add(0.98).clamp(0.8, 1.12), layer.equal(STUFF.ashlar.layer).toFloat()) as ShaderNode;
   // (colours are kept as square roots too: a byte each)
   const plain = picture.rgb.mul(paint.rgb.mul(paint.rgb)).mul(slow) as ShaderNode;
-  const colour = plain.mul(mix(vec3(1), weather(sheet, low), paint.w.lessThan(0.998).toFloat())).toVar() as ShaderNode;
+  const colour = plain.mul(mix(vec3(1), weather(sheet, low, layer), paint.w.lessThan(0.998).toFloat())).toVar() as ShaderNode;
   const metal = made.z as ShaderNode;
   // relief below a half; above it, how strongly the thing shines by itself
   const relief = made.w.mul(2).mul(made.w.lessThan(0.5).toFloat()) as ShaderNode;

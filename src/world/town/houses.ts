@@ -489,7 +489,7 @@ export function roofClutter(out: Built, spec: BuildingSpec, x0: number, z0: numb
     addBox(out, box(cx - 0.1, y + 2.5, cz - 0.1, cx + w + 0.1, y + 2.62, cz + w + 0.1), ROOF_PALE);
     // its door faces the middle of the roof
     const f = wallFaces(cx, cz, cx + w, cz + w).find((face) => face.side === ((cz + w / 2 < (z0 + z1) / 2) ? 's' : 'n')) as Face;
-    wallRect(out, f, 0.8, 1.8, 0, 2.1, 0.02, C.door[0]);
+    wallRect(out, f, 0.8, 1.8, y + 0.02, y + 2.12, 0.02, C.door[0]);
   }
   // water tanks, black, white or blue
   const tanks = rand() < 0.85 ? 1 + Math.floor(rand() * 3) : 0;

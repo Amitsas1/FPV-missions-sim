@@ -12,7 +12,7 @@ import { flyWay } from './wayFlight';
 
 type P = readonly [a: number, b: number, y: number];
 
-const { layout, world } = townWorld();
+const { layout, world, pieces } = townWorld();
 const out: Contact[] = [];
 const spec = (id: string): BuildingSpec => layout.buildings.find((b) => b.id === id) as BuildingSpec;
 const rooms = OPEN_HOUSES.flatMap((id) => openRooms(spec(id)).map((room) => ({ id, room, name: `${id}, floor ${room.floor}`, b: spec(id) })));
@@ -114,6 +114,22 @@ describe('the ordinary houses with a room standing open', () => {
       for (const [, a, q] of room.lamps) expect(a > s0 + 0.6 && a < s1 - 0.6 && q > t0 + 0.6 && q < t1 - 0.6, `lamp at ${a}, ${q}`).toBe(true);
     });
   }
+
+  it('have nothing left in them of what was painted on the solid house', () => {
+    for (const { id, room, name, b } of rooms) {
+      const f = frameOf(b, room);
+      const [y0, y1] = [room.floor * b.floorHeight, room.floor * b.floorHeight + ceilingOf(b, 0)];
+      const { s0, s1, t0, t1 } = room.area;
+      const [p, q] = [f.local(s0 + 0.05, t0 + 0.05, y0 + 0.05), f.local(s1 - 0.05, t1 - 0.05, y1 - 0.05)];
+      const inside = pieces.find((x) => x.spec?.id === id)?.built.polys.filter(({ points }) =>
+        [0, 1, 2].every((k) => {
+          const mid = points.reduce((sum, c) => sum + c[k], 0) / points.length;
+          return mid > Math.min(p[k], q[k]) && mid < Math.max(p[k], q[k]);
+        }),
+      );
+      expect(inside?.map((x) => x.points), name).toEqual([]);
+    }
+  });
 
   it('can be flown through by a pilot who is not quite straight', () => {
     for (const { room, name, b } of rooms) {

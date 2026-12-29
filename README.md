@@ -93,6 +93,10 @@ You start on the south side of the square, facing north. Around you:
   up the stone passage behind the house. The **meeting hall** is one big open room, its floor covered wall to wall in rows of prayer rugs
   (burgundy, brown, green and yellow), with two rows of columns to slalom, chandeliers and a plant in each corner; its round-topped windows are coloured glass (solid), and
   its doors are arched.
+- **24 ordinary houses with a room standing open**, all over the village: a bedroom, a salon, a kitchen, a
+  room with a dining table, two half-finished building sites. Each is lightly furnished round a bed or a
+  table, so there is room to fly, and has at least two ways in and out: an open door, windows, or a balcony
+  door upstairs. What stands in them is solid. The rest of the house is shut.
 - **The parking garage** on the Main road at the east edge of the village, its entrance on the road:
   three open decks on a grid of columns, parked cars, and a ramp up to each level. Climb all the ramps
   and fly off the open roof.
@@ -141,7 +145,7 @@ maps, softer shadows, a simpler ground and modelled trees only within 80 m; **Hi
 blades of grass near you and modelled trees within 150 m (further off, trees are pictures that turn to you); **Ultra** (computers only: a phone set to Ultra gets High) adds soft
 shading in corners and creases, where the sky's light doesn't reach (ambient occlusion: it draws the
 near scene twice, so it needs a good graphics card). Furniture is drawn within 30 m on Low and 50 m on
-High and Ultra, the other small things in the houses within 60 m and 120 m, the outdoor props within 55 m and 85 m.
+High and Ultra, the other small things in the five big houses within 60 m and 120 m (in the ordinary ones 35 m and 60 m), the outdoor props within 55 m and 85 m.
 The shadow, tree and model detail, and the insides of the houses, change on the next page load. The models (about 2 MB, free CC0 models from Poly Haven, see `public/models/CREDITS.md`)
 load after the village; until then plain boxes stand in for them.
 
@@ -386,6 +390,7 @@ over the streets and roofs, every link between them checked clear of walls, leav
   drones: their slow-turning flight, stops and giving way, losing their parcel and landing; their loops are
   in `deliveries.json`, made once from the bots' waypoint map and checked by the tests),
   `housePlans.ts` (the five houses you can fly into, as data: every opening, wall, lamp and piece of furniture),
+  `openRooms.ts` (the ordinary houses with a room open, as data) and `openHouse.ts` (which builds them, walls, frames and all), `outerWall.ts` (walls with openings),
   `houseRooms.ts`, `roomJoinery.ts` and `cellarRooms.ts` (their rooms, stairs, doors and cellars), `houseOutsides.ts`, `houseFronts.ts` and
   `houseSigns.ts` (balconies, roofs, corner stones, shop signs), `pieces/` (the furniture drawn in code, about 90 pieces), `rooms.ts` (what all of
   that is made of, and where its light is kept), `interiors.ts` (the meeting hall's inside and the ceilings' colours),
@@ -402,7 +407,7 @@ over the streets and roofs, every link between them checked clear of walls, leav
   `src/render/landscape.ts`: the far mountains and the road surfaces. `src/render/trees.ts`: the trees'
   shapes, drawn instanced (one draw call per kind), detailed near you and simple far away.
   `src/render/furniture.ts`: loads the furniture and prop models and draws the pieces near you, instanced.
-  `src/render/roomsView.ts` and `roomLook.ts`: the insides of the houses, three draw calls each (the rooms, what shows
+  `src/render/roomsView.ts` and `roomLook.ts`: the insides of the houses, three draw calls for each of the five big ones and three for all the ordinary ones together (the rooms, what shows
   on the outside, the small things near you), plus one for all the glass, one for the soft dark where furniture stands on the floor
   and one for the walls' shadows. They are built from the plans alone; their pictures and ready-made light go on when they
   have loaded, which the game waits for (15 s at most), so a lost download leaves plain grey or plain light, never a hollow house.
@@ -413,7 +418,7 @@ over the streets and roofs, every link between them checked clear of walls, leav
   `src/render/deliveryView.ts`: the delivery drones and their parcels, instanced.
 - `public/textures/` — the baked textures and their credits; `tools/bake-textures.sh` made them, and
   `tools/make-wear.py` drew the worn plaster and `tools/trees/` grew the trees. `tools/houses/` made the rooms' surfaces (`stuff.py`), printed things (`prints/`) and light:
-  after any change to a room or its furniture run `node tools/houses/export.mjs <folder>`, then `tools/houses/bake.py` with Blender's Python
+  after any change to a room or its furniture run `node tools/houses/export.mjs <folder>` (add `open` for the ordinary houses), then `tools/houses/bake.py` with Blender's Python
   (until then the rooms fall back to plain light, and the console says so). `public/models/` — the furniture and prop models and their credits, and the
   vehicles and drones (`models.bin`, `models-close.bin`), which `tools/vehicles/` made: `build.py make <kind>`, then `build.py pack`.
 - `src/game/` race code: `track.ts` (gates from the JSON files, their shapes and solid parts, and whether a

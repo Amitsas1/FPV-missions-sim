@@ -164,9 +164,10 @@ export function fitOpening(k: Kit, panes: Pane[], o: ShellOpening, t: number, ho
   const r = sideRoom(side, o.y0, o.y1);
   const w = o.wall;
   if (o.kind === 'closed') {
-    k.reveal(r, w, o, SHUT, house.joinery, null);
+    k.reveal(r, w, o, SHUT, house.joinery, house.joinery);
     k.casing(r, w, o, house.joinery, CASING.wide, CASING.deep);
-    doorLeaf(k, (s, d, y) => k.on(r, w, o.s - o.w / 2 + 0.003 + s, d - SHUT, y), o.w - 0.006, o.y0 + 0.006, o.y1 - o.y0 - 0.01, house.timber);
+    // (it fills its frame: a gap too thin to see would only sparkle)
+    doorLeaf(k, (s, d, y) => k.on(r, w, o.s - o.w / 2 - 0.004 + s, d - SHUT, y), o.w + 0.008, o.y0 + 0.002, o.y1 - o.y0 + 0.002, house.timber);
     return;
   }
   k.reveal(r, w, o, t, LIME, SILL);

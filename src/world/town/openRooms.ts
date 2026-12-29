@@ -109,9 +109,10 @@ class Placer {
   }
 
   /** On a wall: its middle at `s`, its foot at `y`. */
+  /** `y`: its middle. */
   pic(back: Wall, s: number, y: number, w: number, h: number, kind: number, name?: Name, d?: number): Item {
     const at = { F: this.area.t0, B: this.area.t1, L: this.area.s0, R: this.area.s1 }[back];
-    return picture(back, at, s, y, w, h, kind, name, d);
+    return picture(back, at, s, y - h / 2, w, h, kind, name, d);
   }
 
   /** A carpet, `w` along a and `d` along b. */
@@ -186,12 +187,12 @@ const PLANS: Readonly<Record<string, readonly RoomPlan[]>> = {
       (p) => [p.by('B', 3.4, 'seats/diwan', { kind: 1 }), p.at(3.4, 3.35, 'wood/frettedTable', 'B'), p.by('F', 4.4, 'seats/settee', { kind: 1, w: 0.75 }), p.by('L', 4.55, 'plant'), p.rug(3.4, 3.2, 3.0, 1.9, 1), p.pic('B', 2.6, 1.5, 0.6, 0.45, 1), p.pic('B', 3.6, 1.45, 0.45, 0.55, 4), p.pic('R', 2.8, 1.5, 0.75, 0.55, 6)],
       [['pendant', 3.4, 2.7]]),
     room(1, [0.3, 7.3, 0.3, 5.1], look(0xc3d2d6, MARBLE, { cornice: 'deep', skirting: 'wood' }), [glassDoor(6.0, 1.8), win('F', 2.67), win('L', 2.9, 1.5), shut('B', 6.4)],
-      (p) => [p.bed('B', 2.7, 'seats/ironBed', [-1, 1]), p.by('B', 4.9, 'wood/chest'), p.pic('B', 4.9, 1.25, 0.55, 0.8, 0, 'wood/mirror', 0.04), p.rug(2.7, 2.2, 2.6, 1.4, 3), p.pic('B', 2.7, 1.65, 0.75, 0.55, 3)],
+      (p) => [p.bed('B', 2.7, 'seats/ironBed', [-1, 1]), p.by('B', 4.9, 'wood/chest'), p.pic('B', 4.9, 1.55, 0.6, 0.45, 7), p.rug(2.7, 2.2, 2.6, 1.4, 3), p.pic('B', 2.7, 1.65, 0.75, 0.55, 3)],
       [['pendant', 3.9, 2.4]]),
   ],
   h7: [
     room(0, [0.3, 4.7, 0.3, 4.8], { ...OLD, floor: TERRAZZO }, [archDoor(2.5), archWin('L', 2.33), shut('B', 3.25)],
-      (p) => [p.by('R', 2.0, 'wood/sewingMachine'), p.at(3.62, 2.0, 'chair', 'L'), p.by('B', 1.88, 'works/workbench'), p.by('R', 3.7, 'grocer/storeShelves'), p.by('L', 4.1, 'grocer/cartons', { kind: 1 }), p.pic('B', 1.88, 1.5, 0.75, 0.55, 5), p.rug(2.3, 2.6, 1.5, 2.2, 4)],
+      (p) => [p.by('R', 2.0, 'wood/sewingMachine'), p.at(3.62, 2.0, 'chair', 'L'), p.by('B', 1.88, 'works/workbench'), p.by('R', 3.7, 'grocer/storeShelves'), p.by('L', 4.1, 'grocer/cartons', { kind: 1 }), p.pic('B', 1.88, 1.6, 0.6, 0.45, 0)],
       [['pendant', 2.3, 2.6]]),
   ],
   h5: [
@@ -206,7 +207,7 @@ const PLANS: Readonly<Record<string, readonly RoomPlan[]>> = {
       [['pendant', 2.9, 2.3]]),
   ],
   h148: [
-    room(1, [0.3, 7.9, 0.3, 4.9], look(0xdfe3d6, MARBLE, { cornice: 'deep', band: true, skirting: 'wood' }), [archWin('F', 2.54, 1.1), ...triple(5.61), archWin('L', 2.59), shut('B', 6.8)],
+    room(1, [0.3, 7.9, 0.3, 4.9], look(0xdfe3d6, MARBLE, { cornice: 'deep', band: true, skirting: 'wood' }), [archWin('F', 2.38, 1.1), ...triple(5.61), archWin('L', 2.59), shut('B', 6.8)],
       (p) => [p.table(2.6, 2.75, 'wood/diningTable', 'a', [2, 2, 0, 0]), p.by('B', 2.4, 'wood/plateDresser'), p.by('B', 4.6, 'seats/settee', { kind: 1 }), p.by('R', 2.9, 'armchair'), p.at(6.0, 3.1, 'wood/octagonTable'), p.rug(5.7, 2.9, 2.6, 1.9), p.pic('B', 4.6, 1.5, 0.9, 0.6, 2), p.pic('R', 3.9, 1.5, 0.5, 0.65, 5)],
       [['chandelier', 5.61, 2.7], ['pendant', 2.6, 2.75]]),
   ],
@@ -221,13 +222,13 @@ const PLANS: Readonly<Record<string, readonly RoomPlan[]>> = {
       [['bare', 2.8, 2.4]]),
   ],
   h119: [
-    room(1, [3.6, 11.05, 0.3, 4.3], look(0xe4d6b4, TILES, { dado: [1.2, oil(0x8c9a86)], cornice: 'deep' }), [...triple(5.67), archWin('F', 8.79, 1.1), archWin('R', 2.33), shut('L', 3.2)],
+    room(1, [3.6, 11.05, 0.3, 4.3], look(0xe4d6b4, TILES, { dado: [1.2, oil(0x8c9a86)], cornice: 'deep' }), [...triple(5.67), archWin('F', 8.92, 1.1), archWin('R', 2.33), shut('L', 3.2)],
       (p) => [p.by('B', 5.9, 'seats/diwan', { kind: 3 }), p.at(5.8, 2.75, 'wood/lowTable', 'B'), p.by('B', 8.6, 'wood/bookcase'), p.by('B', 9.9, 'wood/radiogram'), p.at(8.6, 2.5, 'armchair', 'R'), p.rug(6.0, 2.6, 3.1, 1.7, 2), p.pic('B', 5.3, 1.5, 0.6, 0.45, 0), p.pic('B', 6.4, 1.5, 0.6, 0.45, 7)],
       [['chandelier', 6.4, 2.2]]),
   ],
   h567: [
     room(0, [3.2, 8.22, 0.3, 4.9], look(0xb9d2ce, TERRAZZO), [door(4.26), win('R', 2.72), shut('B', 4.0)],
-      (p) => [p.bed('B', 6.6, 'seats/ironBed', [-1], 1), p.by('F', 6.6, 'wood/chest'), p.by('L', 2.9, 'chair'), p.rug(5.6, 2.1, 1.6, 2.2, 1), p.pic('F', 6.6, 1.35, 0.5, 0.7, 0, 'wood/mirror', 0.04), p.pic('L', 2.9, 1.5, 0.6, 0.45, 4), p.pic('B', 6.6, 1.7, 0.6, 0.45, 2)],
+      (p) => [p.bed('B', 6.6, 'seats/ironBed', [-1], 1), p.by('F', 6.6, 'wood/chest'), p.by('L', 2.9, 'chair'), p.rug(5.6, 2.1, 1.6, 2.2, 1), p.pic('F', 6.6, 1.5, 0.75, 0.55, 6), p.pic('L', 2.9, 1.5, 0.6, 0.45, 4), p.pic('B', 6.6, 1.7, 0.6, 0.45, 2)],
       [['pendant', 5.7, 2.5]]),
   ],
   h710: [
@@ -252,7 +253,7 @@ const PLANS: Readonly<Record<string, readonly RoomPlan[]>> = {
   ],
   h88: [
     room(0, [8.6, 14.14, 0.3, 5.2], look(0xd9cfe0, MARBLE, { skirting: 'wood', cornice: 'deep' }), [glassDoor(11.6, 1.9), win('R', 2.81, 1.5), shut('L', 2.2)],
-      (p) => [p.bed('B', 11.4, 'seats/plainBed', [-1, 1], 1), p.by('R', 4.6, 'plant'), p.by('L', 3.7, 'wood/chest'), p.rug(11.4, 2.2, 2.6, 1.6, 0), p.pic('B', 11.4, 1.7, 0.9, 0.6, 4), p.pic('L', 3.7, 1.3, 0.55, 0.8, 0, 'wood/mirror', 0.04)],
+      (p) => [p.bed('B', 11.4, 'seats/plainBed', [-1, 1], 1), p.by('R', 4.6, 'plant'), p.by('L', 3.7, 'wood/chest'), p.rug(11.4, 2.2, 2.6, 1.6, 0), p.pic('B', 11.4, 1.7, 0.9, 0.6, 4), p.pic('L', 3.7, 1.55, 0.6, 0.45, 1)],
       [['pendant', 11.4, 2.3]]),
   ],
   h386: [
@@ -266,7 +267,7 @@ const PLANS: Readonly<Record<string, readonly RoomPlan[]>> = {
       [['pendant', 1.9, 3.1], ['pendant', 5.2, 2.4]]),
   ],
   h279: [
-    room(0, [4.0, 9.67, 0.3, 4.6], look(0xf0ead8, TERRAZZO, { dado: [1.5, GLAZED], skirting: 'none' }), [door(4.99), win('F', 6.98, 1.3), win('R', 2.46), shut('L', 3.2)],
+    room(0, [4.0, 9.67, 0.3, 4.6], look(0xf0ead8, TERRAZZO, { dado: [1.5, GLAZED], skirting: 'none' }), [door(4.99), win('F', 7.45, 1.3), win('R', 2.46), shut('L', 3.2)],
       (p) => [p.table(7.3, 2.45, 'wood/kitchenTable', 'a', [1, 2, 0, 0], 'seats/caneChair'), p.by('B', 6.4, 'kitchen/units'), p.by('B', 7.8, 'kitchen/cooker'), p.by('B', 8.6, 'kitchen/fridge'), p.pic('B', 6.4, 1.62, 1.1, 0.75, 0, 'kitchen/wallPans', 0.15)],
       [['pendant', 7.3, 2.45]]),
   ],
@@ -278,7 +279,7 @@ const PLANS: Readonly<Record<string, readonly RoomPlan[]>> = {
   // ---- the south side ----
   h198: [
     room(1, [0.3, 7.2, 0.3, 4.3], look(0xc7d6d8, TILES, { cornice: 'deep', band: true }), [...triple(3.75), archWin('L', 2.32), archWin('R', 2.32), shut('B', 6.3)],
-      (p) => [p.by('B', 3.4, 'seats/diwan'), p.at(3.4, 2.7, 'wood/frettedTable', 'B'), p.by('B', 1.2, 'cafe/waterPipe', { gap: 0.15 }), p.at(5.6, 2.9, 'armchair', 'R'), p.rug(3.6, 2.4, 3.2, 1.8, 0), p.pic('B', 2.6, 1.5, 0.6, 0.45, 2), p.pic('B', 4.0, 1.5, 0.6, 0.45, 5)],
+      (p) => [p.by('B', 3.4, 'seats/diwan'), p.at(3.4, 2.7, 'wood/frettedTable', 'B'), p.by('B', 1.2, 'cafe/waterPipe', { gap: 0.15 }), p.at(6.4, 1.05, 'armchair', 'R'), p.rug(3.6, 2.4, 3.2, 1.8, 0), p.pic('B', 2.6, 1.5, 0.6, 0.45, 2), p.pic('B', 4.0, 1.5, 0.6, 0.45, 5)],
       [['chandelier', 3.75, 2.2]]),
   ],
   h178: [
@@ -289,7 +290,7 @@ const PLANS: Readonly<Record<string, readonly RoomPlan[]>> = {
   ],
   h381: [
     room(0, [0.3, 5.0, 0.3, 5.0], { ...OLD, floor: TILES }, [archDoor(4.0), archWin('L', 2.91), shut('B', 4.2)],
-      (p) => [p.bed('B', 1.6, 'seats/ironBed', [1], 1), p.by('R', 2.9, 'works/formicaTable'), p.at(4.62, 3.6, 'chair', 'B'), p.by('F', 1.9, 'wood/bridalChest'), p.rug(2.5, 2.2, 1.5, 1.6, 4), p.pic('B', 1.6, 1.7, 0.6, 0.45, 3), p.pic('F', 1.9, 1.45, 0.6, 0.45, 6)],
+      (p) => [p.bed('B', 1.6, 'seats/ironBed', [1], 1), p.by('R', 2.35, 'works/formicaTable'), p.at(4.62, 3.02, 'chair', 'B'), p.by('F', 1.9, 'wood/bridalChest'), p.rug(2.5, 2.2, 1.5, 1.6, 4), p.pic('B', 1.6, 1.7, 0.6, 0.45, 3), p.pic('F', 1.9, 1.45, 0.6, 0.45, 6)],
       [['pendant', 2.6, 2.6]]),
   ],
   // ---- up the hill, along the market street ----
@@ -304,8 +305,8 @@ const PLANS: Readonly<Record<string, readonly RoomPlan[]>> = {
       [['pendant', 7.4, 2.7]]),
   ],
   h302: [
-    room(1, [0.3, 7.48, 0.3, 5.0], look(0xdcd9c6, TERRAZZO, { skirting: 'wood', cornice: 'deep' }), [glassDoor(3.89, 1.8), win('L', 2.82), win('R', 2.82), shut('B', 6.4)],
-      (p) => [p.table(3.9, 3.35, 'wood/diningTable', 'a', [2, 2, 1, 1]), p.by('B', 2.2, 'wood/plateDresser'), p.by('B', 4.4, 'wood/chest'), p.by('F', 1.5, 'plant'), p.rug(3.9, 3.3, 3.4, 2.1, 0), p.pic('B', 4.4, 1.5, 0.9, 0.6, 7)],
+    room(1, [0.3, 7.48, 0.3, 5.0], look(0xdcd9c6, TERRAZZO, { skirting: 'wood', cornice: 'deep' }), [glassDoor(3.89, 1.8), win('F', 1.75, 1.2), win('F', 6.03, 1.2), win('L', 2.82), win('R', 2.82), shut('B', 6.4)],
+      (p) => [p.table(3.9, 3.35, 'wood/diningTable', 'a', [2, 2, 1, 1]), p.by('B', 2.2, 'wood/plateDresser'), p.by('B', 4.4, 'wood/chest'), p.by('B', 0.75, 'plant'), p.rug(3.9, 3.3, 3.4, 2.1, 0), p.pic('B', 4.4, 1.5, 0.9, 0.6, 7)],
       [['chandelier', 3.9, 3.35]]),
   ],
 };

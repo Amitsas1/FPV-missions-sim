@@ -34,6 +34,8 @@ export function frontages(buildings: BuildingSpec[], detailed = true): THREE.Gro
     // (a house with a room standing open has walls of its own, but for a shop under that room)
     const rooms = openRooms(b);
     if (rooms.length && !shopFront(b)) continue;
+    // (the awning of a shop goes under the balcony over it)
+    const under = rooms.some((r) => r.floor === 1 && r.openings.some((o) => o.kind === 'balcony')) ? 1 - 0.23 / b.floorHeight : 0.99;
     const near = detailed && b.place && inMarket(b.place.x, b.place.z);
     const rng = houseRandom(b.id + '/facade');
     const style = houseStyle(b);
@@ -96,8 +98,9 @@ export function frontages(buildings: BuildingSpec[], detailed = true): THREE.Gro
             index.push(k, k + 1, k + 2, k, k + 2, k + 3);
           };
           if (near) {
-            relief(tile, flip, width, panel, [i === 0, i === bays - 1]);
-            if (shops && !floor) signs.add(at, width * i, width, b.floorHeight, tile);
+            relief(tile, flip, width, panel, [i === 0, i === bays - 1], under);
+            // (no board over the shop where a balcony hangs in front of it)
+            if (shops && !floor && !rooms.length) signs.add(at, width * i, width, b.floorHeight, tile);
           } else {
             panel([[0,0,0.105],[1,0,0.105],[1,1,0.105],[0,1,0.105]], 1);
           }

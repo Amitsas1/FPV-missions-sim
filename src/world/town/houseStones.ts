@@ -38,7 +38,7 @@ function towards(f: Face, s: number, y: number, d: number): number[] {
 }
 
 /** One stone on a wall: a flat face `d` out (corners in order round the edge), and the sides listed in `sides` (side i runs from corner i). */
-function stone(out: Built, f: Face, corners: readonly Point[], d: number, colour: number, sides: readonly number[]): void {
+export function stone(out: Built, f: Face, corners: readonly Point[], d: number, colour: number, sides: readonly number[]): void {
   addPoly(out, corners.map(([s, y]) => f.at(s, y, d)), f.out, colour);
   const mid = [0, 1].map((k) => corners.reduce((sum, c) => sum + c[k], 0) / corners.length);
   for (const i of sides) {

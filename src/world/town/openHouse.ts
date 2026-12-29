@@ -6,7 +6,7 @@ import { CORNICE, FOOT, between } from './houseFronts';
 import { balcony as stoneBalcony } from './houseOutsides';
 import { type ShellOpening, drawStorey, fitOpening } from './houseRooms';
 import { ARCHES, BALCONY, type Face, HOUSE_COLOURS as C, type HousePaint, type Planned, balconySlab, cooler, houseParts, houseRandom, houseStyle, houseWallColour, upperFloor, wallFaces } from './houses';
-import { type FaceHole, TRIM, colonnette, moulding, quoins, surround } from './houseStones';
+import { type FaceHole, TRIM, colonnette, moulding, quoins, stone, surround } from './houseStones';
 import type { BuildingSpec, Side } from './layout';
 import type { OpenRoom } from './openRooms';
 import { OPENINGS, archWall, wall } from './outerWall';
@@ -35,11 +35,14 @@ const WOOD = finish('wood', 0x6b5140, 0.5);
 const WHITE = finish('smooth', 0xe9e5da, 0.42);
 const PLASTER = finish('paint', 0xeae2d2, 0.8);
 const CONCRETE = finish('lime', 0xb9b3a8);
+const NIGHT = finish('smooth', 0x17120e, 0.9);
 /** The band at each floor: its slope leans so far that its light is not taken for that of the flat edge under it (see spotIds). */
 const COURSE = [[0, -0.12], [0.035, -0.12], [0.035, -0.07], [0.075, -0.03], [0.075, 0.03], [0, 0.055]] as const;
 
+/** The concrete frame of an unfinished house: its walls of blocks are filled in between. */
+const FRAME = 0x8f8d88;
 /** Dressed stone as the rooms' sheet has it: a shade paler than its picture outside. */
-const stoneOf = (colour: number): Finish => finish('slab', colour === C.dressed ? 0xe2d4b8 : colour === C.quarry[0] ? 0xd8caae : colour === C.quarry[1] ? 0xe9ddc4 : colour);
+const stoneOf = (colour: number): Finish => colour === FRAME ? finish('slab', FRAME, 0.9) : finish('slab', colour === C.dressed ? 0xe2d4b8 : colour === C.quarry[0] ? 0xd8caae : colour === C.quarry[1] ? 0xe9ddc4 : colour);
 
 /** One part of a house with walls straight up: all of it, or what is under a stepped-back top floor and that floor. */
 interface Block {
@@ -196,9 +199,13 @@ class Maker {
     const openings = openingsOf(room, fh);
     const fittings = { openings, joinery: room.joinery ?? this.joinery, timber: room.timber ?? this.timber };
     drawStorey(k, room, room.area, room.floor * fh, ceilingOf(this.spec, room.floor), fittings);
+    if (room.rooms.some((r) => r.skirting === 'none')) this.joints(room, room.floor * fh, openings);
     for (const o of openings) {
       fitOpening(k, k.mesh.panes, o, OPENINGS.wall, fittings, room.area);
-      if (o.kind === 'closed') continue;
+      if (o.kind === 'closed') {
+        this.behind(o, room.area);
+        continue;
+      }
       const s = this.along(o.wall, o.s);
       // (no shutters where there is no room for them: between the arches over a balcony)
       const tight = openings.some((q) => q !== o && q.wall === o.wall && Math.abs(q.s - o.s) < o.w + q.w / 2 + 0.3);
@@ -207,6 +214,34 @@ class Maker {
       const face = b.faces.find((f) => f.side === SIDE[o.wall]) as Face;
       b.holes[face.side].push(hole);
       if (folded) this.shutters(face, hole);
+    }
+  }
+
+  /** The dark behind a door that stays shut: daylight would show between it and its frame in bright dots. */
+  private behind(o: ShellOpening, area: Rect): void {
+    const { mesh } = this.k;
+    const [e, deep] = [0.12, 0.09];
+    const [p, q, up] = [o.s - o.w / 2 - e, o.s + o.w / 2 + e, o.y1 - o.y0 + 2 * e];
+    const y = o.y0 - e;
+    const at = { F: [p, area.t0 - deep], B: [p, area.t1 + deep], L: [area.s0 - deep, p], R: [area.s1 + deep, p] }[o.wall];
+    const along: P3 = o.wall === 'F' || o.wall === 'B' ? [q - p, 0, 0] : [0, q - p, 0];
+    const into = ({ F: [0, 1, 0], B: [0, -1, 0], L: [1, 0, 0], R: [-1, 0, 0] } satisfies Record<Wall, P3>)[o.wall];
+    mesh.plane([at[0], at[1], y], along, [0, 0, up], into, NIGHT, { loose: true, layer: 'fit' });
+  }
+
+  /** Where a wall stands straight on the floor, with no skirting over the joint: a finger's breadth of floor that runs in under it. */
+  private joints(room: OpenRoom, y: number, openings: readonly ShellOpening[]): void {
+    const { s0, s1, t0, t1 } = room.area;
+    const [out, lap] = [0.03, 0.004];
+    for (const w of ['F', 'B', 'L', 'R'] as const) {
+      const long = w === 'F' || w === 'B';
+      const doors = openings.filter((o) => o.wall === w && o.y0 <= y + 0.05).map((o) => ({ s0: o.s - o.w / 2, s1: o.s + o.w / 2, t0: -1, t1: 1 }));
+      const [lo, hi] = long ? [s0, s1] : [t0, t1];
+      const [a, b] = { F: [t0 - out, t0 + lap], B: [t1 - lap, t1 + out], L: [s0 - out, s0 + lap], R: [s1 - lap, s1 + out] }[w];
+      for (const r of cutHoles({ s0: lo, s1: hi, t0: a, t1: b }, doors)) {
+        const look = room.rooms[0].floor;
+        this.k.mesh.plane([long ? r.s0 : a, long ? a : r.s0, y + 0.0004], long ? [r.s1 - r.s0, 0, 0] : [b - a, 0, 0], long ? [0, b - a, 0] : [0, r.s1 - r.s0, 0], [0, 0, 1], look, { loose: true, layer: 'fit' });
+      }
     }
   }
 
@@ -301,7 +336,7 @@ class Maker {
     }
     // the strip that covers where the leaves meet
     bar(o.s - 0.018, o.s + 0.018, lo, hi, 0.046, ['y0', 'y1']);
-    if (o.rise) fanlight(k, [], r, w, o, -glass - 0.026, f);
+    if (o.rise) fanlight(k, [], r, w, o, -glass - 0.026, f, true);
   }
 
   /** A front door that stays shut: one leaf or two in the wall, and a fixed light over a round-topped one. */
@@ -313,7 +348,7 @@ class Maker {
     const u = Kit.along(w)[0] ? 'a' : 'b';
     const [p, q] = [k.on(r, w, o.s - o.w / 2, -face, spring - head), k.on(r, w, o.s + o.w / 2, -face - 0.07, spring)];
     k.mesh.box(p[0], q[0], p[1], q[1], p[2], q[2], this.joinery, { skip: [`${u}0`, `${u}1`], bevel: 0.004 });
-    if (o.rise) fanlight(k, [], r, w, o, -face - 0.03, this.joinery);
+    if (o.rise) fanlight(k, [], r, w, o, -face - 0.03, this.joinery, true);
     const n = o.w > 1.2 ? 2 : 1;
     const lw = o.w / n - 0.006;
     for (let i = 0; i < n; i++) {
@@ -361,8 +396,15 @@ class Maker {
 
   private balcony(p: Planned & { kind: 'arches' | 'glass' }): void {
     const { k } = this;
-    const [s0, s1] = [p.s - p.balcony / 2, p.s + p.balcony / 2];
     if (!p.balcony) return;
+    let [s0, s1] = [p.s - p.balcony / 2, p.s + p.balcony / 2];
+    // (it never ends halfway along a window)
+    for (const o of this.rooms.filter((r) => r.floor === p.floor).flatMap((r) => r.openings)) {
+      if (SIDE[o.wall] !== p.face.side) continue;
+      const [a, b] = [this.along(o.wall, o.s) - o.w / 2, this.along(o.wall, o.s) + o.w / 2];
+      if (a < s0 && b > s0 - 0.1) s0 = Math.max(0.1, a - 0.25);
+      if (b > s1 && a < s1 + 0.1) s1 = Math.min(p.face.len - 0.1, b + 0.25);
+    }
     k.mesh.front = true;
     if (p.kind === 'arches') {
       stoneBalcony(k, [s0, s1, 0.85], p.y);
@@ -398,23 +440,48 @@ class Maker {
       const cut = b.holes[f.side];
       const slabs = this.balconies.filter((q) => q.face.side === f.side).map((q) => ({ ...q, shutter: -TRIM.wide }));
       for (const o of cut) {
-        if (style === 'bare') continue;
+        if (style === 'bare') {
+          // a bare concrete sill, no more
+          if (o.kind !== 'door' && o.kind !== 'balcony') this.lump(f, (o.s0 + o.s1) / 2, o.y0 - 0.035, o.s1 - o.s0 + 0.14, 0.07, CONCRETE, 0.06);
+          continue;
+        }
         const near = Math.min(1, ...cut.filter((q) => q !== o && q.round && q.y1 === o.y1).map((q) => Math.max(q.s0 - o.s1, o.s0 - q.s1)));
         surround(stones, f, o, near, style === 'stone' ? chips : () => 0);
         const next = o.round && cut.find((q) => q.round && q.y1 === o.y1 && q.s0 > o.s1 && q.s0 - o.s1 < 0.3);
         if (next) colonnette(stones, f, (o.s1 + next.s0) / 2, Math.max(o.y0, next.y0), o.y1 - Math.max(o.s1 - o.s0, next.s1 - next.s0) / 2 + 0.02);
       }
-      const run = (y0: number, y1: number, profile: Parameters<typeof moulding>[4], openings: Parameters<typeof between>[4]): void => {
-        for (const [p, q] of between(0, f.len, y0, y1, openings, TRIM.wide)) moulding(stones, f, p, q, profile, C.dressed, [p === 0, q === f.len]);
+      const run = (y0: number, y1: number, profile: Parameters<typeof moulding>[4], openings: Parameters<typeof between>[4], colour: number = C.dressed): void => {
+        for (const [p, q] of between(0, f.len, y0, y1, openings, TRIM.wide)) moulding(stones, f, p, q, profile, colour, [p === 0, q === f.len]);
       };
       if (!b.y0 && style !== 'bare') {
         run(-0.2, 0, [[0.03, -0.2], [0.03, 0]], cut);
-        run(0, 0.54, [[0.03, 0], ...FOOT], cut);
+        // (in stones of all lengths, no two beside each other quite alike)
+        const [foot, tone] = [[[0.03, 0], ...FOOT] as const, houseRandom(`${this.spec.id}/plinth`)];
+        for (const [p, q] of between(0, f.len, 0, 0.54, cut, TRIM.wide)) {
+          for (let a = p, i = 0; a < q - 1e-6; i++) {
+            const left = q - a;
+            const e = left < 1.3 ? q : a + 0.62 + tone() * 0.5;
+            moulding(stones, f, a, e, foot, style === 'stone' ? [C.quarry[0], C.dressed, C.quarry[1]][Math.floor(tone() * 3)] : C.dressed, [a === 0, e === f.len]);
+            a = e;
+          }
+        }
       }
       const at = (profile: readonly (readonly [number, number])[], y: number): (readonly [number, number])[] => profile.map(([d, q]) => [d, q + y] as const);
       if (style === 'stone') for (const y of b.floors.slice(1).map((n) => n * fh)) run(y - 0.12, y + 0.05, at(COURSE, y), [...cut, ...slabs]);
       if (roof && old) moulding(stones, f, 0, f.len, at(CORNICE, b.y1), C.dressed, [true, true]);
       else if (style !== 'bare') moulding(stones, f, 0, f.len, at(COURSE, b.y1), C.dressed, [true, true]);
+      if (style === 'bare') {
+        // a beam along the ground, the slab's edge at every floor, and a column at each corner
+        const [deep, beam, wide] = [0.018, 0.28, 0.32];
+        if (!b.y0) run(-0.7, 0, [[deep, -0.7], [deep, 0], [0, 0]], [], FRAME);
+        for (const n of b.floors) {
+          const [y0, y1] = [n * fh, (n + 1) * fh];
+          run(y1 - beam, y1, [[0, y1 - beam], [deep, y1 - beam], [deep, y1], [0, y1]], cut, FRAME);
+          for (const [p, q, inner] of [[-deep, wide, 1], [f.len - wide, f.len + deep, 3]] as const) {
+            if (between(p, q, y0, y1, cut, 0.05).some(([m, o]) => m === p && o === q)) stone(stones, f, [[p, n ? y0 : -0.2], [q, n ? y0 : -0.2], [q, y1 - beam], [p, y1 - beam]], deep, FRAME, [inner]);
+          }
+        }
+      }
       if (style === 'stone') {
         const clear = (p: number, q: number, y0: number, y1: number): boolean => between(p, q, y0, y1, [...cut, ...slabs], 0.14).some(([m, n]) => m === p && n === q);
         for (const n of b.floors) {
