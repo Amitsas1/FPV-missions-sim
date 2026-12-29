@@ -25,6 +25,8 @@ export interface WallSpec {
   colour1?: number;
   /** Only the face on this side (+d or -d) and its ends are drawn: the other face, and the insides of the holes, belong to the rooms (rooms.ts). */
   only?: 1 | -1;
+  /** Its ends are up against other walls, where nobody sees them. */
+  joined?: boolean;
 }
 
 /** What a face of the 'window' surface shows. */
@@ -235,12 +237,13 @@ export class MeshData {
     this.quad([top[3], top[2], bot[2], bot[3]], [0, 0, 1], r.colour);
   }
 
-  /** All six sides of a box. */
+  /** All sides of a box, but for the underside of one that stands on (or in) the ground of its building. */
   box(b: AABB, colour: number, covered = false): void {
     const lo = [b.min.x, b.min.y, b.min.z];
     const hi = [b.max.x, b.max.y, b.max.z];
+    const grounded = this.place !== null && b.min.y <= 0;
     for (const axis of [0, 1, 2] as Axis[]) {
-      this.face(axis, -1, lo[axis], lo, hi, colour);
+      if (!(grounded && axis === 1)) this.face(axis, -1, lo[axis], lo, hi, colour);
       if (!(covered && axis === 1)) this.face(axis, 1, hi[axis], lo, hi, colour);
     }
   }
@@ -264,9 +267,11 @@ export class MeshData {
       if (w.only !== -1) this.face(w.d, 1, w.d1, lo, hi, w.colour2 ?? w.colour);
     }
     // its two ends (at a house's corners they are part of the wall next door)
-    const [elo, ehi] = range([0, 0], [o.t0, o.t1], D);
-    this.face(w.s, -1, o.s0, elo, ehi, w.colour);
-    this.face(w.s, 1, o.s1, elo, ehi, w.colour);
+    if (!w.joined) {
+      const [elo, ehi] = range([0, 0], [o.t0, o.t1], D);
+      this.face(w.s, -1, o.s0, elo, ehi, w.colour);
+      this.face(w.s, 1, o.s1, elo, ehi, w.colour);
+    }
     if (w.only) return;
     // inside faces of each hole (none where a hole meets the edge, e.g. under a door)
     for (const h of clipHoles(o, w.holes)) {

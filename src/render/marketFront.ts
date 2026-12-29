@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { createClutter, CRATE, STALL_COLOURS } from '../world/town/clutter';
 import { houseRandom } from '../world/town/houses';
 import type { BuildingSpec } from '../world/town/layout';
+import { openRooms } from '../world/town/openRooms';
 import { placePoint } from '../world/town/place';
 import type { FurniturePiece } from './furniture';
 import type { Terrain } from '../world/terrain';
@@ -154,6 +155,8 @@ export function streetProps(buildings: BuildingSpec[], land: Terrain): Furniture
     if (!p || b.kind !== 'block' || !inMarket(p.x, p.z) || b.front !== 's') continue;
     const rng = houseRandom(b.id + '/doorstep');
     const shop = Math.abs(p.x) < 24 && p.z < -20 && p.z > -115;
+    // (nothing stands in front of a door you can fly through)
+    if (openRooms(b).some((r) => !r.floor)) continue;
     const side = rng() < 0.5 ? 1 : -1;
     const prop = (kind: FurniturePiece['kind'], s: number, d: number, size: FurniturePiece['size']) => {
       const [x, y, z] = placePoint(p, s, 0, b.z1 + d);

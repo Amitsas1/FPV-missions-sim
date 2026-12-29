@@ -749,8 +749,32 @@ function addTerrace(out: Built, b: BuildingSpec, top: UpperFloor, wall: number):
 
 // ---------------------------------------------------------------- the houses
 
-/** An ordinary house of the village, in its style. */
-export function houseParts(spec: BuildingSpec, out: Built): void {
+/**
+ * Something in or on an outside wall of an ordinary house, for whoever makes
+ * it for real (openHouse.ts): `s` is its middle along the wall, `y` its foot.
+ */
+export type Planned = { face: Face; floor: number; s: number; w: number; y: number; h: number } & (
+  | { kind: 'window'; round: boolean; shutters: boolean; frame: number }
+  | { kind: 'door'; round: boolean }
+  /** The three arches of an old house, and the balcony before them. */
+  | { kind: 'arches'; balcony: number }
+  /** A glass door, on a balcony (`balcony` wide, walled or railed) or a terrace. */
+  | { kind: 'glass'; balcony: number; iron: boolean }
+  | { kind: 'cooler' }
+);
+
+/** The colours an ordinary house's doors and shutters are painted. */
+export interface HousePaint {
+  door: number;
+  shutter: number;
+}
+
+/**
+ * An ordinary house of the village, in its style. `plan`: its walls, windows
+ * and doors are not drawn but told, to be made for real: the rest of it, and
+ * every chance taken over it, stays as it was.
+ */
+export function houseParts(spec: BuildingSpec, out: Built, plan?: (what: Planned, paint: HousePaint) => void): void {
   const style = houseStyle(spec);
   const rand = houseRandom(spec.id);
   const C = HOUSE_COLOURS;
@@ -809,14 +833,14 @@ export function houseParts(spec: BuildingSpec, out: Built): void {
   const top = upperFloor(spec);
   const step = top.terrace ? h - fh : h;
   // (a roof or a terrace lies on each)
-  out.parts.push({ b: box(x0,0,z0,x1,step,z1), colour: wall, solid: true, drawn: true, covered: true });
+  if (!plan) out.parts.push({ b: box(x0,0,z0,x1,step,z1), colour: wall, solid: true, drawn: true, covered: true });
   if (top.terrace) {
-    out.parts.push({ b: box(top.x0,step,top.z0,top.x1,h,top.z1), colour: wall, solid: true, drawn: true, covered: true });
+    if (!plan) out.parts.push({ b: box(top.x0,step,top.z0,top.x1,h,top.z1), colour: wall, solid: true, drawn: true, covered: true });
     addTerrace(out,spec,top,wall);
   }
   // a band of render round the foot (no top edge drawn: it would glint as a dotted line)
-  if (!stone && style !== 'bare') for (const f of faces) addPoly(out, [f.at(-0.02, -0.2, 0.02), f.at(f.len + 0.02, -0.2, 0.02), f.at(f.len + 0.02, 0.55, 0.02), f.at(-0.02, 0.55, 0.02)], f.out, C.dressed);
-  if (stone) {
+  if (!plan && !stone && style !== 'bare') for (const f of faces) addPoly(out, [f.at(-0.02, -0.2, 0.02), f.at(f.len + 0.02, -0.2, 0.02), f.at(f.len + 0.02, 0.55, 0.02), f.at(-0.02, 0.55, 0.02)], f.out, C.dressed);
+  if (stone && !plan) {
     // lighter dressed stone up the corners
     const trim = (walls: Face[], lo: number, hi: number) => {
       for (const face of walls) {
@@ -832,7 +856,9 @@ export function houseParts(spec: BuildingSpec, out: Built): void {
   // the triple-arched window (old houses) or a balcony (flat-roofed houses)
   const mid = front.len / 2;
   const doorW = stone ? 1.3 : 1.1;
-  if (stone) {
+  const paint: HousePaint = { door, shutter };
+  if (plan) plan({ kind: 'door', face: front, floor: 0, s: mid, w: doorW, y: 0, h: stone ? 2.6 : 2.2, round: stone }, paint);
+  else if (stone) {
     wallArch(out, front, mid - doorW / 2, mid + doorW / 2, 0, 2.6, 0.05, door);
     wallArch(out, front, mid - doorW / 2 - 0.18, mid + doorW / 2 + 0.18, 0, 2.78, 0.035, C.dressed);
   } else {
@@ -865,12 +891,18 @@ export function houseParts(spec: BuildingSpec, out: Built): void {
       if (isFront && f === 1 && arches) midW = 3.9;
       if (isFront && f > 0 && balconies) midW = 1.6;
       if (midW > 0 && f > 0) {
-        if (arches) tripleArch(out, face, mid, base, C, rand);
+        if (arches) {
+          const posts = rand() < 0.5 ? 6 : 8;
+          if (plan) plan({ kind: 'arches', face, floor: f, s: mid, w: ARCHES.w * 3 + ARCHES.gap * 2, y: base, h: ARCHES.h, balcony: ARCHES.balcony }, paint);
+          else tripleArch(out, face, mid, base, C, posts);
+        }
         else if (f === spec.floors - 1 && top.terrace?.side === 's') {
           // A sliding door onto the terrace instead of a second balcony.
-          wallRect(out, face, mid-0.82,mid+0.82,base,base+2.25,0.04,C.glass);
-          wallRect(out, face, mid-0.035,mid+0.035,base,base+2.25,0.05,C.frame[0]);
-        } else balcony(out, face, mid, base, Math.min(balconyW,face.len-0.82), wall, ironRailing, C);
+          if (plan) plan({ kind: 'glass', face, floor: f, s: mid, w: 1.64, y: base, h: 2.25, balcony: 0, iron: false }, paint);
+          else wallRect(out, face, mid-0.82,mid+0.82,base,base+2.25,0.04,C.glass);
+          if (!plan) wallRect(out, face, mid-0.035,mid+0.035,base,base+2.25,0.05,C.frame[0]);
+        } else if (plan) plan({ kind: 'glass', face, floor: f, s: mid, w: 1.7, y: base, h: 2.35, balcony: Math.min(balconyW,face.len-0.82), iron: ironRailing }, paint);
+        else balcony(out, face, mid, base, Math.min(balconyW,face.len-0.82), wall, ironRailing, C);
       }
       // ordinary windows, skipping the middle where something else is
       const winW = stone ? 0.95 : 1.15;
@@ -878,28 +910,35 @@ export function houseParts(spec: BuildingSpec, out: Built): void {
       const sill = base + (stone ? 0.85 : 1.0);
       for (const s of spread(face.len, stone ? 2.6 : 2.9, 1.0)) {
         if (midW > 0 && Math.abs(s - mid) < midW / 2 + winW / 2 + 0.3) continue;
-        const fw = 0.07;
-        if (stone) {
-          wallArch(out, face, s - winW / 2, s + winW / 2, sill, sill + winH, 0.02, C.frame[1]);
-          wallArch(out, face, s - winW / 2 + fw, s + winW / 2 - fw, sill + fw, sill + winH - fw, 0.03, C.glass, 8);
-        } else {
-          casement(out, face, s, winW, sill, winH, frame);
-        }
-        // a sill under it
-        ledge(out, face, s - winW / 2 - 0.1, s + winW / 2 + 0.1, sill - 0.08, sill, 0.1, C.dressed);
-        if (hasShutters && rand() < 0.85) {
-          // shutters folded back either side
-          wallRect(out, face, s - winW / 2 - winW / 2, s - winW / 2 - 0.04, sill, sill + winH - (stone ? 0.3 : 0), 0.05, shutter);
-          wallRect(out, face, s + winW / 2 + 0.04, s + winW / 2 + winW / 2, sill, sill + winH - (stone ? 0.3 : 0), 0.05, shutter);
-        }
+        // (the shutters are folded back either side)
+        const drawShutters = hasShutters && rand() < 0.85;
+        if (plan) plan({ kind: 'window', face, floor: f, s, w: winW, y: sill, h: winH, round: stone, shutters: drawShutters, frame }, paint);
+        else flatWindow(out, face, s, winW, sill, winH, stone, frame, drawShutters ? shutter : null);
         // an air conditioner under some windows of the newer houses
         // (not where a photo of a whole wall goes over it, with its own)
-        if (!stone && f > 0 && rand() < 0.12 && ((isFront && style === 'flat') || !district(spec))) cooler(out, face, s, sill - 0.75, C);
+        if (!stone && f > 0 && rand() < 0.12 && ((isFront && style === 'flat') || !district(spec))) {
+          if (plan) plan({ kind: 'cooler', face, floor: f, s, w: 0.8, y: sill - 0.75, h: 0.55 }, paint);
+          else cooler(out, face, s, sill - 0.75, C);
+        }
       }
     }
   }
 
   houseRoof(out, spec, top, rand, style, wall);
+}
+
+/** An ordinary window, drawn flat on the wall: its frame and glass, a sill under it, shutters folded back either side. */
+function flatWindow(out: Built, face: Face, s: number, w: number, sill: number, h: number, stone: boolean, frame: number, shutter: number | null): void {
+  const C = HOUSE_COLOURS;
+  const fw = 0.07;
+  if (stone) {
+    wallArch(out, face, s - w / 2, s + w / 2, sill, sill + h, 0.02, C.frame[1]);
+    wallArch(out, face, s - w / 2 + fw, s + w / 2 - fw, sill + fw, sill + h - fw, 0.03, C.glass, 8);
+  } else casement(out, face, s, w, sill, h, frame);
+  ledge(out, face, s - w / 2 - 0.1, s + w / 2 + 0.1, sill - 0.08, sill, 0.1, C.dressed);
+  if (shutter === null) return;
+  wallRect(out, face, s - w, s - w / 2 - 0.04, sill, sill + h - (stone ? 0.3 : 0), 0.05, shutter);
+  wallRect(out, face, s + w / 2 + 0.04, s + w, sill, sill + h - (stone ? 0.3 : 0), 0.05, shutter);
 }
 
 function houseRoof(out: Built, spec: BuildingSpec, p: UpperFloor, rand: () => number, style: HouseStyle, wall: number) {
@@ -948,10 +987,12 @@ function houseRoof(out: Built, spec: BuildingSpec, p: UpperFloor, rand: () => nu
   roofClutter(out, spec, x0 + t, z0 + t, x1 - t, z1 - t, h, rand, wall);
 }
 
+/** The three arches of an old house's front, metres: each one's width, what is between them, how high they rise, how wide the balcony is. */
+export const ARCHES = { w: 0.95, gap: 0.22, h: 2.75, balcony: 3 * 0.95 + 2 * 0.22 + 0.6 };
+
 /** The old houses' triple-arched window on the floor above the door, with its small balcony. */
-function tripleArch(out: Built, face: Face, mid: number, base: number, C: typeof HOUSE_COLOURS, rand: () => number): void {
-  const w = 0.95;
-  const col = 0.22;
+function tripleArch(out: Built, face: Face, mid: number, base: number, C: typeof HOUSE_COLOURS, posts: number): void {
+  const { w, gap: col } = ARCHES;
   const total = 3 * w + 2 * col;
   const s0 = mid - total / 2;
   // a frame of dressed stone round the three arches
@@ -966,26 +1007,32 @@ function tripleArch(out: Built, face: Face, mid: number, base: number, C: typeof
   const depth = 0.85;
   addBox(out, wallBox(face, mid - bw / 2, mid + bw / 2, base - 0.15, base + 0.02, 0, depth), C.dressed);
   for (const s of [mid - bw / 2 + 0.3, mid + bw / 2 - 0.3]) wallRect(out, face, s - 0.12, s + 0.12, base - 0.55, base - 0.15, depth - 0.15, C.dressed);
-  railing(out, face, mid - bw / 2, mid + bw / 2, base + 0.02, depth, C.iron, rand() < 0.5 ? 6 : 8);
+  railing(out, face, mid - bw / 2, mid + bw / 2, base + 0.02, depth, C.iron, posts);
 }
 
 /** A balcony on the front of a newer house: a concrete slab, and a solid wall or an iron railing. */
 function balcony(out: Built, face: Face, mid: number, base: number, width: number, wall: number, iron: boolean, C: typeof HOUSE_COLOURS): void {
-  const depth = 1.25;
+  const depth = BALCONY;
   const s0 = mid - width / 2;
   const s1 = mid + width / 2;
-  addBox(out, wallBox(face, s0, s1, base - 0.2, base + 0.02, 0, depth), wall);
+  balconySlab(out, face, s0, s1, base, wall, !iron);
   // the balcony door
   wallRect(out, face, mid - 0.85, mid + 0.85, base + 0.02, base + 2.35, 0.02, C.frame[0]);
   wallRect(out, face, mid - 0.78, mid + 0.78, base + 0.02, base + 2.28, 0.03, C.glass);
   wallRect(out, face, mid - 0.03, mid + 0.03, base + 0.02, base + 2.28, 0.035, C.frame[0]);
-  if (iron) {
-    railing(out, face, s0, s1, base + 0.02, depth, C.iron, Math.max(3, Math.round(width / 0.9)));
-  } else {
-    addBox(out, wallBox(face, s0, s1, base + 0.02, base + 1.0, depth - 0.12, depth), wall);
-    addBox(out, wallBox(face, s0, s0 + 0.12, base + 0.02, base + 1.0, 0, depth - 0.12), wall);
-    addBox(out, wallBox(face, s1 - 0.12, s1, base + 0.02, base + 1.0, 0, depth - 0.12), wall);
-  }
+  if (iron) railing(out, face, s0, s1, base + 0.02, depth, C.iron, Math.max(3, Math.round(width / 0.9)));
+}
+
+/** How far a concrete balcony stands out, metres. */
+export const BALCONY = 1.25;
+
+/** The concrete of a balcony: its slab, and the wall round its edge if it has one instead of a railing. */
+export function balconySlab(out: Built, face: Face, s0: number, s1: number, base: number, wall: number, walled: boolean): void {
+  addBox(out, wallBox(face, s0, s1, base - 0.2, base + 0.02, 0, BALCONY), wall);
+  if (!walled) return;
+  addBox(out, wallBox(face, s0, s1, base + 0.02, base + 1.0, BALCONY - 0.12, BALCONY), wall);
+  addBox(out, wallBox(face, s0, s0 + 0.12, base + 0.02, base + 1.0, 0, BALCONY - 0.12), wall);
+  addBox(out, wallBox(face, s1 - 0.12, s1, base + 0.02, base + 1.0, 0, BALCONY - 0.12), wall);
 }
 
 /** An iron railing along the edge of a balcony: a top rail and posts, solid as a thin panel. */

@@ -20,8 +20,12 @@ import { type InnerHole, type InnerWall, type Side, type Space, sideRoom, spaces
 /** An opening in an outside wall: along a for front and back walls, along b for side walls. */
 export interface ShellOpening extends Opening {
   wall: Wall;
-  kind: 'door' | 'window' | 'balcony' | 'stair' | 'hatch';
+  /** `closed`: a door that stays shut, to rooms that are not there. */
+  kind: 'door' | 'window' | 'balcony' | 'stair' | 'hatch' | 'closed';
 }
+
+/** What a storey's openings are, and what their woodwork is made of. */
+export type Fittings = Pick<HousePlan, 'openings' | 'joinery' | 'timber'>;
 
 /** The plaster on the sides of openings and under the stairs, and the dressed stone round the arches. */
 const LIME = finish('paint', 0xf1eadb, 0.85);
@@ -38,30 +42,35 @@ export function buildRooms(out: Built, f: Frame, plan: InteriorPlan, house: Hous
   const t = plan.wallT;
   const { W, D } = f;
   const well = wellOf(f);
+  const inside: Rect = { s0: t, s1: W - t, t0: t, t1: D - t };
   house.storeys.forEach((storey, floor) => {
     const y = floor * plan.floorHeight;
     const top = ceilingOver(plan, floor);
-    const walls = storey.walls.map((w): InnerWall => ({ ...w, holes: w.holes.map((h) => ({ ...h, y0: h.y0 + y, y1: h.y1 + y })) }));
-    for (const w of walls) {
-      k.wallSolid({ s0: w.from, s1: w.to, t0: y, t1: top }, w.along, w.at, w.at + w.thick, w.holes);
-      for (const h of w.holes) fitHole(k, w, h, house, y);
-    }
-    for (const space of spacesOf({ s0: t, s1: W - t, t0: t, t1: D - t }, walls)) {
-      const look = storey.rooms.find((r) => within(space, r.in));
-      if (!look) throw new Error(`a room with no look: ${JSON.stringify(space.box)}`);
-      const holes = { floor: floor ? well.up : house.cellar ? [well.down] : [], ceiling: floor ? [] : well.up };
-      drawRoom(k, space, look, y, top, holes, walls, house);
-    }
-    furnish(k, storey, y, top);
+    drawStorey(k, storey, inside, y, top, house, { floor: floor ? well.up : house.cellar ? [well.down] : [], ceiling: floor ? [] : well.up });
   });
-  for (const o of house.openings) fitOpening(k, panes, o, t, house);
+  for (const o of house.openings) fitOpening(k, panes, o, t, house, inside);
   stairUp(k, plan, well, house.storeys[0].rooms, ceilingOver(plan, 0), house);
   // what the ground floor stands on: a slab, open over a cellar's stairs
-  for (const r of cutHoles({ s0: t, s1: W - t, t0: t, t1: D - t }, house.cellar ? [well.down] : [])) k.solid(r.s0, r.s1, r.t0, r.t1, -0.25, 0, true);
+  for (const r of cutHoles(inside, house.cellar ? [well.down] : [])) k.solid(r.s0, r.s1, r.t0, r.t1, -0.25, 0, true);
   if (house.cellar) {
     buildCellar(k, house.cellar, well);
     furnish(k, { walls: [], rooms: [], items: house.cellar.items, lamps: [] }, house.cellar.floor, 0);
   }
+}
+
+/** The rooms of one storey between its outside walls (`area`: s along a, t along b), with what stands and hangs in them; `cut`: holes over stairs. */
+export function drawStorey(k: Kit, storey: Storey, area: Rect, y: number, top: number, house: Fittings, cut: { floor: Rect[]; ceiling: Rect[] } = { floor: [], ceiling: [] }): void {
+  const walls = storey.walls.map((w): InnerWall => ({ ...w, holes: w.holes.map((h) => ({ ...h, y0: h.y0 + y, y1: h.y1 + y })) }));
+  for (const w of walls) {
+    k.wallSolid({ s0: w.from, s1: w.to, t0: y, t1: top }, w.along, w.at, w.at + w.thick, w.holes);
+    for (const h of w.holes) fitHole(k, w, h, house, y);
+  }
+  for (const space of spacesOf(area, walls)) {
+    const look = storey.rooms.find((r) => within(space, r.in));
+    if (!look) throw new Error(`a room with no look: ${JSON.stringify(space.box)}`);
+    drawRoom(k, space, look, y, top, cut, walls, house);
+  }
+  furnish(k, storey, y, top);
 }
 
 function furnish(k: Kit, s: Storey, y: number, top: number): void {
@@ -70,7 +79,7 @@ function furnish(k: Kit, s: Storey, y: number, top: number): void {
 }
 
 /** The holes in a face of wall: the house's own openings where it is an outside wall, else those of the wall it belongs to. */
-function holesOn(s: Side, walls: readonly InnerWall[], house: HousePlan): (Opening & { gap: number })[] {
+function holesOn(s: Side, walls: readonly InnerWall[], house: Fittings): (Opening & { gap: number })[] {
   const along = s.wall === 'F' || s.wall === 'B' ? 'a' : 'b';
   const mine = (h: Opening): boolean => h.s > s.s0 && h.s < s.s1;
   for (const w of walls) {
@@ -85,7 +94,7 @@ const CASING = { wide: 0.09, deep: 0.022 };
 /** Mouldings that furniture stands against take the light this often along the wall, metres. */
 const LIT = 0.45;
 
-function drawRoom(k: Kit, s: Space, look: RoomLook, y: number, top: number, cut: { floor: Rect[]; ceiling: Rect[] }, walls: readonly InnerWall[], house: HousePlan): void {
+function drawRoom(k: Kit, s: Space, look: RoomLook, y: number, top: number, cut: { floor: Rect[]; ceiling: Rect[] }, walls: readonly InnerWall[], house: Fittings): void {
   const box: Room = { a0: s.box.s0, a1: s.box.s1, b0: s.box.t0, b1: s.box.t1, y0: y, y1: top };
   k.floor(box, look.floor, [...s.not, ...cut.floor]);
   k.ceiling(box, look.ceiling ?? CEILING, [...s.not, ...cut.ceiling]);
@@ -132,7 +141,7 @@ function paintedBand(k: Kit, r: Room, top: number): void {
 }
 
 /** An arch or a door between two rooms: lined, framed on both sides, a leaf standing open. */
-function fitHole(k: Kit, w: InnerWall, h: InnerHole, house: HousePlan, y: number): void {
+function fitHole(k: Kit, w: InnerWall, h: InnerHole, house: Fittings, y: number): void {
   const [low, high]: [Side, Side] = w.along === 'a' ? [{ wall: 'B', at: w.at, s0: w.from, s1: w.to }, { wall: 'F', at: w.at + w.thick, s0: w.from, s1: w.to }] : [{ wall: 'R', at: w.at, s0: w.from, s1: w.to }, { wall: 'L', at: w.at + w.thick, s0: w.from, s1: w.to }];
   const paint = h.kind === 'arch' ? DRESSED : house.joinery;
   const near = sideRoom(low, y, h.y1);
@@ -146,11 +155,20 @@ function fitHole(k: Kit, w: InnerWall, h: InnerHole, house: HousePlan, y: number
   doorLeaf(k, (q, d, up) => k.on(r, s.wall, hinge + end * (0.012 + d), 0.03 + q, up), h.w - 0.03, y + 0.008, h.y1 - y - 0.02, house.timber);
 }
 
-/** What is in an opening of an outside wall: its lining and frame, and its leaves standing open. */
-function fitOpening(k: Kit, panes: Pane[], o: ShellOpening, t: number, house: HousePlan): void {
-  const side: Side = { wall: o.wall, at: { F: t, B: k.f.D - t, L: t, R: k.f.W - t }[o.wall], s0: 0, s1: o.wall === 'F' || o.wall === 'B' ? k.f.W : k.f.D };
+/** How deep a door that stays shut sits in its wall. */
+const SHUT = 0.07;
+
+/** What is in an opening of a wall round the rooms (`inside`: where those walls are): its lining and frame, and its leaves standing open. */
+export function fitOpening(k: Kit, panes: Pane[], o: ShellOpening, t: number, house: Fittings, inside: Rect): void {
+  const side: Side = { wall: o.wall, at: { F: inside.t0, B: inside.t1, L: inside.s0, R: inside.s1 }[o.wall], s0: 0, s1: o.wall === 'F' || o.wall === 'B' ? k.f.W : k.f.D };
   const r = sideRoom(side, o.y0, o.y1);
   const w = o.wall;
+  if (o.kind === 'closed') {
+    k.reveal(r, w, o, SHUT, house.joinery, null);
+    k.casing(r, w, o, house.joinery, CASING.wide, CASING.deep);
+    doorLeaf(k, (s, d, y) => k.on(r, w, o.s - o.w / 2 + 0.003 + s, d - SHUT, y), o.w - 0.006, o.y0 + 0.006, o.y1 - o.y0 - 0.01, house.timber);
+    return;
+  }
   k.reveal(r, w, o, t, LIME, SILL);
   skylight(k, r, w, o, t);
   k.casing(r, w, o, house.joinery, CASING.wide, CASING.deep);

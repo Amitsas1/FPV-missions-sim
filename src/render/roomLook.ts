@@ -12,7 +12,6 @@ import {
   normalWorld,
   normalWorldGeometry,
   output,
-  positionGeometry,
   positionView,
   positionWorld,
   reflect,
@@ -25,6 +24,7 @@ import {
   vec3,
   vec4,
 } from 'three/tsl';
+import { type Place, placeDir, placePoint } from '../world/town/place';
 import { shadeAt } from './villageShadow';
 import { type Atlas, LAYERS, PAGES, type RoomFace, STUFF, isPage, lightPlace } from '../world/town/rooms';
 
@@ -134,6 +134,9 @@ export async function pixels(file: string, width = 0, height = 0): Promise<Uint8
 
 const WEATHERS = new Set(['slab', 'paint', 'lime', 'ashlar']);
 
+/** The heights over the ground (metres) that the last byte of a corner's colour stands for, 0 to 254; 255: the weather never gets there. */
+const TALL = { from: -0.75, span: 17 };
+
 /** What years of rain leave on the stone and plaster outside: streaks down the walls, blotches on what lies flat or faces down, a dark foot. */
 function weather(sheet: THREE.DataArrayTexture, low: boolean): ShaderNode {
   const [p, n] = [positionWorld, normalWorldGeometry] as ShaderNode[];
@@ -142,7 +145,8 @@ function weather(sheet: THREE.DataArrayTexture, low: boolean): ShaderNode {
   const stain = (at: ShaderNode): ShaderNode => (texture(sheet, at) as ShaderNode).depth(STUFF.lime.layer).level(low ? 2 : 3).a;
   const streaks = stain(select(flat, p.xz.div(2.3), vec2(along.div(0.9), p.y.div(7))));
   const blotches = stain(select(flat, p.xz.div(5), vec2(along, p.y).div(4)));
-  const up = positionGeometry.y as ShaderNode;
+  // (how high it is over the house's own ground: see TALL)
+  const up = (attribute('tint', 'vec4') as ShaderNode).w.mul(TALL.span).add(TALL.from) as ShaderNode;
   const foot = smoothstep(0.7, 0, up).mul(smoothstep(-0.2, -0.05, up)) as ShaderNode;
   const grime = streaks.mul(0.6).add(blotches.mul(0.4)).sub(0.47).mul(4.5).clamp(0, 1).mul(0.8).add(foot.mul(0.45)).min(0.85) as ShaderNode;
   return mix(vec3(0.93, 0.92, 0.9), vec3(0.52, 0.45, 0.37), grime) as ShaderNode;
@@ -174,7 +178,7 @@ export function roomMaterial(sheet: THREE.DataArrayTexture, light: THREE.Texture
   const slow = mix(float(1), patches.sub(0.5).mul(1.3).add(0.98).clamp(0.8, 1.12), layer.equal(STUFF.ashlar.layer).toFloat()) as ShaderNode;
   // (colours are kept as square roots too: a byte each)
   const plain = picture.rgb.mul(paint.rgb.mul(paint.rgb)).mul(slow) as ShaderNode;
-  const colour = plain.mul(mix(vec3(1), weather(sheet, low), paint.w.oneMinus())).toVar() as ShaderNode;
+  const colour = plain.mul(mix(vec3(1), weather(sheet, low), paint.w.lessThan(0.998).toFloat())).toVar() as ShaderNode;
   const metal = made.z as ShaderNode;
   // relief below a half; above it, how strongly the thing shines by itself
   const relief = made.w.mul(2).mul(made.w.lessThan(0.5).toFloat()) as ShaderNode;
@@ -296,8 +300,9 @@ const CHART = 2 ** 31;
  * One house's faces (of one layer) as a geometry, in plain light the same all
  * over: a house never waits for its light, which `lightUp` puts in when it
  * comes. `first`: how many spots and charts the houses before it have.
+ * `place`: where the house stands, if its corners are to be put there.
  */
-export function roomGeometry(faces: { face: RoomFace; spots: number[] | null }[], atlas: Atlas, house: number, first: { spots: number; charts: number }): THREE.BufferGeometry {
+export function roomGeometry(faces: { face: RoomFace; spots: number[] | null }[], atlas: Atlas, house: number, first: { spots: number; charts: number }, place: Place | null = null): THREE.BufferGeometry {
   const corners = faces.reduce((s, f) => s + f.face.points.length, 0);
   const tris = faces.reduce((s, f) => s + f.face.points.length - 2, 0);
   const position = new Float32Array(corners * 3);
@@ -320,12 +325,13 @@ export function roomGeometry(faces: { face: RoomFace; spots: number[] | null }[]
     const how = [s.layer, Math.round((f.finish.roughness ?? s.roughness) * 255), Math.round(('metal' in s ? s.metal : 0) * 255), glow ? 255 : Math.round(s.relief * 126)];
     f.points.forEach((p, i) => {
       const k = v + i;
-      position.set(p, k * 3);
-      const n = f.normals[f.normals.length > 1 ? i : 0];
+      position.set(placePoint(place, p[0], p[1], p[2]), k * 3);
+      const m = f.normals[f.normals.length > 1 ? i : 0];
+      const n = placeDir(place, m[0], m[1], m[2]);
       for (let j = 0; j < 3; j++) normal[k * 4 + j] = Math.round(n[j] * 127);
       at[k * 2] = printed ? f.uv[i][0] : f.uv[i][0] / s.tile[0];
       at[k * 2 + 1] = printed ? f.uv[i][1] : f.uv[i][1] / s.tile[1];
-      tint.set([...rgb, weathers ? 0 : 255], k * 4);
+      tint.set([...rgb, weathers ? Math.min(254, Math.max(0, Math.round(((p[1] - TALL.from) / TALL.span) * 255))) : 255], k * 4);
       made.set(how, k * 4);
       glim.set([90, 88, 84, 255], k * 4);
       if (f.chart !== null) {

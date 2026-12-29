@@ -1,11 +1,14 @@
 // Writes the rooms of the houses you can fly into, and what stands round
 // them, for bake.py:
-//   node tools/houses/export.mjs <folder>
+//   node tools/houses/export.mjs <folder> [full|open]
+// full: the five that are open from top to bottom; open: the ordinary ones
+// with a room or two (see RoomSet in townRooms.ts)
 import { createServer } from 'vite';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { shapeOf } from './model.mjs';
 
 const out = process.argv[2] ?? 'house-data';
+const set = process.argv[3] ?? 'full';
 mkdirSync(out, { recursive: true });
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom', logLevel: 'error' });
 const load = (f) => vite.ssrLoadModule(`/src/${f}.ts`);
@@ -21,7 +24,7 @@ const { trunkOf, canopyOf } = await load('world/town/trees');
 
 const lin = (h) => [16, 8, 0].map((s) => (((h >> s) & 255) / 255 + 0.055) / 1.055).map((c) => (c < 0.0932 ? (c * 1.055 - 0.055) / 12.92 : c ** 2.4));
 const { layout, land, pieces, trees } = townWorld();
-const { houses, atlas } = townRooms(pieces);
+const { houses, atlas } = townRooms(pieces, set);
 const bin = (name, a) => writeFileSync(`${out}/${name}`, Buffer.from(a.buffer, a.byteOffset, a.byteLength));
 
 const list = [];
@@ -94,7 +97,7 @@ for (const file of new Set(list.flatMap((h) => h.furniture.map((m) => m.file))))
   bin(`model-${file}-index.bin`, index);
 }
 const charts = houses.flatMap((h, i) => h.mesh.charts.map(([w, d], k) => [...atlas.places[i][k], Math.ceil(w * atlas.density) + 1, Math.ceil(d * atlas.density) + 1]));
-writeFileSync(`${out}/houses.json`, JSON.stringify({ pages: PAGES.map((p) => [STUFF[p].layer, p]), charts, key: roomsKey(houses.map((h) => h.mesh)), atlas: { width: atlas.width, height: atlas.height, density: atlas.density }, spots: first, houses: list, sun: SUN_DIRECTION.toArray(), light: { sky: LIGHT.sky, sun: LIGHT.sun, sunColour: lin(LIGHT.sunColour), bounce: LIGHT.bounce } }));
+writeFileSync(`${out}/houses.json`, JSON.stringify({ name: set === 'full' ? 'rooms' : 'open', pages: PAGES.map((p) => [STUFF[p].layer, p]), charts, key: roomsKey(houses.map((h) => h.mesh)), atlas: { width: atlas.width, height: atlas.height, density: atlas.density }, spots: first, houses: list, sun: SUN_DIRECTION.toArray(), light: { sky: LIGHT.sky, sun: LIGHT.sun, sunColour: lin(LIGHT.sunColour), bounce: LIGHT.bounce } }));
 console.log(`${houses.length} houses, ${first} spots, ${atlas.density.toFixed(1)} points a metre, ${out}`);
 await vite.close();
 process.exit(0);

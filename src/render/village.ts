@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { FACING, inMarket, relief, ShopSigns } from './marketFront';
 import { district, houseRandom, houseStyle, houseWallColour, floorFaces } from '../world/town/houses';
 import type { BuildingSpec } from '../world/town/layout';
+import { openRooms } from '../world/town/openRooms';
 import { placePoint } from '../world/town/place';
 
 /** A patch of clean plaster in `facades.jpg` (left, bottom, size) and how bright it is: what the photo's own edges end in. */
@@ -17,6 +18,11 @@ export function villageMap(file: string): THREE.Texture {
   return map;
 }
 
+/** Is there a shop in the photos on the street side of this market house? (Not where you can fly in there.) */
+export function shopFront(b: BuildingSpec): boolean {
+  return district(b) === 'market' && !openRooms(b).some((r) => !r.floor && r.openings.some((o) => o.wall === 'F'));
+}
+
 // Use only the opaque walls of non-enterable buildings. Keep all existing
 // 3D balconies, roof parapets, AC units, awnings and collision volumes.
 export function frontages(buildings: BuildingSpec[], detailed = true): THREE.Group {
@@ -25,6 +31,9 @@ export function frontages(buildings: BuildingSpec[], detailed = true): THREE.Gro
   for (const b of buildings) {
     const zone = district(b);
     if (!zone) continue;
+    // (a house with a room standing open has walls of its own, but for a shop under that room)
+    const rooms = openRooms(b);
+    if (rooms.length && !shopFront(b)) continue;
     const near = detailed && b.place && inMarket(b.place.x, b.place.z);
     const rng = houseRandom(b.id + '/facade');
     const style = houseStyle(b);
@@ -47,6 +56,7 @@ export function frontages(buildings: BuildingSpec[], detailed = true): THREE.Gro
         const face = levels[floor].find(f => f.side === base.side)!;
         const bays = Math.max(1, Math.round(face.len / 7));
         if (street && floor === 0 && !shops) continue;
+        if (rooms.length && (!shops || floor > 0)) continue;
         if (street && floor > 0 && (style === 'flat' || style === 'stone')) continue;
         const y = b.floorHeight * floor;
         for (let i = 0; i < bays; i++) {
