@@ -1112,15 +1112,41 @@ def cars(rng, G, h, paths, houses, occ):
     def room(x, y):
         return all(math.hypot(x - c[0], y - c[1]) > 6.5 for c in out)
 
+    def fits(x, y, heading, kind):
+        """Room to park: clear of every house by a person's width, and the ground under the car near level
+        across it (no bank beside the road) and not too steep along it. Trucks are longer and wider."""
+        big = CARS[kind].startswith("truck")
+        half_l, half_w = (3.4, 1.25) if big else (2.5, 1.0)
+        cx, cy = math.cos(heading), math.sin(heading)
+        for hs in houses:
+            sp = KIT[hs["kit"]]
+            fx, fy = math.cos(hs["f"]), math.sin(hs["f"])
+            # the car's corners against the house's footprint, in the house's own frame
+            for a2, b2 in ((half_l, half_w), (half_l, -half_w), (-half_l, half_w), (-half_l, -half_w), (0, half_w), (0, -half_w)):
+                px, py = x + a2 * cx - b2 * cy - hs["x"], y + a2 * cy + b2 * cx - hs["y"]
+                u, v = px * fx + py * fy, px * fy - py * fx
+                if math.hypot(max(abs(u) - sp["d"] / 2, 0), max(abs(v) - sp["w"] / 2, 0)) < 0.8:
+                    return False
+        z = lambda a2, b2: float(G.sample(h, x + a2 * cx - b2 * cy, y + a2 * cy + b2 * cx))  # noqa: E731
+        across = max(abs(z(a2, half_w) - z(a2, -half_w)) for a2 in (-half_l, 0, half_l))
+        along = abs(z(half_l, 0) - z(-half_l, 0))
+        return across < 0.3 and along < 2 * half_l * 0.2
+
     def add(x, y, heading):
         kind = int(rng.choice(len(CARS), p=CAR_SHARE))
         paint = int(rng.integers(0, PAINTS))
+        if not fits(x, y, heading, kind):
+            # too tight for a truck: a car may still fit; else no one parks here
+            kind = int(rng.choice(8, p=np.array(CAR_SHARE[:8]) / sum(CAR_SHARE[:8])))
+            if not fits(x, y, heading, kind):
+                return False
         # the ground under the axles and the sides, so the car can lie on the slope: [.., z front, z back, z left, z right]
         cx, cy = math.cos(heading), math.sin(heading)
         zs = [round(float(G.sample(h, x + a * cx - b * cy, y + a * cy + b * cx)), 3) for a, b in ((1.4, 0), (-1.4, 0), (0, 0.8), (0, -0.8))]
         out.append([round(x, 2), round(y, 2), round(float(G.sample(h, x, y)), 2), round(facing_yaw(heading), 1), kind, paint] + zs)
         i, j = int(round(x)), int(round(y))
         occ[max(0, j - 3):j + 4, max(0, i - 3):i + 4] = True
+        return True
 
     for hs in houses:
         kit = hs["kit"]
@@ -1144,16 +1170,20 @@ def cars(rng, G, h, paths, houses, occ):
         nrm = np.array([-t[1], t[0]])
         if np.dot(np.array([qx, qy]) - pts[i], nrm) < 0:
             nrm = -nrm
-        p = pts[i] + nrm * (half + 1.0) + t * float(rng.uniform(-3, 3))
-        if room(*p):
-            add(float(p[0]), float(p[1]), math.atan2(t[1], t[0]) + (math.pi if rng.random() < 0.5 else 0.0))
+        u = float(rng.uniform(-3, 3))
+        heading = math.atan2(t[1], t[0]) + (math.pi if rng.random() < 0.5 else 0.0)
+        # along the road from there until there is room (the road bends: a straight shift is near enough)
+        for du in (0, 5, -5, 10, -10):
+            p = pts[i] + nrm * (half + 1.0) + t * (u + du)
+            if room(*p) and add(float(p[0]), float(p[1]), heading):
+                break
     # round the square, along its edge, leaving the way to the church and the start open
     for ang in np.linspace(0, 2 * math.pi, 15, endpoint=False):
         if abs(math.atan2(math.sin(ang), math.cos(ang))) < 0.6 or abs(abs(ang - math.pi)) < 0.5 or rng.random() < 0.4:
             continue
         x, y = CENTER[0] + 19.5 * math.cos(ang), CENTER[1] + 19.5 * math.sin(ang)
         if room(x, y):
-            add(x, y, ang + math.pi / 2)
+            add(x, y, ang + math.pi / 2)  # the square is flat and open: it fits
     print(f"cars: {len(out)}")
     return out
 
