@@ -828,9 +828,9 @@ def relight():
 # layout.CARS kinds -> groups of Fab vehicles
 FAB_KIND = {"sedan": "car", "hatch": "hatch", "pickup": "pickup", "pickup_dc": "pickup", "pickup_load": "pickup",
             "pickup_canopy": "pickup", "van": "van", "suv": "suv", "truck": "truck", "truck_tarp": "truck", "truck_cab": "truck"}
-# City Sample vehicles by folder: cars (13 is a police car, 10 a bus, 11 a lorry: left out)
+# City Sample vehicles by folder: cars (13 is a police car, 10 a bus, 11 a lorry, 08 a semi tractor: left out)
 CITY = {"car": ["vehicle02_Car", "vehicle03_Car", "vehicle05_Car", "vehicle06_Car", "vehicle07_Car", "vehicle12_Car"],
-        "hatch": ["vehicle06_Car"], "pickup": ["vehicle04_Truck"], "van": ["vehicle01_Van", "vehicle09_Van"], "truck": ["vehicle08_Truck"]}
+        "hatch": ["vehicle06_Car"], "pickup": ["vehicle04_Truck"], "van": ["vehicle01_Van", "vehicle09_Van"]}  # 08 is a semi tractor: no village truck
 VARIETY = {"hatch": ["SM_Hatchback"], "pickup": ["SM_Pickup"], "suv": ["SM_SUV"], "truck": ["SM_Truck_Box"]}
 
 
