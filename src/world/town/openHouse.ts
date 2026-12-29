@@ -35,6 +35,7 @@ const WOOD = finish('wood', 0x6b5140, 0.5);
 const WHITE = finish('smooth', 0xe9e5da, 0.42);
 const PLASTER = finish('paint', 0xeae2d2, 0.8);
 const CONCRETE = finish('lime', 0xb9b3a8);
+const CAST = finish('slab', 0xaaa69d, 0.9);
 const NIGHT = finish('smooth', 0x17120e, 0.9);
 /** The band at each floor: its slope leans so far that its light is not taken for that of the flat edge under it (see spotIds). */
 const COURSE = [[0, -0.12], [0.035, -0.12], [0.035, -0.07], [0.075, -0.03], [0.075, 0.03], [0, 0.055]] as const;
@@ -442,7 +443,7 @@ class Maker {
       for (const o of cut) {
         if (style === 'bare') {
           // a bare concrete sill, no more
-          if (o.kind !== 'door' && o.kind !== 'balcony') this.lump(f, (o.s0 + o.s1) / 2, o.y0 - 0.035, o.s1 - o.s0 + 0.14, 0.07, CONCRETE, 0.06);
+          if (o.kind !== 'door' && o.kind !== 'balcony') this.lump(f, (o.s0 + o.s1) / 2, o.y0 - 0.035, o.s1 - o.s0 + 0.14, 0.07, CAST, 0.06);
           continue;
         }
         const near = Math.min(1, ...cut.filter((q) => q !== o && q.round && q.y1 === o.y1).map((q) => Math.max(q.s0 - o.s1, o.s0 - q.s1)));
@@ -454,7 +455,8 @@ class Maker {
         for (const [p, q] of between(0, f.len, y0, y1, openings, TRIM.wide)) moulding(stones, f, p, q, profile, colour, [p === 0, q === f.len]);
       };
       if (!b.y0 && style !== 'bare') {
-        run(-0.2, 0, [[0.03, -0.2], [0.03, 0]], cut);
+        // (well into the ground, which falls away in places)
+        run(-0.7, 0, [[0.03, -0.7], [0.03, 0]], cut);
         // (in stones of all lengths, no two beside each other quite alike)
         const [foot, tone] = [[[0.03, 0], ...FOOT] as const, houseRandom(`${this.spec.id}/plinth`)];
         for (const [p, q] of between(0, f.len, 0, 0.54, cut, TRIM.wide)) {
