@@ -2,6 +2,8 @@ import { type AABB, box, toLocal } from './collision';
 import { OPENINGS } from './town/buildingGen';
 import { CELLAR, housePits } from './town/cellar';
 import { GARAGE } from './town/garage';
+import { floorFrame, openRooms } from './town/openRooms';
+import { ceilingOf } from './town/openHouse';
 import type { TownLayout } from './town/layout';
 import { placeBox } from './town/place';
 
@@ -27,6 +29,10 @@ export function interiorZones(layout: TownLayout): AABB[] {
       z = box(b.x0, 0, b.z0, b.x1, b.floors * GARAGE.level - GARAGE.slab, b.z1);
     }
     if (z) zones.push(placeBox(z, b.place));
+    for (const { floor, area } of openRooms(b)) {
+      const f = floorFrame(b, floor);
+      zones.push(placeBox(f.box(area.s0, area.s1, area.t0, area.t1, floor * b.floorHeight, ceilingOf(b, floor)), b.place));
+    }
     if (b.cellar) {
       const e = CELLAR.wall;
       zones.push(placeBox(box(b.x0 + e, b.cellar.floor, b.z0 + e, b.x0 + b.cellar.a1, 0, b.z0 + e + CELLAR.depth), b.place));

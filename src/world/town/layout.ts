@@ -265,6 +265,7 @@ export function buildVillage(): { layout: TownLayout; land: Terrain } {
     if (!plot) return; // stands on the square
     const p = b.place as Place;
     const { street = 0, leastWall } = PLOTS[b.name] ?? {};
+    const pits = b.kind === 'block' || (b.interior && b.interior !== 'church') ? housePits(b, p.y) : [];
     pads.push({
       x0: b.x0 - margin,
       z0: b.z0 - margin,
@@ -274,7 +275,7 @@ export function buildVillage(): { layout: TownLayout; land: Terrain } {
       blend: PLOT.blend,
       core: PLOT.core,
       turn: { x: p.x, z: p.z, cos: Math.cos(p.yaw), sin: Math.sin(p.yaw) },
-      ...(b.interior && b.interior !== 'church' ? { pits: housePits(b, p.y) } : {}),
+      ...(pits.length ? { pits } : {}),
       ...(street ? { lean: street + margin - 0.4 } : {}),
       ...(leastWall ? { leastWall } : {}),
     });

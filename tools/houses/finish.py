@@ -143,7 +143,7 @@ for x, y, w, h in info['charts']:
     out[y - 4 : y + h + 4, x - 4 : x + w + 4] = q
 out[:8, :8] = 0
 # (a touch of noise, less than one step, hides the steps)
-Image.fromarray((np.clip(out + (rng.random(out.shape[:2] + (1,)) - 0.5) * (out > 0) / 255, 0, 1) * 255 + 0.5).astype(np.uint8)).save(f'{ROOT}/public/textures/rooms-light.webp', quality=92, method=6)
-Image.fromarray((code(spots) * 255 + 0.5).astype(np.uint8)).save(f'{ROOT}/public/textures/rooms-spots.webp', lossless=True, method=6)
-json.dump({'key': info['key'], 'density': info['atlas']['density'], 'spots': info['spots'], 'gains': gains}, open(f'{ROOT}/src/world/town/roomsLight.json', 'w'))
+Image.fromarray((np.clip(out + (rng.random(out.shape[:2] + (1,)) - 0.5) * (out > 0) / 255, 0, 1) * 255 + 0.5).astype(np.uint8)).save(f'{ROOT}/public/textures/{info["name"]}-light.webp', quality=92, method=6)
+Image.fromarray((code(spots) * 255 + 0.5).astype(np.uint8)).save(f'{ROOT}/public/textures/{info["name"]}-spots.webp', lossless=True, method=6)
+json.dump({'key': info['key'], 'density': info['atlas']['density'], 'spots': info['spots'], 'gains': gains}, open(f'{ROOT}/src/world/town/{info["name"]}Light.json', 'w'))
 print('light', light.max((0, 1)), 'mean', light[light.sum(2) > 0].mean(0))

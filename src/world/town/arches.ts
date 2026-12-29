@@ -80,7 +80,14 @@ export function archHead(out: Built, w: ArchWall, s0: number, s1: number, top: n
       );
     }
   }
-  // solid: layers of boxes in each corner
+  archSolids(out, w, s0, s1, top, colour);
+}
+
+/** What is solid of the corners over an arch: layers of boxes. */
+export function archSolids(out: Built, w: ArchWall, s0: number, s1: number, top: number, colour: number): void {
+  const r = (s1 - s0) / 2;
+  const sc = (s0 + s1) / 2;
+  const spring = top - r;
   for (let k = 0; k < ARCH_LAYERS; k++) {
     const y0 = spring + (r * k) / ARCH_LAYERS;
     const y1 = spring + (r * (k + 1)) / ARCH_LAYERS;

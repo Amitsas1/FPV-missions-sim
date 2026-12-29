@@ -49,8 +49,8 @@ export function openWindow(k: Kit, panes: Pane[], r: Room, w: Wall, o: Opening, 
   }
 }
 
-/** The fixed light in the top of an arched opening: a curved frame, spokes from the middle, glass between. */
-export function fanlight(k: Kit, panes: Pane[], r: Room, w: Wall, o: Opening, d: number, paint: Finish): void {
+/** The fixed light in the top of an arched opening: a curved frame, spokes from the middle, glass between. `shut`: nobody ever sees its back. */
+export function fanlight(k: Kit, panes: Pane[], r: Room, w: Wall, o: Opening, d: number, paint: Finish, shut = false): void {
   const rise = o.rise as number;
   const spring = o.y1 - rise;
   const at = (s: number, y: number, q: number): P3 => k.on(r, w, o.s + s, d + q, spring + y);
@@ -59,7 +59,7 @@ export function fanlight(k: Kit, panes: Pane[], r: Room, w: Wall, o: Opening, d:
   const inner = archLine(o.w - 0.09, rise - 0.045, 12);
   const uv: [number, number][] = [[0, 0], [0.1, 0], [0.1, 0.045], [0, 0.045]];
   for (let i = 0; i < 12; i++) {
-    for (const e of [1, -1]) k.mesh.face([at(...outer[i], 0.024 * e), at(...outer[i + 1], 0.024 * e), at(...inner[i + 1], 0.024 * e), at(...inner[i], 0.024 * e)], [into[0] * e, into[1] * e, 0], paint, uv, 'fit');
+    for (const e of shut ? [-1] : [1, -1]) k.mesh.face([at(...outer[i], 0.024 * e), at(...outer[i + 1], 0.024 * e), at(...inner[i + 1], 0.024 * e), at(...inner[i], 0.024 * e)], [into[0] * e, into[1] * e, 0], paint, uv, 'fit');
     const [m0, m1] = [inner[i], inner[i + 1]];
     const u = Kit.along(w);
     k.mesh.face([at(...m0, 0.024), at(...m1, 0.024), at(...m1, -0.024), at(...m0, -0.024)], [-(m0[0] + m1[0]) * u[0], -(m0[0] + m1[0]) * u[1], -(m0[1] + m1[1])], paint, uv, 'fit');

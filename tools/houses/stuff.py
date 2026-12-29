@@ -213,7 +213,7 @@ L[6] = (mix(np.ones(3) * rgb(0x8F8473), c, on), 0.2 + 0.62 * on + 0.02 * noise(6
 
 # 7 white marble squares, 60 cm, with thin black strips between (your photo)
 x, y, on, luck, tx, ty = tiles(2, 0.004, 80, 0.018)
-strip = smooth(0.478 - soft * .5, 0.478 + soft * .5, np.maximum(np.abs(x), np.abs(y)))
+strip = smooth(0.4885 - soft * .5, 0.4885 + soft * .5, np.maximum(np.abs(x), np.abs(y)))
 shift = (tx * 0.37 + ty * 0.61)
 v1 = np.abs(fbm(2.2, 6, 0.6, 81) + 0.25 * np.sin(2 * np.pi * (X + Y)))
 v2 = np.abs(fbm(3.5, 6, 0.6, 82))

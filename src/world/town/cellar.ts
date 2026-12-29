@@ -1,3 +1,4 @@
+import { openRooms } from './openRooms';
 import type { Pit } from '../terrain';
 import type { BuildingSpec } from './layout';
 import type { Wall } from './roomKit';
@@ -39,7 +40,13 @@ export const CELLAR = {
 };
 
 /** How far the soil is dug out under a floor, metres. */
-const UNDER_FLOOR = -0.12;
+export const UNDER_FLOOR = -0.12;
+
+/** The same under the rooms on the ground floor of an ordinary house (openRooms.ts), if it has any. */
+function roomPits(b: BuildingSpec, y: number): Pit[] {
+  const e = CELLAR.wall / 2;
+  return openRooms(b).filter((r) => !r.floor).map(({ area: r }) => ({ x0: b.x0 + r.s0 - e, x1: b.x0 + r.s1 + e, z0: b.z1 - r.t1 - e, z1: b.z1 - r.t0 + e, y: y + UNDER_FLOOR }));
+}
 
 /**
  * Where the ground is dug out under a house with rooms, in the house's own x
@@ -47,6 +54,7 @@ const UNDER_FLOOR = -0.12;
  * to that. The edges run inside its walls, and no two holes overlap.
  */
 export function housePits(b: BuildingSpec, y: number): Pit[] {
+  if (b.kind === 'block') return roomPits(b, y);
   const c = b.cellar;
   const e = CELLAR.wall / 2;
   const [W, D] = [b.x1 - b.x0, b.z1 - b.z0];

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { CollisionWorld, type Contact, box, toLocal } from '../collision';
 import { buildBuilding } from './buildingGen';
-import { HOUSE_COLOURS, type HouseStyle, hipRoof, houseStyle, upperFloor, floorFaces } from './houses';
+import { HOUSE_COLOURS, type HouseStyle, hipRoof, houseParts, houseStyle, upperFloor, floorFaces } from './houses';
 import { type BuildingSpec, createTownLayout } from './layout';
 import { placeDir, placeTurn } from './place';
 import { emptyBuilt } from './built';
+import { openRooms } from './openRooms';
 import { HOUSE_PLANS } from './housePlans';
 import { signRect } from './houseSigns';
 import { TRIM } from './houseStones';
@@ -31,7 +32,18 @@ describe('house styles', () => {
   it('gives an old two-storey stone house its triple-arched window', () => {
     const old = houses.filter((h) => houseStyle(h) === 'stone' && h.floors >= 2 && h.x1 - h.x0 >= 7.5);
     expect(old.length).toBeGreaterThan(5);
-    for (const h of old) expect(buildBuilding(h).polys.filter((p) => p.colour === HOUSE_COLOURS.archGlass).length).toBe(3);
+    const closed = old.filter((h) => !openRooms(h).length);
+    expect(closed.length).toBeGreaterThan(5);
+    for (const h of closed) expect(buildBuilding(h).polys.filter((p) => p.colour === HOUSE_COLOURS.archGlass).length).toBe(3);
+    // (those with a room standing open have real arches: glass, or a way in)
+    for (const h of old) {
+      if (!openRooms(h).length) continue;
+      const arches: number[] = [];
+      houseParts(h, emptyBuilt(), (p) => p.kind === 'arches' && arches.push(p.floor));
+      expect(arches, h.id).toHaveLength(1);
+      const open = openRooms(h).find((r) => r.floor === arches[0] && r.openings.some((o) => o.kind === 'balcony'));
+      if (open) expect(open.openings.filter((o) => o.rise && o.wall === 'F').length, h.id).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it('keeps everything on or close to the house (nothing floats off into the street)', () => {

@@ -39,7 +39,7 @@ export const SURFACES: readonly Surface[] = [
   { name: 'asphalt', texture: 'asphalt', tile: [4, 4], roughness: 0.95 },
   { name: 'concrete', texture: 'concrete', tile: [4, 2], roughness: 0.92 },
   { name: 'wood', texture: 'wood', tile: [2, 2], roughness: 0.7 },
-  { name: 'sandstone', texture: 'sandstone', tile: [3, 3], roughness: 0.92 },
+  { name: 'sandstone', texture: 'sandstone', tile: [1.64, 1.64], roughness: 0.92 },
   // the church's coloured glass, glowing from inside (see TownLook)
   { name: 'glass', texture: null, tile: [1, 1], roughness: 0.3 },
   // cars' paint and windows, and solar panels (their cells: see TownLook): smooth, so they catch the sky

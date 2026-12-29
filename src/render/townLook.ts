@@ -223,7 +223,6 @@ export class TownLook {
     cam.near = 1;
     cam.far = 400;
     cam.updateProjectionMatrix();
-    this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.04;
     (this.sun.shadow as unknown as { filterNode: ShaderNode }).filterNode = softEdge;
     this.sun.shadow.camera.layers.enable(SHADE_LAYER);
@@ -681,6 +680,8 @@ export class TownLook {
     // picture (Three.js r187), so a quality change resizes it on the next load.
     if (this.mode === null) {
       this.sun.shadow.mapSize.setScalar(QUALITY[mode].shadow);
+      // (as deep as the points of the map are wide, no more: whatever is thinner than this lets the sun through under it)
+      this.sun.shadow.bias = mode === 'low' ? -0.0003 : -0.00015;
       // a smaller shadow area on Low: as sharp with half the shadow map
       const half = QUALITY[mode].shadowHalf;
       const cam = this.sun.shadow.camera;

@@ -6,15 +6,15 @@ import { type FaceHole, TRIM, colonnette, moulding, quoins, surround } from './h
 import { type BuildingSpec, ROOF_PALE, ROOF_TERRACOTTA, type Side } from './layout';
 
 /** The band of render round the foot of a house, sloping off at the top; the course of stone between its floors; what carries the eaves; the stones on top of a parapet. */
-const FOOT = [[0.03, 0.5], [0, 0.54]] as const;
-const COURSE = [[0, -0.12], [0.035, -0.12], [0.035, -0.055], [0.075, -0.03], [0.075, 0.03], [0, 0.055]] as const;
-const CORNICE = [[0, -0.4], [0.03, -0.4], [0.03, -0.34], [0.05, -0.31], [0.05, -0.27], [0.13, -0.2], [0.13, -0.14]] as const;
+export const FOOT = [[0.03, 0.5], [0, 0.54]] as const;
+export const COURSE = [[0, -0.12], [0.035, -0.12], [0.035, -0.055], [0.075, -0.03], [0.075, 0.03], [0, 0.055]] as const;
+export const CORNICE = [[0, -0.4], [0.03, -0.4], [0.03, -0.34], [0.05, -0.31], [0.05, -0.27], [0.13, -0.2], [0.13, -0.14]] as const;
 const COPING = [[0.015, 0.55], [0.055, 0.55], [0.055, 0.615], [0.04, 0.635], [-0.225, 0.635], [-0.24, 0.615], [-0.24, 0.55], [-0.2, 0.55]] as const;
 /** How far the tiles reach over the walls. */
 export const EAVES = 0.45;
 
 /** What is left of s0..s1 between y0 and y1 once the openings (and `gap` round them) are cut out. */
-function between(s0: number, s1: number, y0: number, y1: number, holes: readonly Pick<FaceHole, 's0' | 's1' | 'y0' | 'y1' | 'shutter'>[], gap: number): [number, number][] {
+export function between(s0: number, s1: number, y0: number, y1: number, holes: readonly Pick<FaceHole, 's0' | 's1' | 'y0' | 'y1' | 'shutter'>[], gap: number): [number, number][] {
   let runs: [number, number][] = [[s0, s1]];
   for (const h of holes) {
     if (h.y0 - gap >= y1 || h.y1 + gap <= y0) continue;

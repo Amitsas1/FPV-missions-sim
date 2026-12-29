@@ -8,7 +8,9 @@ game works that out live. Writes
   rooms-spots.webp   the light round the small things, one point each
   src/world/town/roomsLight.json   which rooms it belongs to (roomsKey)
 
-  node tools/houses/export.mjs <data>
+(open-light.webp and so on for the ordinary houses with a room or two)
+
+  node tools/houses/export.mjs <data> [full|open]
   <python with bpy> tools/houses/bake.py <data> <project> [samples] [house ids]
 """
 import json

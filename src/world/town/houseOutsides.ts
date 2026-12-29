@@ -29,7 +29,7 @@ export function houseOutside(out: Built, spec: BuildingSpec, f: Frame, house: Ho
   const k = new Kit(f, out, mesh);
   mesh.front = true;
   const { floorHeight } = spec;
-  balcony(k, house, floorHeight);
+  balcony(k, house.balcony, floorHeight);
   signs(k, house.signs);
   rainPipes(k, house, spec.floors * floorHeight, spec.roof === ROOF_TERRACOTTA);
   doorLight(k, house);
@@ -52,8 +52,8 @@ function bracket(deep: number, high: number): P2[] {
   return line;
 }
 
-function balcony(k: Kit, house: HousePlan, y: number): void {
-  const [a0, a1, d] = house.balcony;
+/** A stone balcony on brackets, with an iron railing: from a to a, how deep. */
+export function balcony(k: Kit, [a0, a1, d]: HousePlan['balcony'], y: number): void {
   const thick = 0.12;
   const m = k.mesh;
   const [top, under] = [y - 0.02, y - 0.02 - thick];

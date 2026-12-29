@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { createClutter, CRATE, STALL_COLOURS } from '../world/town/clutter';
 import { houseRandom } from '../world/town/houses';
 import type { BuildingSpec } from '../world/town/layout';
+import { openRooms } from '../world/town/openRooms';
 import { placePoint } from '../world/town/place';
 import type { FurniturePiece } from './furniture';
 import type { Terrain } from '../world/terrain';
@@ -38,8 +39,9 @@ type Panel = (points: Point[], shade: number, turn?: [number, number], plain?: b
  * A photo of a house front made solid: windows and doors set back, sills
  * and corners standing out. `turn` says which way the photo runs on over a
  * side that goes into the wall (so it is not one row of pixels, smeared).
+ * `hung`: how high the awning is fixed, as a part of the storey.
  */
-export function relief(tile: number, flip: boolean, width: number, add: Panel, ends: [boolean, boolean]) {
+export function relief(tile: number, flip: boolean, width: number, add: Panel, ends: [boolean, boolean], hung = 0.99) {
   const rects = cutouts[tile].map(([x, y, u, v]): Rect => flip ? [1 - u, y, 1 - x, v] : [x, y, u, v]);
   rects.sort((a, b) => a[0] - b[0]);
   const wall = FACING, recess = 0.104;
@@ -84,7 +86,7 @@ export function relief(tile: number, flip: boolean, width: number, add: Panel, e
     const seam = (i: number, h: number): Point =>
       [0.095 + 0.81 * i / n, h - (i % 2) * 0.014, 1.10];
     for (let i = 0; i < n; i++) {
-      add([seam(i, 0.83), seam(i+1, 0.83), [seam(i+1, 0)[0],0.99,wall], [seam(i, 0)[0],0.99,wall]], 1);
+      add([seam(i, 0.83), seam(i+1, 0.83), [seam(i+1, 0)[0],hung,wall], [seam(i, 0)[0],hung,wall]], 1);
       add([seam(i, 0.73), seam(i+1, 0.73), seam(i+1, 0.83), seam(i, 0.83)], 0.87);
     }
   }
@@ -154,6 +156,8 @@ export function streetProps(buildings: BuildingSpec[], land: Terrain): Furniture
     if (!p || b.kind !== 'block' || !inMarket(p.x, p.z) || b.front !== 's') continue;
     const rng = houseRandom(b.id + '/doorstep');
     const shop = Math.abs(p.x) < 24 && p.z < -20 && p.z > -115;
+    // (nothing stands in front of a door you can fly through)
+    if (openRooms(b).some((r) => !r.floor)) continue;
     const side = rng() < 0.5 ? 1 : -1;
     const prop = (kind: FurniturePiece['kind'], s: number, d: number, size: FurniturePiece['size']) => {
       const [x, y, z] = placePoint(p, s, 0, b.z1 + d);

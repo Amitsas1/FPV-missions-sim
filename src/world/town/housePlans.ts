@@ -72,10 +72,10 @@ export interface HousePlan {
 
 const FLOOR = 3.2;
 /** The wall between front and back rooms, and the thin ones between rooms. */
-const THIN = 0.12;
+export const THIN = 0.12;
 
 // ---- openings ----
-const open = (wall: Wall, s: number, w: number, y0: number, y1: number, kind: ShellOpening['kind'], rise?: number): ShellOpening => ({ wall, s, w, y0, y1, kind, ...(rise ? { rise } : {}) });
+export const open = (wall: Wall, s: number, w: number, y0: number, y1: number, kind: ShellOpening['kind'], rise?: number): ShellOpening => ({ wall, s, w, y0, y1, kind, ...(rise ? { rise } : {}) });
 const doors = (a: number): ShellOpening[] => [open('F', a, 2.4, 0, 2.7, 'door'), open('B', a, 2, 0, 2.7, 'door')];
 const win = (wall: Wall, s: number, floor: 0 | 1, w = 1.3, sill = 1, h = 1.4): ShellOpening => open(wall, s, w, floor * FLOOR + sill, floor * FLOOR + sill + h, 'window');
 const arched = (wall: Wall, s: number, w: number, sill: number, top: number): ShellOpening => open(wall, s, w, FLOOR + sill, FLOOR + top, 'window', w / 2);
@@ -86,28 +86,28 @@ const triple = (a: number): ShellOpening[] => [arched('F', a - 1.25, 1, 0.75, 2.
 const stairWindow = (D: number): ShellOpening => open('L', D - 2.75, 1, 2, 4.9, 'stair', 0.5);
 
 // ---- walls inside ----
-const arch = (s: number, w = 1.4, h = 2.6, rise = Math.min(0.7, w / 2)): InnerHole => ({ s, w, y0: 0, y1: h, rise, kind: 'arch' });
+export const arch = (s: number, w = 1.4, h = 2.6, rise = Math.min(0.7, w / 2)): InnerHole => ({ s, w, y0: 0, y1: h, rise, kind: 'arch' });
 /** A door 0.9 m wide from `s0`; `leaf`: see spaces.ts. */
-const door = (s0: number, leaf: InnerHole['leaf']): InnerHole => ({ s: s0 + 0.45, w: 0.9, y0: 0, y1: 2.1, kind: 'door', leaf });
-const across = (b: number, a0: number, a1: number, holes: InnerHole[] = [], thick = THIN): InnerWall => ({ along: 'a', at: b, thick, from: a0, to: a1, holes });
-const inward = (a: number, b0: number, b1: number, holes: InnerHole[] = [], thick = THIN): InnerWall => ({ along: 'b', at: a, thick, from: b0, to: b1, holes });
+export const door = (s0: number, leaf: InnerHole['leaf']): InnerHole => ({ s: s0 + 0.45, w: 0.9, y0: 0, y1: 2.1, kind: 'door', leaf });
+export const across = (b: number, a0: number, a1: number, holes: InnerHole[] = [], thick = THIN): InnerWall => ({ along: 'a', at: b, thick, from: a0, to: a1, holes });
+export const inward = (a: number, b0: number, b1: number, holes: InnerHole[] = [], thick = THIN): InnerWall => ({ along: 'b', at: a, thick, from: b0, to: b1, holes });
 
 // ---- finishes ----
-const paint = (c: number): Finish => finish('paint', c);
-const oil = (c: number): Finish => finish('paint', c, 0.34);
-const TILES = finish('cement', 0xffffff);
-const MARBLE = finish('marble', 0xffffff);
-const TERRAZZO = finish('terrazzo', 0xffffff);
-const GLAZED = finish('glaze', 0xf2f1ea);
-const LIME = finish('lime', 0xefe6d6);
-const RAW = finish('lime', 0xbcb8b0);
+export const paint = (c: number): Finish => finish('paint', c);
+export const oil = (c: number): Finish => finish('paint', c, 0.34);
+export const TILES = finish('cement', 0xffffff);
+export const MARBLE = finish('marble', 0xffffff);
+export const TERRAZZO = finish('terrazzo', 0xffffff);
+export const GLAZED = finish('glaze', 0xf2f1ea);
+export const LIME = finish('lime', 0xefe6d6);
+export const RAW = finish('lime', 0xbcb8b0);
 
 // ---- the middle of a room, wall to wall ----
-const picture = (back: Wall, at: number, s: number, y: number, w: number, h: number, kind: number, name: Item[0] = 'wood/picture', d = 0.03): Item => {
+export const picture = (back: Wall, at: number, s: number, y: number, w: number, h: number, kind: number, name: Item[0] = 'wood/picture', d = 0.03): Item => {
   const [p, q] = [s - w / 2, s + w / 2];
   return back === 'L' ? [name, at, at + d, p, q, h, back, { y, kind }] : back === 'R' ? [name, at - d, at, p, q, h, back, { y, kind }] : back === 'F' ? [name, p, q, at, at + d, h, back, { y, kind }] : [name, p, q, at - d, at, h, back, { y, kind }];
 };
-const rug = (a0: number, a1: number, b0: number, b1: number, kind = 0): Item => ['seats/rug', a0, a1, b0, b1, 0.012, 'L', { kind }];
+export const rug = (a0: number, a1: number, b0: number, b1: number, kind = 0): Item => ['seats/rug', a0, a1, b0, b1, 0.012, 'L', { kind }];
 
 const lane: HousePlan = {
   timber: finish('wood', 0xa9764c, 0.45),
