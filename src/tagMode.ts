@@ -12,7 +12,8 @@ import { PassRing, type PassEvent } from './game/passRing';
 import { RingTag, TAG, type TagEvent } from './game/ringTag';
 import { edgeArrow, onScreen } from './render/screenPoint';
 import { FREE_RING, TAG_COLOURS, TagView } from './render/tagView';
-import type { CollisionWorld } from './world/collision';
+import type { AABB, CollisionWorld } from './world/collision';
+import { isInside } from './world/zones';
 import type { HudMarker, MissionHud } from './ui/osd';
 import type { Sounds } from './ui/sound';
 
@@ -66,6 +67,8 @@ export class TagMode {
   constructor(
     private readonly scene: THREE.Scene,
     private readonly world: CollisionWorld,
+    /** Where the bots don't go: inside the buildings, and down to the cellar doors. */
+    private readonly zones: readonly AABB[],
     private readonly drone: Drone,
     private readonly cfg: FlightConfig,
     private readonly sounds: Sounds,
@@ -129,7 +132,7 @@ export class TagMode {
     const fz = -Math.cos(sp.yaw);
     const over = { x: sp.x + fx * RING_AHEAD, y: sp.y + 30, z: sp.z + fz * RING_AHEAD };
     const ringAt = { x: over.x, y: this.world.floorBelow(over, 0.1) + RING_UP, z: over.z };
-    const game = this.kind === 'pass' ? new PassRing(this.names, { c: ringAt, n: { x: fx, y: 0, z: fz } }) : new RingTag(this.names);
+    const game = this.kind === 'pass' ? new PassRing(this.names, { c: ringAt, n: { x: fx, y: 0, z: fz } }, (p) => isInside(this.zones, p)) : new RingTag(this.names);
     this.bots = [];
     // the player on the start, the bots in a row beside it, alternating sides
     this.drone.reset(sp, sp.yaw);
@@ -285,6 +288,7 @@ export class TagMode {
     let note = this.time < this.note.until ? this.note : null;
     if (!note && game.playing && game.timeLeft < 30) note = { text: `${Math.ceil(game.timeLeft)} S LEFT`, cls: 'warn', until: 0 };
     if (game instanceof PassRing) {
+      if (game.playing && game.holder === 0 && game.hiding) note = { text: 'NO POINTS INDOORS', cls: 'bad', until: 0 };
       if (!note && game.playing && game.holder === 0) note = { text: game.live ? 'YOU HAVE THE RING' : 'YOU HAVE THE RING · SAFE', cls: 'good', until: 0 };
       if (!note && game.playing && game.holder < 0) note = { text: 'THE RING IS FREE', cls: '', until: 0 };
     } else if (!note && game.playing && !game.live(0) && !game.players[0].down) {
@@ -334,9 +338,11 @@ export class TagMode {
           this.note = { text: `${this.names[e.by]} HAS THE RING`, cls: '', until: this.time + 1.2 };
         }
         break;
-      case 'drop':
-        this.note = { text: e.of === 0 ? 'YOU DROPPED THE RING' : `${this.names[e.of]} DROPPED THE RING`, cls: e.of === 0 ? 'bad' : '', until: this.time + 1.5 };
+      case 'drop': {
+        const who = e.of === 0 ? 'YOU' : this.names[e.of];
+        this.note = { text: e.back ? 'RING BACK AT THE FOUNTAIN' : `${who} DROPPED THE RING`, cls: e.of === 0 ? 'bad' : '', until: this.time + (e.back ? 2.5 : 1.5) };
         break;
+      }
       case 'finish':
         this.finish(game, (i) => `${game.players[i].takes} TAKES`);
         break;

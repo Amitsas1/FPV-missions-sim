@@ -20,6 +20,9 @@ interface SafePoint extends Vec3 {
 /** Fastest a soft bump (a delivery drone in the parcel game) pushes the quad away, m/s. */
 export const GENTLE_BUMP = 1.5;
 
+/** Safe points kept: 4 s of flying, enough to look back past a slow climb up the stairs. */
+const TRAIL = 16;
+
 export class Drone {
   readonly state: QuadState = createQuadState();
   /** State before the last physics step, for smooth drawing between steps. */
@@ -116,8 +119,8 @@ export class Drone {
    * from at least half a second before the crash (the newest one if it never
    * crashed), dropped onto whatever is below it: there, or the nearest
    * level spot a few metres round it, so it doesn't slide or roll down a
-   * slope (`findLevel`; the bots just drop straight down). With no safe
-   * point at all it goes to `start`.
+   * slope, and turned to where the way is open (`findLevel`; the bots just
+   * drop straight down). With no safe point at all it goes to `start`.
    */
   continueHere(world: CollisionWorld, start: Vec3, startYaw: number, findLevel = true): void {
     // after the battery died you'd put in a fresh one before flying on
@@ -131,10 +134,39 @@ export class Drone {
       return;
     }
     const r = this.cfg.quad.radius;
-    const at = findLevel ? levelSpot(world, pick, r) : { x: pick.x, y: world.floorBelow(pick, r), z: pick.z };
-    this.reset(at, pick.yaw);
+    const at = findLevel ? this.landing(world, pick, r) : { x: pick.x, y: world.floorBelow(pick, r), z: pick.z, yaw: pick.yaw };
+    const yaw = findLevel ? openWay(world, at, at.yaw) : at.yaw;
+    this.reset(at, yaw);
     // crash again straight away and you come back here
-    this.trail.push({ ...at, yaw: pick.yaw, t: this.time });
+    this.trail.push({ x: at.x, y: at.y, z: at.z, yaw, t: this.time });
+  }
+
+  /**
+   * Where to go on from a safe point, and facing which way. Under a roof the
+   * floor it was flying over counts: over a stairwell the floor below may be
+   * the cellar's, two storeys down, so then another safe point near it is
+   * used that has a floor close under it: a newer one (it got upstairs), or
+   * else an older one (the hall it climbed from). In a hall as high as the
+   * bell tower there is none: straight down.
+   */
+  private landing(world: CollisionWorld, pick: SafePoint, r: number): Vec3 & { yaw: number } {
+    if (underRoof(world, pick)) {
+      const i = this.trail.indexOf(pick);
+      for (const p of [...this.trail.slice(i), ...this.trail.slice(0, i).reverse()]) {
+        if (Math.hypot(p.x - pick.x, p.z - pick.z) > INDOORS.back) break;
+        if (p !== pick && p.y - world.floorBelow(p, r, INDOORS.drop) > INDOORS.drop) continue;
+        const at = underRoof(world, p) ? levelSpot(world, p, r, true) : null;
+        if (at) return { ...at, yaw: p.yaw };
+      }
+      // it hung in the stairwell all along: look over the rail for the floor beside it
+      for (let up = 0.3; up <= INDOORS.rail; up += 0.3) {
+        const over = { x: pick.x, y: pick.y + up, z: pick.z };
+        if (world.sphereContacts(over, r + 0.1, this.contacts, false) > 0) break;
+        const at = levelSpot(world, over, r, true);
+        if (at) return { ...at, yaw: pick.yaw };
+      }
+    }
+    return { ...(levelSpot(world, pick, r) ?? { x: pick.x, y: world.floorBelow(pick, r), z: pick.z }), yaw: pick.yaw };
   }
 
   /** Remember where it is every quarter second while flying with room around it. */
@@ -144,7 +176,14 @@ export class Drone {
     if (this.trailTimer < 0.25) return;
     this.trailTimer = 0;
     const s = this.state;
-    if (world.sphereContacts(s.p, 0.6, this.contacts) > 0 || world.foliageAt(s.p) > 0) return;
+    if (world.foliageAt(s.p) > 0) return;
+    if (world.sphereContacts(s.p, 0.6, this.contacts) > 0) {
+      // on a staircase or in a small room there is never that much room: a tighter spot is remembered
+      // when the last good one is a few metres back (or it would put you out in the street)
+      const last = this.trail[this.trail.length - 1];
+      const near = last !== undefined && Math.hypot(last.x - s.p.x, last.y - s.p.y, last.z - s.p.z) < 2;
+      if (near || world.sphereContacts(s.p, 0.28, this.contacts) > 0) return;
+    }
     let yaw: number;
     if (Math.hypot(s.v.x, s.v.z) > 1) {
       yaw = Math.atan2(-s.v.x, -s.v.z);
@@ -153,7 +192,7 @@ export class Drone {
       yaw = Math.atan2(-this.up.x, -this.up.z);
     }
     this.trail.push({ x: s.p.x, y: s.p.y, z: s.p.z, yaw, t: this.time });
-    if (this.trail.length > 8) this.trail.shift();
+    if (this.trail.length > TRAIL) this.trail.shift();
   }
 
   /** Arm switch handling, like Betaflight: arm only with throttle low. */
@@ -364,34 +403,76 @@ export const REST = { ny: 0.87, speed: 0.3 };
 /** How far round a continue spot to look for level ground, m, and how uneven it may be (height change over LEVEL.span), m. */
 export const LEVEL = { rings: [0, 0.5, 1, 1.5, 2, 3, 4, 5], span: 0.25, uneven: 0.05 };
 
+/** Indoors: how far up a roof counts, how far down the floor may be (a storey is 3.2), how far across to look, how far back along the way it came, how far up to look over a rail, and how far a floor goes on at least one way of each two (a window sill does not), m. */
+const INDOORS = { roof: 6, drop: 3, across: 3, back: 6, rail: 1.5, wide: 0.45 };
+
 /**
  * Where to put the quad down near p: dropped straight onto whatever is below
  * p if that is level, or else onto the nearest level spot round it that p
  * can see straight across (clear of walls and leaves at p's height, so never
- * behind a wall or inside a house).
- * If nothing near is level, straight below p.
+ * behind a wall or inside a house), with nothing beside it touching it. With
+ * `indoors`, only onto the same storey's floor and under a roof (not out
+ * through a window, nor on its sill). Null if nothing near is level.
  */
-export function levelSpot(world: CollisionWorld, p: Vec3, r: number): Vec3 {
+export function levelSpot(world: CollisionWorld, p: Vec3, r: number, indoors = false): Vec3 | null {
   const L = LEVEL;
   const out: Contact[] = [];
+  const drop = indoors ? INDOORS.drop : Infinity;
   for (const ring of L.rings) {
+    if (indoors && ring > INDOORS.across) break;
     const n = ring === 0 ? 1 : Math.max(8, Math.round((2 * Math.PI * ring) / 0.5));
     for (let k = 0; k < n; k++) {
       const a = (2 * Math.PI * k) / n;
       const q = { x: p.x + ring * Math.sin(a), y: p.y, z: p.z + ring * Math.cos(a) };
       if (ring > 0 && !clearLine(world, p, q, r + 0.1, out)) continue;
-      const y = world.floorBelow(q, r);
+      const y = world.floorBelow(q, r, drop);
+      if (p.y - y > drop) continue;
+      if (world.sphereContacts({ x: q.x, y: y + 0.03, z: q.z }, r, out, false) > 0) continue;
       let level = true;
       for (const [ox, oz] of [[L.span, 0], [-L.span, 0], [0, L.span], [0, -L.span]]) {
-        if (Math.abs(world.floorBelow({ x: q.x + ox, y: q.y, z: q.z + oz }, r) - y) > L.uneven) {
+        if (Math.abs(world.floorBelow({ x: q.x + ox, y: q.y, z: q.z + oz }, r, drop) - y) > L.uneven) {
           level = false;
           break;
         }
       }
-      if (level) return { x: q.x, y, z: q.z };
+      const goesOn = (ox: number, oz: number): boolean => Math.abs(world.floorBelow({ x: q.x + ox, y: q.y, z: q.z + oz }, r, drop) - y) <= L.uneven;
+      const w = INDOORS.wide;
+      if (level && (!indoors || (underRoof(world, q) && (goesOn(w, 0) || goesOn(-w, 0)) && (goesOn(0, w) || goesOn(0, -w))))) return { x: q.x, y, z: q.z };
     }
   }
-  return { x: p.x, y: world.floorBelow(p, r), z: p.z };
+  return null;
+}
+
+/** Is there something solid over p (a ceiling, a deck)? */
+function underRoof(world: CollisionWorld, p: Vec3): boolean {
+  const out: Contact[] = [];
+  for (let up = 0.2; up <= INDOORS.roof; up += 0.2) if (world.sphereContacts({ x: p.x, y: p.y + up, z: p.z }, 0.15, out, false) > 0) return true;
+  return false;
+}
+
+/** The way to face at p: `yaw`, unless something is close ahead there; then the nearest turn with room to fly off. */
+function openWay(world: CollisionWorld, p: Vec3, yaw: number): number {
+  const out: Contact[] = [];
+  const room = (turn: number): number => {
+    const q = { x: 0, y: p.y + 0.3, z: 0 };
+    for (let d = 0.1; d <= 1.5; d += 0.1) {
+      q.x = p.x - Math.sin(yaw + turn) * d;
+      q.z = p.z - Math.cos(yaw + turn) * d;
+      if (world.sphereContacts(q, 0.1, out, false) > 0 || world.foliageAt(q) > 0) return d;
+    }
+    return Infinity;
+  };
+  const ahead = room(0);
+  if (ahead > 1) return yaw;
+  let best = 0;
+  let most = ahead;
+  for (const eighths of [1, -1, 2, -2, 3, -3, 4]) {
+    const turn = (eighths * Math.PI) / 4;
+    const clear = room(turn);
+    if (clear > most) [best, most] = [turn, clear];
+    if (most === Infinity) break;
+  }
+  return yaw + best;
 }
 
 /** Is the straight line from a to b (level) clear for a sphere of radius r: no walls, no leaves? */

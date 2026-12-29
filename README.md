@@ -80,14 +80,17 @@ You start on the south side of the square, facing north. Around you:
   Valley road heads west and down the valley. **Lanes** branch off them through the village, between
   houses at different levels.
 - **Buildings you can fly into:** the meeting hall, the café on the square, the Market shop, the Main road
-  shop, the Lane house and the Village house. Each has a door at the front and back and windows on every
-  floor, each with a frame round it; the windows are open holes you can fly through. Inside are
-  real-size rooms like the old Lebanese houses: painted walls (pale blue, cream, green, ochre or rose),
-  patterned cement-tile floors, a moulded ceiling with a painted band, a chandelier, and a round-topped
-  arch (1.4 m wide, 2.6 m high) between the front and back room. Stairs with a gap beside them lead to the
-  next floor. The furniture is real 3D models (sofas, armchairs, rugs, kitchen tables and chairs, beds,
-  café tables with plastic chairs, shop shelves, crates, plants); everything you see is solid. Upstairs,
-  fly out through a balcony door. The meeting hall is one big open room, its floor covered wall to wall in rows of prayer rugs
+  shop, the Lane house and the Village house. The five houses are two storeys each, furnished like real
+  Lebanese homes and shops, and everything you see in them is solid:
+  - **Lane house:** a salon behind three arches, a kitchen, bedrooms, a bathroom, and a stone-vaulted cellar with olive jars.
+  - **Village house:** a room of floor sofas, a salon, a big kitchen, a piano upstairs, and a cross-vaulted cellar with a workbench and a copper still.
+  - **Café:** a bar, marble tables and a kitchen; upstairs a billiard room; under it a wine cellar with a beamed ceiling.
+  - **Market shop:** a grocer's with full shelves and a store room; a flat upstairs; under it a stock room.
+  - **Main road shop:** a bakery with a wood-fired oven; a flat and a half-built room upstairs, with a stair up the outside wall. No cellar.
+
+  A proper staircase with a railing joins the floors, wide enough to fly up. Doors and windows stand
+  open: fly in at the front, out over a balcony, down the stairs, and out through the cellar's own door,
+  up the stone passage behind the house. The **meeting hall** is one big open room, its floor covered wall to wall in rows of prayer rugs
   (burgundy, brown, green and yellow), with two rows of columns to slalom, chandeliers and a plant in each corner; its round-topped windows are coloured glass (solid), and
   its doors are arched.
 - **The parking garage** on the Main road at the east edge of the village, its entrance on the road:
@@ -124,19 +127,22 @@ You start on the south side of the square, facing north. Around you:
 
 **The look.** Photo textures (free CC0 ones from ambientCG, see `public/textures/CREDITS.md`) on every
 surface: plaster and sandstone on the houses, stone on the meeting hall and tower, clay roof tiles, cobbles on the square and
-streets, asphalt on the Main road, concrete in the garage and patterned tiles on the floors inside. Each house keeps its
+streets, asphalt on the Main road and concrete in the garage. Each house keeps its
 own plaster colour, with rain streaks and patches where it has peeled. The sky is a photographed one, and it
 also lights everything (bluer from above, brighter towards the sun; car paint reflects it). The sun casts sharp
 shadows around you and simpler ones across the whole village. Terraces, plots and roads are held up by drystone
-walls, and the mountain, valley and sea are baked pictures on a real relief (`tools/landscape/`). Rooms are darker
+walls, and the mountain, valley and sea are baked pictures on a real relief (`tools/landscape/`). In the houses
+you can fly into, the light is worked out beforehand with Blender's Cycles (sky through the windows, light thrown back by
+the floor and walls, the lamps), so rooms have soft shadows and cost no more to draw than a wall outside; only the sun
+on the floor is live. Rooms are darker
 than the street, and the camera adjusts when you fly in or out of a building, like a real FPV camera
 (about half a second). Settings → Quality: **Low** (the phone default) uses smaller textures, no bump
 maps, softer shadows, a simpler ground and modelled trees only within 80 m; **High** uses sharper textures with bump maps,
 blades of grass near you and modelled trees within 150 m (further off, trees are pictures that turn to you); **Ultra** (computers only: a phone set to Ultra gets High) adds soft
 shading in corners and creases, where the sky's light doesn't reach (ambient occlusion: it draws the
 near scene twice, so it needs a good graphics card). Furniture is drawn within 30 m on Low and 50 m on
-High and Ultra; the outdoor props within 55 m and 85 m. The shadow, tree and model detail change on the
-next page load. The models (about 2 MB, free CC0 models from Poly Haven, see `public/models/CREDITS.md`)
+High and Ultra, the other small things in the houses within 60 m and 120 m, the outdoor props within 55 m and 85 m.
+The shadow, tree and model detail, and the insides of the houses, change on the next page load. The models (about 2 MB, free CC0 models from Poly Haven, see `public/models/CREDITS.md`)
 load after the village; until then plain boxes stand in for them.
 
 **Crashes.** Scraping along a wall or skidding on the floor is fine: the quad bounces off. It only
@@ -145,7 +151,9 @@ about 17 km/h, Hard above about 13 km/h), or lies upside down for a moment. To c
 before the crash: press R, B on the gamepad, tap RESET on the phone, or flip the radio's arm switch off
 and on. The quad is put down on the floor straight below that spot (the ground, a floor inside, or a roof),
 never left in the air; if the ground there slopes, on the nearest level patch within 5 m that it can see
-from there, so it doesn't slide or roll away. Sitting disarmed, it grips the ground like a real quad on grass
+from there, so it doesn't slide or roll away. Indoors that is the storey you were flying on (or, if you had
+only just come up the stairs, the hall below), never the cellar at the bottom of the stairwell; and if the way
+ahead is blocked, the quad is turned to where it can fly off. Sitting disarmed, it grips the ground like a real quad on grass
 (slopes up to about 30°). To go back to the start: Shift+R, hold B, or hold RESET.
 
 **The OSD** is laid out like Betaflight's: flight mode (AIR / ACRO / ANGL), height, g-force and speed top left,
@@ -236,12 +244,12 @@ height and style: frame, arch, hoop or banner).
 ## Balloon hunt
 
 Esc → **Missions** → **Balloon hunt** → **Easy** or **Hard** → **Start**. Arm to start the 3-2-1 countdown.
-Ten balloons are hidden round the village, a different ten every time (from 35 places). Fly into one to pop it.
+Ten balloons are hidden round the village, a different ten every time (from 45 places). Fly into one to pop it.
 
 | | Easy | Hard |
 | --- | --- | --- |
 | Balloons | big (about 1 m) | small (about half that) |
-| Where | all outdoors: streets, roofs, under arches, high over the lanes | some inside the café, garage, bell tower and meeting hall |
+| Where | all outdoors: streets, roofs, under arches, high over the lanes | four inside: in the rooms, cellars and upstairs of the five houses, the garage, bell tower and meeting hall |
 | Wind | they only bob | the outdoor ones drift on their strings |
 | Help | a marker with the distance over every balloon on screen, and an arrow to the nearest when none is | nothing, unless you take a hint |
 | Clock | counts up until all 10 are popped | 4 minutes; the score is how many you popped, then the time left |
@@ -330,6 +338,10 @@ Everyone starts on the village square; arm to start the 3-2-1 countdown. The bot
 - A new holder **can't lose it for 2 seconds** (the ring is dim meanwhile).
 - **Crash with the ring and you drop it:** it hangs where it was, white again, until someone flies through it
   (you too, once you continue).
+- The bots only fly outdoors, so **indoors the holder scores for 3 seconds and no more** (NO POINTS INDOORS)
+  until it is out again: flying through a house is fine, hiding in its cellar (or on the way down to its door)
+  isn't. After 10 seconds in there it loses the ring, which goes back over the fountain, and so does a ring
+  dropped indoors.
 - A marker shows the ring with its distance when it's on the screen, and a yellow **arrow** at the edge
   points to it when it isn't. ◆ marks who has it, by their name and on the scoreboard.
 - **Green flash** when you take the ring, **red** when someone takes it from you. 5 minutes, most points wins.
@@ -373,7 +385,10 @@ over the streets and roofs, every link between them checked clear of walls, leav
   landed quad; the cars are moving solid boxes in the collision world), `deliveries.ts` (the delivery
   drones: their slow-turning flight, stops and giving way, losing their parcel and landing; their loops are
   in `deliveries.json`, made once from the bots' waypoint map and checked by the tests),
-  `interiors.ts` (rooms, arches, stairs, painted ceilings, rugs and where the furniture goes),
+  `housePlans.ts` (the five houses you can fly into, as data: every opening, wall, lamp and piece of furniture),
+  `houseRooms.ts`, `roomJoinery.ts` and `cellarRooms.ts` (their rooms, stairs, doors and cellars), `houseOutsides.ts`, `houseFronts.ts` and
+  `houseSigns.ts` (balconies, roofs, corner stones, shop signs), `pieces/` (the furniture drawn in code, about 90 pieces), `rooms.ts` (what all of
+  that is made of, and where its light is kept), `interiors.ts` (the meeting hall's inside and the ceilings' colours),
   `furniture.ts` (the furniture and outdoor prop models and their sizes), `arches.ts` (round-topped openings and the
   meeting hall's coloured glass), `garage.ts` (the parking garage),
   `frame.ts` (a building's own front/back coordinates), `built.ts` (boxes, walls and ramps),
@@ -387,12 +402,19 @@ over the streets and roofs, every link between them checked clear of walls, leav
   `src/render/landscape.ts`: the far mountains and the road surfaces. `src/render/trees.ts`: the trees'
   shapes, drawn instanced (one draw call per kind), detailed near you and simple far away.
   `src/render/furniture.ts`: loads the furniture and prop models and draws the pieces near you, instanced.
+  `src/render/roomsView.ts` and `roomLook.ts`: the insides of the houses, three draw calls each (the rooms, what shows
+  on the outside, the small things near you), plus one for all the glass, one for the soft dark where furniture stands on the floor
+  and one for the walls' shadows. They are built from the plans alone; their pictures and ready-made light go on when they
+  have loaded, which the game waits for (15 s at most), so a lost download leaves plain grey or plain light, never a hollow house.
+  `src/render/softEdge.ts`: how the edges of the sun's shadows are smoothed.
   `src/render/models.ts`: loads the cars, scooters, people and drones (four levels of detail each) and holds
   their paint, glass, lamps and spinning propellers. `src/render/fleet.ts` draws the parked cars,
   `src/render/trafficView.ts` the moving ones with their drivers and riders, `src/render/droneMesh.ts` the racing quads.
   `src/render/deliveryView.ts`: the delivery drones and their parcels, instanced.
 - `public/textures/` — the baked textures and their credits; `tools/bake-textures.sh` made them, and
-  `tools/make-tiles.py` drew the floor tiles, `tools/make-wear.py` the worn plaster and `tools/trees/` grew the trees. `public/models/` — the furniture and prop models and their credits, and the
+  `tools/make-wear.py` drew the worn plaster and `tools/trees/` grew the trees. `tools/houses/` made the rooms' surfaces (`stuff.py`), printed things (`prints/`) and light:
+  after any change to a room or its furniture run `node tools/houses/export.mjs <folder>`, then `tools/houses/bake.py` with Blender's Python
+  (until then the rooms fall back to plain light, and the console says so). `public/models/` — the furniture and prop models and their credits, and the
   vehicles and drones (`models.bin`, `models-close.bin`), which `tools/vehicles/` made: `build.py make <kind>`, then `build.py pack`.
 - `src/game/` race code: `track.ts` (gates from the JSON files, their shapes and solid parts, and whether a
   path went through one), `gateRace.ts` (the race rules: countdown, laps, splits, missed gates),
@@ -405,6 +427,8 @@ over the streets and roofs, every link between them checked clear of walls, leav
   strings, the pop), `src/render/dottedLine.ts` (the dotted guide line, shared with the gate race),
   `src/ui/sound.ts` (the pop sound), `src/world/town/spotCheck.ts` (checks every balloon place has room
   and can be reached; used by the tests).
+- `src/world/town/wayFlight.ts` flies the ways through the houses with the real flight model and small
+  mistakes (used by the tests).
 - Grab the parcels: `src/game/parcels.ts` (the rounds, grabbing, the clock and scores), `src/parcelMode.ts`
   (a round in the village: touches, markers, results); the drones themselves are `src/world/town/deliveries.ts`.
 - Catch the delivery: `src/game/chase.ts` (the round: 5 drones 10 s apart, caught or delivered, scores),

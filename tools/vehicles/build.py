@@ -3,13 +3,14 @@
   python3 build.py make <name> <work folder>     one vehicle at every level of detail
   python3 build.py pack <work folder> <out>      all of them into models.bin and models-close.bin
 
-Several `make`s can run side by side. The files are plain arrays squeezed with
-zlib; src/render/models.ts reads them.
+Several `make`s can run side by side. The files are plain arrays made small by
+squeeze.py; src/render/models.ts reads them.
 """
-import sys, os, glob, zlib, time
+import sys, os, glob, time
 import numpy as np
 import kit, parts, cars, people, drones
 from kit import Model, File, shade, thin
+from squeeze import squeeze
 from parts import MATERIALS
 NAMES = list(MATERIALS); SEE = [NAMES.index(n) for n in ('glass', 'lens')]; THIN = SEE + [NAMES.index(n) for n in ('rubber', 'chrome', 'steel')]   # (seals and mouldings are too thin to shade what they sit on)
 
@@ -106,7 +107,7 @@ def pack(work, out):
         f = File(pal)
         for k, a in shapes.items():
             if ('close' in k) == want: P, N, M, U, G, T, S = (a[i] for i in range(7)); f.shape(k, P, N, M, U, G, T, S)
-        raw = os.path.join(work, file); f.write(raw); data = open(raw, 'rb').read(); z = zlib.compress(data, 9); open(os.path.join(out, file + '.bin'), 'wb').write(z); print(file, 'squeezed', round(len(z) / 1e6, 2), 'MB')
+        raw = os.path.join(work, file); f.write(raw); data = open(raw, 'rb').read(); z = squeeze(data); open(os.path.join(out, file + '.bin'), 'wb').write(z); print(file, 'squeezed', round(len(z) / 1e6, 2), 'MB')
 
 if __name__ == '__main__':
     if sys.argv[1] == 'make': make(*sys.argv[2:4])

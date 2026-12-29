@@ -2,7 +2,7 @@ import { type Settings, defaultSettings, sanitize } from '../core/settings';
 import { RatesEditor } from './ratesEditor';
 
 type Field =
-  | { key: keyof Settings; label: string; kind: 'choice'; options: [string, string][] }
+  | { key: keyof Settings; label: string; kind: 'choice'; options: [string, string][]; note?: string }
   | { key: keyof Settings; label: string; kind: 'range'; min: number; max: number; step: number; unit: string }
   | { key: keyof Settings; label: string; kind: 'toggle' };
 
@@ -71,7 +71,7 @@ const FIELDS: { title: string; fields: Field[] }[] = [
       { key: 'uptilt', label: 'Camera uptilt', kind: 'range', min: 0, max: 60, step: 1, unit: '°' },
       { key: 'fov', label: 'Field of view', kind: 'range', min: 70, max: 150, step: 1, unit: '°' },
       { key: 'camera', label: 'View', kind: 'choice', options: [['fpv', 'FPV'], ['chase', 'Chase']] },
-      { key: 'quality', label: 'Graphics', kind: 'choice', options: [['auto', 'Auto (Low on phones)'], ['low', 'Low (faster)'], ['high', 'High (sharper)'], ['ultra', 'Ultra (soft corner shading; computers only)']] },
+      { key: 'quality', label: 'Graphics', kind: 'choice', options: [['auto', 'Auto (Low on phones)'], ['low', 'Low (faster)'], ['high', 'High (sharper)'], ['ultra', 'Ultra (soft corner shading; computers only)']], note: 'Shadows, trees, models and the insides of the houses change when you next load the page.' },
     ],
   },
   {
@@ -140,7 +140,14 @@ export class SettingsPanel {
       const lg = document.createElement('legend');
       lg.textContent = group.title;
       fs.appendChild(lg);
-      for (const f of group.fields) fs.appendChild(this.row(f));
+      for (const f of group.fields) {
+        fs.appendChild(this.row(f));
+        if (f.kind !== 'choice' || !f.note) continue;
+        const note = document.createElement('p');
+        note.className = 'panel-note';
+        note.textContent = f.note;
+        fs.appendChild(note);
+      }
       if (group.title === 'Radio') {
         const row = document.createElement('div');
         row.className = 'panel-row';

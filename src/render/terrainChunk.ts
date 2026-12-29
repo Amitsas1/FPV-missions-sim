@@ -1,6 +1,7 @@
 import { Noise2D } from '../world/noise';
 import { TERRAIN, type Terrain } from '../world/terrain';
-import { TUCK, terraceWalls } from './terraceWalls';
+import { digPits } from './pits';
+import { TUCK, type WallStrips, terraceWalls } from './terraceWalls';
 
 /**
  * One square piece of the land as plain arrays (no Three.js, so a
@@ -25,7 +26,7 @@ export interface ChunkData {
   laid: Float32Array;
   /** For painted walls: how many terraces up the hill, which way that grows (x, z, per metre), and how strong the wall is. */
   band: Float32Array;
-  /** The triangles, if this piece does not share the common ones (it has walls). */
+  /** The triangles, if this piece does not share the common ones (it has walls, or holes). */
   index: Uint32Array | null;
 }
 
@@ -102,6 +103,37 @@ function grow(land: Terrain, x: number, z: number, to: Float32Array, at: number)
   return earth;
 }
 
+/**
+ * Which corners of a piece with N squares of 1 m a side lie under one of its walls or the ledge behind it (1), and so
+ * can be tucked away. By its edges all count, as the next piece's walls reach over them.
+ */
+function underWalls({ positions: p, index }: WallStrips, x0: number, z0: number, N: number): Uint8Array {
+  const reach = 4;
+  const under = new Uint8Array((N + 1) * (N + 1));
+  for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) if (Math.min(i, j, N - i, N - j) < reach) under[j * (N + 1) + i] = 1;
+  for (let t = 0; t < index.length; t += 3) {
+    const [a, b, c] = [index[t] * 3, index[t + 1] * 3, index[t + 2] * 3];
+    const [ax, az] = [p[a] - x0, p[a + 2] - z0];
+    const [bx, bz, cx, cz] = [p[b] - x0 - ax, p[b + 2] - z0 - az, p[c] - x0 - ax, p[c + 2] - z0 - az];
+    const area = bx * cz - cx * bz;
+    if (Math.abs(area) < 1e-7) continue;
+    for (let j = Math.max(0, Math.ceil(az + Math.min(0, bz, cz))); j <= Math.min(N, az + Math.max(0, bz, cz)); j++) {
+      for (let i = Math.max(0, Math.ceil(ax + Math.min(0, bx, cx))); i <= Math.min(N, ax + Math.max(0, bx, cx)); i++) {
+        const u = ((i - ax) * cz - cx * (j - az)) / area;
+        const v = (bx * (j - az) - (i - ax) * bz) / area;
+        if (u >= 0 && v >= 0 && u + v <= 1) under[j * (N + 1) + i] = 1;
+      }
+    }
+  }
+  return under;
+}
+
+/** Is there a wall over corner (i, j), or within `round` corners of it? */
+function anyUnder(under: Uint8Array, i: number, j: number, N: number, round: number): boolean {
+  for (let b = Math.max(0, j - round); b <= Math.min(N, j + round); b++) for (let a = Math.max(0, i - round); a <= Math.min(N, i + round); a++) if (under[b * (N + 1) + a]) return true;
+  return false;
+}
+
 /** Builds the piece of land from (x0, z0), `size` metres square. */
 export function buildChunk(land: Terrain, x0: number, z0: number, size: number): ChunkData {
   const N = cellsOf(size);
@@ -133,6 +165,7 @@ export function buildChunk(land: Terrain, x0: number, z0: number, size: number):
   };
   const bank = (c: number): number => Math.max(steepAt(c), 0.8 * Math.max(steepAt(c - 1), steepAt(c + 1), steepAt(c - W), steepAt(c + W)));
   const walls = near ? terraceWalls(land, x0, z0, size) : null;
+  const under = walls && underWalls(walls, x0, z0, N);
   const total = GRID + RING + (walls ? walls.positions.length / 3 : 0);
   const positions = new Float32Array(total * 3);
   const normals = new Float32Array(total * 3);
@@ -140,19 +173,22 @@ export function buildChunk(land: Terrain, x0: number, z0: number, size: number):
   const ground = new Float32Array(total * 2);
   const laid = new Float32Array(total * 3);
   const band = new Float32Array(total * 4);
+  const hidden = new Uint8Array(GRID); // the corners tucked away behind a wall's face
   for (let j = 0; j <= N; j++) {
     for (let i = 0; i <= N; i++) {
       const v = j * (N + 1) + i;
       const x = x0 + i * step;
       const z = z0 + j * step;
       const c = (j + 2) * W + (i + 2);
-      // the raw edge of a terrace is tucked away under its wall
-      const wall = near ? land.wallNear(x, z, TUCK) : null;
-      const cut = near ? land.cutNear(x, z, TUCK, 2.4) : null;
+      // the raw edge of a terrace is tucked away under its wall (where one is drawn: very short ones are not)
+      const tucked = <T extends { s: number }>(w: T | null): T | null => (w && under && !anyUnder(under, i, j, N, w.s > 0 ? 0 : 2) ? null : w);
+      const wall = near ? tucked(land.wallNear(x, z, TUCK)) : null;
+      const cut = near ? tucked(land.cutNear(x, z, TUCK, 2.4)) : null;
       positions[v * 3] = x;
       // (and the bank at its foot is drawn lower than it is, or the grid would show as a row of peaks)
       positions[v * 3 + 1] = wall ? Math.min(h[c], wall.s > 0 ? wall.foot : wall.foot + (h[c] - wall.foot) * 0.35) : h[c];
       if (cut && cut.s > -1.2) positions[v * 3 + 1] = Math.min(positions[v * 3 + 1], cut.foot);
+      if ((wall && wall.s > 0) || (cut && cut.s > 0)) hidden[v] = 1;
       // (on a coarse grid single corners catch a terrace's edge by chance, and the walls turn into zigzags:
       // further away the ground runs smoothly and the walls are painted on it)
       if (step > 3 && levelled[c] < 0.05) {
@@ -178,13 +214,25 @@ export function buildChunk(land: Terrain, x0: number, z0: number, size: number):
       normals[v * 3] = nx;
       normals[v * 3 + 1] = ny;
       normals[v * 3 + 2] = nz;
-      // steep = held up with stones
-      ground[v * 2] = cut ? 0 : own > 0 ? bank(c) : Math.min(1, Math.max(0, (0.88 - ny) / 0.2));
+      // steep = held up with stones; by roads and houses only from afar: near by, what needs stones there has a real
+      // wall, and the corners round it would lie about the yard as patches of stone
+      ground[v * 2] = cut || (near && own > 0) ? 0 : own > 0 ? bank(c) : Math.min(1, Math.max(0, (0.88 - ny) / 0.2));
       ground[v * 2 + 1] = grow(land, x, z, colours, v * 3);
       band[v * 4] = e[c] / H;
       band[v * 4 + 1] = ex / H;
       band[v * 4 + 2] = ez / H;
       band[v * 4 + 3] = near ? 0 : terraced * (1 - Math.min(1, levelled[c] * 2));
+    }
+  }
+  // only the corners next to one in front of the wall had to go: the others come back up, or they would pull down
+  // ground that no ledge covers
+  for (let j = 1; j < N; j++) {
+    for (let i = 1; i < N; i++) {
+      const v = j * (N + 1) + i;
+      if (!hidden[v]) continue;
+      const own = h[(j + 2) * W + (i + 2)];
+      if ([1, -1, N + 1, -N - 1, N, -N].some((k) => !hidden[v + k] && positions[(v + k) * 3 + 1] < own - 0.3)) continue;
+      positions[v * 3 + 1] = own;
     }
   }
   // the skirt hangs a few metres below the edge
@@ -214,5 +262,5 @@ export function buildChunk(land: Terrain, x0: number, z0: number, size: number):
     index.set(base);
     walls.index.forEach((k, i) => (index![base.length + i] = k + first));
   }
-  return { positions, normals, colours, ground, laid, band, index };
+  return digPits({ positions, normals, colours, ground, laid, band, index }, land.pits, () => chunkIndex(N));
 }

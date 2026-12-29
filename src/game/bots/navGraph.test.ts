@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import navRaw from '../../../public/missions/nav.json?raw';
+import { HOUSE_PLANS } from '../../world/town/housePlans';
 import { townWorld } from '../../world/town/townWorld';
 import { interiorZones, isInside } from '../../world/zones';
 import type { Contact } from '../../world/collision';
@@ -50,6 +51,30 @@ describe('the bots\u2019 waypoint map', () => {
         expect(world.foliageNear(p, R.leafRoom - 0.05), `link ${i}`).toBe(false);
       }
     }
+  });
+
+  it('every link round a house you can fly into is clear', () => {
+    // (these get balconies, stairs and ways down to a cellar, so the map goes out of date here first)
+    const { world, layout } = townWorld();
+    const houses = layout.buildings.filter((b) => b.name !== undefined && b.name in HOUSE_PLANS);
+    expect(houses.length).toBe(5);
+    const out: Contact[] = [];
+    const blocked: string[] = [];
+    for (let i = 0; i < nav.n; i++) {
+      const a = nav.point(i);
+      if (!houses.some((h) => Math.hypot(h.place!.x - a.x, h.place!.z - a.z) < 18)) continue;
+      for (const j of nav.links[i]) {
+        const b = nav.point(j);
+        const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / 0.2);
+        for (let s = 0; s <= n; s++) {
+          const p = { x: a.x + ((b.x - a.x) * s) / n, y: a.y + ((b.y - a.y) * s) / n, z: a.z + ((b.z - a.z) * s) / n };
+          if (world.sphereContacts(p, R.edgeRoom - 0.1, out, false) === 0) continue;
+          blocked.push(`${i}-${j}`);
+          break;
+        }
+      }
+    }
+    expect(blocked).toEqual([]);
   });
 
   it('finds the nearest waypoint', () => {

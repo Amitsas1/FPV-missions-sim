@@ -9,6 +9,9 @@ import { type RingPose, TAG, Trail, throughRing } from './ringTag';
  * it for a moment. Crash with it and it is dropped: it hangs where it was
  * until someone flies through it. Most points after 5 minutes wins.
  *
+ * The bots only fly outdoors, so a holder indoors soon stops scoring, and a
+ * ring dropped indoors goes back over the fountain.
+ *
  * Pure rules and maths, no drawing.
  */
 export const PASS = {
@@ -16,6 +19,10 @@ export const PASS = {
   protect: 2,
   /** Points for each second you carry it. */
   perSecond: 1,
+  /** Indoors, the holder still scores for this long (flying through a house is fine, hiding in it isn't), s. */
+  indoors: 3,
+  /** Staying in there still longer loses it the ring, which goes back over the fountain: the bots can't come in for it, s. */
+  hide: 7,
   /** Round length and countdown, s (as the other game). */
   roundTime: TAG.roundTime,
   countdown: TAG.countdown,
@@ -27,7 +34,8 @@ export type PassEvent =
   | { kind: 'go' }
   /** `from` is -1 when the ring was floating (at the start, or dropped). */
   | { kind: 'take'; by: number; from: number }
-  | { kind: 'drop'; of: number }
+  /** `back`: it was indoors (or its holder hid there too long), so it went back to where it floats at GO. */
+  | { kind: 'drop'; of: number; back: boolean }
   | { kind: 'finish' };
 
 /** One quad in the game: the player or a bot. */
@@ -66,11 +74,19 @@ export class PassRing {
   /** Where the ring is now. */
   readonly ring: RingPose;
   private readonly lastRing: RingPose;
+  /** How long the holder has been indoors, s: runs back down outdoors, so popping out for a moment doesn't start it afresh. */
+  private hidden = 0;
+  /** How long it has been hiding there without points, s: runs back down in the same way. */
+  private stuck = 0;
   private readonly lastP: Vec3[];
   private events: PassEvent[] = [];
 
-  /** `start`: where the ring floats at GO, facing along `n` (either way through counts). */
-  constructor(names: string[], start: RingPose) {
+  /** `start`: where the ring floats at GO, facing along `n` (either way through counts); `indoors`: is a place inside a building? */
+  constructor(
+    names: string[],
+    private readonly start: RingPose,
+    private readonly indoors: (p: Vec3) => boolean = () => false,
+  ) {
     this.players = names.map((name) => ({ name, score: 0, takes: 0, lost: 0, trail: new Trail(), down: false }));
     this.lastP = names.map(() => ({ x: 0, y: 0, z: 0 }));
     this.ring = { c: { ...start.c }, n: { ...start.n } };
@@ -88,6 +104,11 @@ export class PassRing {
   /** Can the ring be taken right now? */
   get live(): boolean {
     return this.phase === 'playing' && this.protect <= 0;
+  }
+
+  /** The holder has been indoors too long: no points until it is out again. */
+  get hiding(): boolean {
+    return this.hidden >= PASS.indoors;
   }
 
   /** Each quad's start. */
@@ -141,7 +162,14 @@ export class PassRing {
     } else if (this.phase === 'playing') {
       this.clock += dt;
       if (this.protect > 0) this.protect = Math.max(0, this.protect - dt);
-      if (this.holder >= 0) this.players[this.holder].score += dt * PASS.perSecond;
+      if (this.holder >= 0) {
+        // (the ring too: hovering outside with your back to a door leaves it in the room)
+        const within = this.indoors(at[this.holder]) || this.indoors(this.ring.c);
+        this.hidden = within ? Math.min(PASS.indoors, this.hidden + dt) : Math.max(0, this.hidden - dt);
+        if (!this.hiding) this.players[this.holder].score += dt * PASS.perSecond;
+        this.stuck = this.hiding ? this.stuck + dt : Math.max(0, this.stuck - dt);
+        if (this.stuck >= PASS.hide) this.drop(this.holder, true);
+      }
     }
     const n = this.players.length;
     for (let i = 0; i < n; i++) this.players[i].trail.update(at[i]);
@@ -182,13 +210,16 @@ export class PassRing {
     this.players[a].takes++;
     this.holder = a;
     this.protect = PASS.protect;
+    this.hidden = this.stuck = 0;
     this.followHolder(true);
     this.events.push({ kind: 'take', by: a, from });
   }
 
-  /** The holder crashed: the ring stays where it was, upright, facing the way it was flying. */
-  private drop(i: number): void {
+  /** The holder crashed: the ring stays where it was, upright, facing the way it was flying (or goes back to the start from indoors). */
+  private drop(i: number, back = this.indoors(this.ring.c)): void {
     this.holder = -1;
+    this.hidden = this.stuck = 0;
+    if (back) copyPose(this.start, this.ring);
     const n = this.ring.n;
     const l = Math.hypot(n.x, n.z);
     if (l > 0.2) {
@@ -201,7 +232,7 @@ export class PassRing {
       n.z = -1;
     }
     copyPose(this.ring, this.lastRing);
-    this.events.push({ kind: 'drop', of: i });
+    this.events.push({ kind: 'drop', of: i, back });
   }
 
   /** Players in order: most points first; then more takes. */

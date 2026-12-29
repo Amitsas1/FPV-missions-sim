@@ -202,6 +202,8 @@ export class GrassView {
       const z = (j + rand()) * CELL;
       const luck = rand();
       const turn = rand() * 6.283;
+      // (none hangs in the air over a cellar's steps)
+      if (land.pitAt(x, z, 0.25)) continue;
       const lush = this.lush.fbm(x / 11, z / 11, 2) * 0.5 + 0.5;
       const dust = land.dust(x, z);
       // along the foot of a stone wall the weeds grow thick and tall; none inside a wall or on its capstones

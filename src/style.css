@@ -169,9 +169,13 @@ html, body { touch-action: none; -webkit-user-select: none; user-select: none; -
   .osd-sticks svg { width: 46px; height: 46px; }
   /* the touch buttons sit top centre: the craft name goes under them */
   .osd-name { top: calc(max(8px, env(safe-area-inset-top)) + 48px); }
+  /* (18% of a phone's height would be on the craft name) */
+  .osd-status { top: calc(max(8px, env(safe-area-inset-top)) + 74px); }
   .osd-help { top: calc(max(12px, env(safe-area-inset-top)) + 84px); }
   .osd.racing .osd-race { top: calc(max(8px, env(safe-area-inset-top)) + 48px); }
   .osd-split { top: calc(max(8px, env(safe-area-inset-top)) + 108px); }
+  /* (a little lower, clear of the line above it) */
+  .osd-race-big { top: 45%; }
 }
 
 /* ---- "turn your phone" ---- */

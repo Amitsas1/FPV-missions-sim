@@ -34,5 +34,6 @@ export function shrubs(land: Terrain, layout: TownLayout, max: number): Tree[] {
     if (land.dust(x, z) > 0.5 || land.roadGap(x, z) < 1 + size * 1.4 || buildings.gap(x, z) < 1.3) continue;
     list.push({ kind: 'bush', x, y: land.surface(x, z) - 0.06, z, scale: size, yaw: rand() * Math.PI * 2, shade: 0.8 + rand() * 0.35 });
   }
-  return list;
+  // (afterwards, so the others stay where they are)
+  return list.filter((s) => !land.pitAt(s.x, s.z, 0.8));
 }

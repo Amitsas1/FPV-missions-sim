@@ -25,6 +25,9 @@ import { Sounds } from './ui/sound';
 import { createTown } from './world/town/townScene';
 import { AutoExposure, isInside } from './world/zones';
 
+/** How long the game waits for the pictures and the light in the houses before it starts without them, ms. */
+const ROOMS_WAIT = 15000;
+
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const ui = document.getElementById('ui') as HTMLDivElement;
@@ -77,11 +80,12 @@ async function start(): Promise<void> {
   };
   const sounds = new Sounds();
   const race = new RaceMode(level.scene, level.world, drone, placed);
-  const hunt = new HuntMode(level.scene, drone, sounds, level.spawn, placed);
-  const tag = new TagMode(level.scene, level.world, drone, config, sounds, level.spawn, placed, lowQuality);
+  const hunt = new HuntMode(level.scene, drone, sounds, level.spawn, placed, level.world, (p) => isInside(level.zones, p));
+  const tag = new TagMode(level.scene, level.world, [...level.zones, ...level.cellarWays], drone, config, sounds, level.spawn, placed, lowQuality);
   const parcels = new ParcelMode(level.deliveries, drone, sounds, config.quad.radius, level.spawn, placed);
   const chase = new ChaseMode(level.deliveries, drone, sounds, config.quad.radius, level.spawn, placed);
   const rig = new CameraRig();
+  rig.world = level.world;
   const input = new InputManager(ui, () => void toggleFullscreen());
   const props = new PropView(ui); // under the OSD
   const osd = new Osd(ui);
@@ -89,6 +93,7 @@ async function start(): Promise<void> {
   const quality = new Quality(ctx.maxPixelRatio, ctx.setPixelRatio);
   const awake = new ScreenAwake();
   input.touch.setVisible(touchScreen);
+  if (touchScreen) input.source = 'touch'; // so the first hint says "tap ARM", not a key
   input.touch.setFullscreenAvailable(canFullscreen());
 
   // ---- settings: apply, and re-apply on every change ----
@@ -177,7 +182,9 @@ async function start(): Promise<void> {
   loading.className = 'loading';
   loading.textContent = 'Loading town…';
   ui.appendChild(loading);
-  await Promise.all([look.setQuality(quality.mode), level.terrain.ready(drone.state.p)]);
+  // (the houses too, as they are right by the start; on a very slow line they get their pictures and light in flight)
+  const rooms = Promise.race([level.roomsReady, new Promise((r) => setTimeout(r, ROOMS_WAIT))]);
+  await Promise.all([look.setQuality(quality.mode), level.terrain.ready(drone.state.p), rooms]);
   loading.remove();
   const view = params.get('view');
   if (view) {

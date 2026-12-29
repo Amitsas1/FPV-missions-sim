@@ -23,12 +23,14 @@ export interface WallSpec {
   colour2?: number;
   /** Colour of the -d surface, if different (e.g. a wall painted inside). Edges and holes keep `colour`. */
   colour1?: number;
+  /** Only the face on this side (+d or -d) and its ends are drawn: the other face, and the insides of the holes, belong to the rooms (rooms.ts). */
+  only?: 1 | -1;
 }
 
-/** How a colour is drawn: which surface (material) and how many metres one texture copy covers. */
 /** What a face of the 'window' surface shows. */
 export type Fit = 'glass' | 'shutter' | 'door' | 'water';
 
+/** How a colour is drawn: which surface (material) and how many metres one texture copy covers. */
 export interface Look {
   surface: number;
   tile: readonly [number, number];
@@ -258,9 +260,14 @@ export class MeshData {
     // both surfaces, tiled around the holes
     for (const r of cutHoles(o, w.holes)) {
       const [lo, hi] = range([r.s0, r.s1], [r.t0, r.t1], D);
-      this.face(w.d, -1, w.d0, lo, hi, w.colour1 ?? w.colour);
-      this.face(w.d, 1, w.d1, lo, hi, w.colour2 ?? w.colour);
+      if (w.only !== 1) this.face(w.d, -1, w.d0, lo, hi, w.colour1 ?? w.colour);
+      if (w.only !== -1) this.face(w.d, 1, w.d1, lo, hi, w.colour2 ?? w.colour);
     }
+    // its two ends (at a house's corners they are part of the wall next door)
+    const [elo, ehi] = range([0, 0], [o.t0, o.t1], D);
+    this.face(w.s, -1, o.s0, elo, ehi, w.colour);
+    this.face(w.s, 1, o.s1, elo, ehi, w.colour);
+    if (w.only) return;
     // inside faces of each hole (none where a hole meets the edge, e.g. under a door)
     for (const h of clipHoles(o, w.holes)) {
       const [slo, shi] = range([0, 0], [h.t0, h.t1], D);
@@ -270,10 +277,7 @@ export class MeshData {
       if (h.t0 > o.t0) this.face(w.t, 1, h.t0, tlo, thi, w.colour);
       if (h.t1 < o.t1) this.face(w.t, -1, h.t1, tlo, thi, w.colour);
     }
-    // the four edges of the slab
-    const [elo, ehi] = range([0, 0], [o.t0, o.t1], D);
-    this.face(w.s, -1, o.s0, elo, ehi, w.colour);
-    this.face(w.s, 1, o.s1, elo, ehi, w.colour);
+    // its foot and its top
     const [flo, fhi] = range([o.s0, o.s1], [0, 0], D);
     this.face(w.t, -1, o.t0, flo, fhi, w.colour);
     this.face(w.t, 1, o.t1, flo, fhi, w.colour);

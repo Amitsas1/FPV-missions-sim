@@ -13,6 +13,8 @@
  * houses scattered over the terraces.
  */
 
+import { type Cellar, housePits } from './cellar';
+import { HOUSE_PLANS } from './housePlans';
 import { TERRAIN, type Pad, type RoadPath, Terrain } from '../terrain';
 import { type Place, yawFacing } from './place';
 import { LAND_SEED, type Road, SQUARE_HALF, SQUARE_PAD, profileRoads } from './roads';
@@ -60,6 +62,8 @@ export interface BuildingSpec {
   roof: number;
   /** Rooms and furniture of a hollow building. */
   interior?: InteriorKind;
+  /** A cellar under its back half, with a door to the lower ground beside it. */
+  cellar?: Cellar;
   /** Where it stands: turned, moved and raised onto its plot. */
   place?: Place;
 }
@@ -123,6 +127,19 @@ export const PLOT = { margin: 0.5, namedMargin: 1.5, core: 0.4, blend: 6 };
  * heights).
  */
 export const ROAD_CLEAR = 1.2 + PLOT.core + 0.2;
+
+/**
+ * Where a named house's plot is not like the others: `street`, yard it has
+ * more of towards the street, sloping to meet it from the doorstep on, so
+ * that neither a gully nor a step is left between the two;
+ * `leastWall`, where the land beside it is only just lower, so that its wall
+ * would come and go (see Pad).
+ */
+const PLOTS: Readonly<Record<string, { street?: number; leastWall?: number }>> = {
+  'Market shop': { street: 1.5, leastWall: 0.85 },
+  'Main road shop': { street: 1.5 },
+  'Lane house': { leastWall: 0.85 },
+};
 
 /** Small, repeatable random numbers: the same village every time. */
 function random(seed: number): () => number {
@@ -247,15 +264,19 @@ export function buildVillage(): { layout: TownLayout; land: Terrain } {
     prints.push(footprintOf(b, margin));
     if (!plot) return; // stands on the square
     const p = b.place as Place;
+    const { street = 0, leastWall } = PLOTS[b.name] ?? {};
     pads.push({
       x0: b.x0 - margin,
       z0: b.z0 - margin,
       x1: b.x1 + margin,
-      z1: b.z1 + margin,
+      z1: b.z1 + margin + street,
       y: p.y,
       blend: PLOT.blend,
       core: PLOT.core,
       turn: { x: p.x, z: p.z, cos: Math.cos(p.yaw), sin: Math.sin(p.yaw) },
+      ...(b.interior && b.interior !== 'church' ? { pits: housePits(b, p.y) } : {}),
+      ...(street ? { lean: street + margin - 0.4 } : {}),
+      ...(leastWall ? { leastWall } : {}),
     });
   };
 
@@ -275,6 +296,7 @@ export function buildVillage(): { layout: TownLayout; land: Terrain } {
     roof: rand() < 0.45 ? ROOF_TERRACOTTA : ROOF_PALE,
     front: 's',
     place,
+    ...(HOUSE_PLANS[extra.name ?? '']?.cellar ? { cellar: HOUSE_PLANS[extra.name ?? ''].cellar } : {}),
     ...extra,
   });
 

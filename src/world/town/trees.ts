@@ -257,5 +257,6 @@ export function plantTrees(layout: TownLayout, land: Terrain): Tree[] {
     if (scrub.fbm(x / 105, z / 105, 3) < 0.2) continue;
     tryPlant('oak', x, z, size);
   }
-  return trees;
+  // no bush in front of the way into a cellar (taken out only now, so all the others stay where they are)
+  return trees.filter((t) => t.kind !== 'bush' || !land.pitAt(t.x, t.z, 5));
 }

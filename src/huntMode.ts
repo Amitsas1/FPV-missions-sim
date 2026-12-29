@@ -2,12 +2,14 @@ import type * as THREE from 'three/webgpu';
 import { copyQuat, copyVec, quatFromYaw } from './flight/math';
 import { BalloonHunt, betterScore, HUNT, type HuntEvent, type HuntLevel, parseSpots, pickSpots, type SpotDef } from './game/balloons';
 import type { Drone } from './game/drone';
+import { hintWay } from './game/hintWay';
 import { formatTime, type HuntRecord, loadHuntRecord, saveHuntRecord } from './game/raceRecords';
 import { BALLOON_COLOURS, BalloonView } from './render/balloonView';
 import { followLine } from './render/dottedLine';
 import { edgeArrow, onScreen } from './render/screenPoint';
 import type { HudMarker, MissionHud } from './ui/osd';
 import type { Sounds } from './ui/sound';
+import type { CollisionWorld, Contact } from './world/collision';
 
 /** The balloon hunts. */
 export const HUNTS = [
@@ -44,7 +46,23 @@ export class HuntMode {
     private readonly spawn: V & { yaw: number },
     /** Called after the quad has been put on the start (reset the sticks and physics). */
     private readonly onPlaced: () => void,
+    private readonly world: CollisionWorld,
+    /** Is a place inside a building? */
+    private readonly indoors: (p: V) => boolean,
   ) {}
+
+  private readonly touched: Contact[] = [];
+
+  /** Could the quad fly straight from `a` to `b`? */
+  private readonly clear = (a: V, b: V): boolean => {
+    const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / 0.15);
+    for (let i = 1; i <= steps; i++) {
+      const k = i / steps;
+      const q = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k };
+      if (this.world.sphereContacts(q, 0.08, this.touched, false)) return false;
+    }
+    return true;
+  };
 
   /** The hunt being flown ('easy' / 'hard'), or null. */
   get level(): HuntLevel | null {
@@ -158,7 +176,10 @@ export class HuntMode {
     if (target) {
       const b: V = { x: target.x, y: target.y, z: target.z };
       const via = target.spot.via?.map(([x, y, z]) => ({ x, y, z })) ?? [];
-      view.line.set(via.length ? followLine(p, [...via, b]) : [p, b], camera.position);
+      const way = [...via, b];
+      const { line, seen } = hintWay(p, way, this.clear);
+      // (in another room of the house: the nearest part of the way in is as good a hint as any)
+      view.line.set(via.length ? (seen || !this.indoors(p) ? line : followLine(p, way)) : [p, b], camera.position);
     } else {
       view.line.set(null, camera.position);
     }

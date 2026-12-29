@@ -5,6 +5,9 @@ import { HOUSE_COLOURS, type HouseStyle, hipRoof, houseStyle, upperFloor, floorF
 import { type BuildingSpec, createTownLayout } from './layout';
 import { placeDir, placeTurn } from './place';
 import { emptyBuilt } from './built';
+import { HOUSE_PLANS } from './housePlans';
+import { signRect } from './houseSigns';
+import { TRIM } from './houseStones';
 
 const layout = createTownLayout();
 const houses = layout.buildings.filter((b) => b.kind === 'block');
@@ -159,6 +162,30 @@ describe('Stepped houses', () => {
       const [x,,z] = face.at(face.len/2,y,-0.52);
       const world = new CollisionWorld(buildBuilding(b).parts.filter(v=>v.solid).map(v=>v.b));
       expect(world.floorBelow({x,y:y+0.6,z},0.08), b.id).toBeCloseTo(y+0.08);
+    }
+  });
+});
+
+describe('the outside of the houses with rooms', () => {
+  it('hangs no sign over a door or a window, nor over the stone round it', () => {
+    for (const [name, plan] of Object.entries(HOUSE_PLANS)) {
+      for (const sign of plan.signs) {
+        const r = signRect(sign);
+        for (const o of plan.openings.filter((q) => q.wall === 'F')) {
+          const apart = r.s1 < o.s - o.w / 2 - TRIM.wide || r.s0 > o.s + o.w / 2 + TRIM.wide || r.t1 < o.y0 - TRIM.wide || r.t0 > o.y1 + TRIM.wide;
+          expect(apart, `${name}: ${sign[0]}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('draws each wall from the ground to the roof in one piece, with nothing but the openings cut out', () => {
+    for (const [name, plan] of Object.entries(HOUSE_PLANS)) {
+      const spec = layout.buildings.find((b) => b.name === name) as BuildingSpec;
+      const walls = buildBuilding(spec).walls.filter((w) => w.colour === spec.colour);
+      expect(walls.length, name).toBe(4);
+      for (const w of walls) expect([w.outer.t0, w.outer.t1], name).toEqual([0, spec.floors * spec.floorHeight]);
+      expect(walls.reduce((n, w) => n + w.holes.length, 0), name).toBe(plan.openings.length);
     }
   });
 });

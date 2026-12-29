@@ -1,9 +1,13 @@
 import * as THREE from 'three/webgpu';
+import type { CollisionWorld, Contact } from '../world/collision';
 
 /** Near plane when close to things (the lens can almost touch a wall), metres. */
 const NEAR_MIN = 0.03;
 /** Near plane high above everything; under the chase camera's 3.4 m to the quad. */
 const NEAR_MAX = 2;
+
+/** The chase camera keeps this far from walls, metres. */
+const CHASE_ROOM = 0.16;
 
 export type CameraView = 'fpv' | 'chase';
 
@@ -14,6 +18,8 @@ export type CameraView = 'fpv' | 'chase';
  */
 export class CameraRig {
   readonly camera = new THREE.PerspectiveCamera(90, 1, NEAR_MIN, 1500);
+  /** What the chase camera must not see through (walls, floors, the ground). */
+  world: CollisionWorld | null = null;
   view: CameraView = 'fpv';
   /** Camera tilt above the quad's top plane, degrees. */
   uptilt = 25;
@@ -23,6 +29,7 @@ export class CameraRig {
   private readonly tilt = new THREE.Quaternion();
   private readonly chasePos = new THREE.Vector3();
   private chaseReady = false;
+  private readonly touches: Contact[] = [];
   private readonly tmp = new THREE.Vector3();
   private readonly fwd = new THREE.Vector3();
 
@@ -73,8 +80,28 @@ export class CameraRig {
       this.chaseReady = true;
     }
     this.chasePos.lerp(this.tmp, 1 - Math.exp(-dt * 5));
-    this.chasePos.y = Math.max(this.chasePos.y, 0.3);
     cam.position.copy(this.chasePos);
+    this.keepClear(pos, cam.position);
     cam.lookAt(pos.x, pos.y + 0.25, pos.z);
+  }
+
+  /** Pulls the chase camera in towards the quad until nothing stands between them (indoors, under a floor, by the ground). */
+  private keepClear(quad: THREE.Vector3, at: THREE.Vector3): void {
+    const world = this.world;
+    if (!world) return;
+    const reach = this.tmp.subVectors(at, quad);
+    const steps = Math.ceil(reach.length() / 0.12);
+    const p = { x: 0, y: 0, z: 0 };
+    let free = 0.12;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      p.x = quad.x + reach.x * t;
+      p.y = quad.y + reach.y * t;
+      p.z = quad.z + reach.z * t;
+      // (whatever the quad itself touches is not in the way)
+      if (t * reach.length() > 0.35 && world.sphereContacts(p, CHASE_ROOM, this.touches, false) > 0) break;
+      free = t;
+    }
+    at.copy(quad).addScaledVector(reach, free);
   }
 }

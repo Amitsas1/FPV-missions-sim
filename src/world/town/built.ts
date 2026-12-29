@@ -3,6 +3,7 @@ import { type AABB, box } from '../collision';
 import type { FurnitureKind } from './furniture';
 import type { WallSpec } from './meshData';
 import { cutHoles } from './rects';
+import type { RoomMesh } from './rooms';
 
 /**
  * One box. Solid parts go into the collision world. Drawn parts are drawn
@@ -20,6 +21,8 @@ export interface Part {
   furniture?: boolean;
   /** Something always lies on it: its top is not drawn (just behind a wall's edge, it would glint through in white dots). */
   covered?: boolean;
+  /** Not drawn, but as thick as it is in the shadows: a wall or floor whose two faces are drawn apart. */
+  shade?: boolean;
 }
 
 /**
@@ -32,6 +35,8 @@ export interface ModelPlacement {
   kind: FurnitureKind;
   box: AABB;
   yaw: number;
+  /** Which of its house's `stands` it is (rooms.ts): the ready-made light it stands in. */
+  stand?: number;
 }
 
 /** A sloped slab running along z: top surface at height yz0 where z = z0, yz1 where z = z1. */
@@ -88,6 +93,8 @@ export interface Built {
   polys: Poly[];
   models: ModelPlacement[];
   wires: Wire[];
+  /** The inside of a house you can fly into: drawn by itself, with its own light (rooms.ts). */
+  rooms?: RoomMesh;
 }
 
 export function emptyBuilt(): Built {
@@ -146,7 +153,7 @@ export function addWall(out: Built, w: WallSpec): void {
     hi[w.t] = r.t1;
     lo[w.d] = w.d0;
     hi[w.d] = w.d1;
-    out.parts.push({ b: box(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]), colour: w.colour, solid: true, drawn: false });
+    out.parts.push({ b: box(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]), colour: w.colour, solid: true, drawn: false, ...(w.only ? { shade: true } : {}) });
   }
 }
 

@@ -8,6 +8,7 @@ import { shrubs } from '../../render/shrubs';
 import { GrassView } from '../../render/grass';
 import { DeliveryView } from '../../render/deliveryView';
 import { Fleet } from '../../render/fleet';
+import { RoomsView } from '../../render/roomsView';
 import { courtyards } from '../../render/courtyards';
 import { vehicleMaterials } from '../../render/models';
 import { Scooters } from '../../render/trafficView';
@@ -15,7 +16,8 @@ import { Produce, streetProps } from '../../render/marketFront';
 import { frontages } from '../../render/village';
 import type { TownLook } from '../../render/townLook';
 import type { Level } from '../level';
-import { faceShade, interiorZones } from '../zones';
+import { cellarWays, faceShade, interiorZones, isInside } from '../zones';
+import type { Built } from './built';
 import { CLUTTER_COLOURS } from './clutter';
 import { Deliveries, type DeliveryEntryData, type DeliveryRouteData, deliveryGround } from './deliveries';
 import DELIVERY_ROUTES from './deliveries.json';
@@ -34,7 +36,7 @@ import { Traffic, villageRoute } from './traffic';
 /** Kept off the clearance for slopes and for what stands beside the spot below, metres. */
 const CLEARANCE_MARGIN = 10;
 
-export function createTown(look: TownLook, opts: { landDetail: number } = { landDetail: 1 }): Level & { terrain: TerrainView; traffic: Traffic; deliveries: Deliveries } {
+export function createTown(look: TownLook, opts: { landDetail: number } = { landDetail: 1 }): Level & { terrain: TerrainView; traffic: Traffic; deliveries: Deliveries; roomsReady: Promise<unknown> } {
   const { layout, land, trees, pieces, courts, world, tallest } = townWorld();
   const zones = interiorZones(layout);
   const scene = look.scene;
@@ -75,6 +77,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
     shade,
   );
   // plain boxes standing in for the furniture until its 3D models have loaded
+  const lit: { piece: FurniturePiece; built: Built; stand: number }[] = [];
   const standIns = new MeshData(rgb, () => ({ surface: plain, tile: [1, 1] }), shade);
   const furniture: FurniturePiece[] = opts.landDetail >= 1 ? streetProps(layout.buildings, land) : [];
   if (opts.landDetail >= 1) scene.add(courtyards(courts, land, furniture, look.materials[surfaceIndex('concrete')]));
@@ -87,7 +90,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
     // no two houses quite the same colour, and every wall a little dirtier near the ground
     data.tint = details.tint = spec && spec.kind === 'block' ? houseTint(spec) : 1;
     data.weather = spec !== null;
-    data.aged = spec?.kind === 'block' ? AGED : 0;
+    data.aged = spec?.kind === 'block' || built.rooms ? AGED : 0;
     for (const p of built.parts) if (p.drawn) (p.furniture ? standIns : p.detail ? details : data).box(p.b, p.colour, p.covered);
     for (const m of built.models) {
       // the model fills its box: across it is its width, along its yaw its depth
@@ -95,7 +98,9 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
       const sx = m.box.max.x - m.box.min.x;
       const sz = m.box.max.z - m.box.min.z;
       const [x, y, z] = placePoint(place, (m.box.min.x + m.box.max.x) / 2, m.box.min.y, (m.box.min.z + m.box.max.z) / 2);
-      furniture.push({ kind: m.kind, x, y, z, yaw: m.yaw + (place?.yaw ?? 0), size: [turned ? sz : sx, m.box.max.y - m.box.min.y, turned ? sx : sz] });
+      const piece: FurniturePiece = { kind: m.kind, x, y, z, yaw: m.yaw + (place?.yaw ?? 0), size: [turned ? sz : sx, m.box.max.y - m.box.min.y, turned ? sx : sz], indoor: isInside(zones, { x, y: y + 0.3, z }), on: m.stand !== undefined };
+      furniture.push(piece);
+      if (m.stand !== undefined) lit.push({ piece, built, stand: m.stand / 2 });
     }
     for (const w of built.walls) data.wall(w);
     for (const r of built.ramps) data.ramp(r);
@@ -117,11 +122,19 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   small.castShadow = opts.landDetail >= 1; // (too many tiny triangles to draw twice on a phone)
   scene.add(small);
 
+  // the insides of the houses you can fly into
+  const rooms = new RoomsView(pieces, opts.landDetail < 1);
+  scene.add(rooms.group);
+
   // the furniture: 3D models, with plain boxes in their place until they have loaded
   const boxes = new THREE.Mesh(toGeometry(standIns), look.materials);
   boxes.receiveShadow = true;
   scene.add(boxes);
   const furnitureView = new FurnitureView(furniture, opts.landDetail < 1 ? FURNITURE_RANGE.low : FURNITURE_RANGE.high);
+  void rooms.lit.then((light) => {
+    for (const { piece, built, stand } of lit) piece.lit = light.get(built)?.[stand];
+    furnitureView.refresh();
+  });
   const produce = new Produce(opts.landDetail < 1 ? 12 : 27);
   scene.add(produce.mesh);
   const wireGeometry = new THREE.BufferGeometry();
@@ -141,7 +154,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
   treeView.group.renderOrder = 2;
   scene.add(treeView.group);
   // the whole village's shadows, seen from far off
-  look.village.cast(town);
+  look.village.cast(town, rooms.shades);
   scene.add(look.village.trees(trees));
   // blades of grass round the camera (not on phones)
   const grass = opts.landDetail >= 1 ? new GrassView(land, layout, (xz) => look.landColour(xz)) : null;
@@ -170,9 +183,11 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
     world,
     spawn: layout.spawn,
     zones,
+    cellarWays: cellarWays(layout),
     terrain,
     traffic,
     deliveries,
+    roomsReady: rooms.ready,
     ground: (x, z) => land.height(x, z),
     clearance: (p) => p.y - land.height(p.x, p.z) - tallest - CLEARANCE_MARGIN,
     update: (camera) => {
@@ -180,6 +195,7 @@ export function createTown(look: TownLook, opts: { landDetail: number } = { land
       treeView.update(camera);
       grass?.update(camera, land.height(camera.x, camera.z));
       furnitureView.update(camera);
+      rooms.update(camera);
       produce.update(camera);
       fleet.update(camera);
       scooters.update(camera);

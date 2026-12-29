@@ -1,5 +1,6 @@
 import { type AABB, box, toLocal } from './collision';
 import { OPENINGS } from './town/buildingGen';
+import { CELLAR, housePits } from './town/cellar';
 import { GARAGE } from './town/garage';
 import type { TownLayout } from './town/layout';
 import { placeBox } from './town/place';
@@ -26,8 +27,21 @@ export function interiorZones(layout: TownLayout): AABB[] {
       z = box(b.x0, 0, b.z0, b.x1, b.floors * GARAGE.level - GARAGE.slab, b.z1);
     }
     if (z) zones.push(placeBox(z, b.place));
+    if (b.cellar) {
+      const e = CELLAR.wall;
+      zones.push(placeBox(box(b.x0 + e, b.cellar.floor, b.z0 + e, b.x0 + b.cellar.a1, 0, b.z0 + e + CELLAR.depth), b.place));
+    }
   }
   return zones;
+}
+
+/** The open ways down to the cellars' doors: outdoors, but too narrow for the bots to fly. */
+export function cellarWays(layout: TownLayout): AABB[] {
+  return layout.buildings.flatMap((b) => {
+    if (!b.cellar) return [];
+    const way = housePits(b, 0).at(-1)!;
+    return [placeBox(box(way.x0, way.y, way.z0, way.x1, 0, way.z1), b.place)];
+  });
 }
 
 /** Is point p inside any of the zones? */

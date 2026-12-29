@@ -40,8 +40,9 @@ import {
 
 import { FAR_HALF, LAND_WARP, SEA_LEVEL, farLandGeometry, loadFarHeights } from './landscape';
 import { WALL_LINE } from '../world/terrain';
-import { VillageShadow } from './villageShadow';
+import { SHADE_LAYER, VillageShadow, shadeAt } from './villageShadow';
 import { LIGHT, SKY_GLOW, SUN_DIRECTION, Sky } from './sky';
+import { softEdge } from './softEdge';
 import { roadWear } from './marketRoad';
 import { groundMask, PLOT_SIZE } from './plots';
 import { createVillage } from '../world/town/layout';
@@ -209,6 +210,8 @@ export class TownLook {
       if (s.name === 'glass') this.materials[i].emissiveNode = vertexColor().rgb.mul(GLASS_GLOW);
     });
 
+    for (const m of this.materials) m.receivedShadowPositionNode = shadeAt;
+
     // light: the sun, and the sky photo all round (see sky.ts)
     this.sun = new THREE.DirectionalLight(LIGHT.sunColour, LIGHT.sun);
     this.sun.castShadow = true;
@@ -222,6 +225,8 @@ export class TownLook {
     cam.updateProjectionMatrix();
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.04;
+    (this.sun.shadow as unknown as { filterNode: ShaderNode }).filterNode = softEdge;
+    this.sun.shadow.camera.layers.enable(SHADE_LAYER);
     scene.add(this.sun, this.sun.target);
     renderer.shadowMap.enabled = true;
     this.village = new VillageShadow();
@@ -822,6 +827,8 @@ export class TownLook {
     this.pipeline?.dispose();
     const farPass = pass(this.farScene, this.farCamera);
     const prePass = pass(this.scene, camera);
+    // (glass would put its own slope over the ground behind it)
+    prePass.transparent = false;
     prePass.setMRT(mrt({ output: normalView }));
     const aoPass = ao(prePass.getTextureNode('depth'), prePass.getTextureNode(), camera);
     aoPass.resolutionScale = AO.resolution;

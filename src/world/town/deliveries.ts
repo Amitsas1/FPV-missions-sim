@@ -596,6 +596,8 @@ export class Deliveries {
       if (Math.hypot(ox.x - x, ox.z - z) < L.apart) return null;
     }
     const w = g.world;
+    // (nor down a cellar's steps)
+    if (w.ground?.pitAt?.(x, z, 0.8)) return null;
     const r = 0.3;
     const floor = w.floorBelow({ x, y, z }, r);
     for (const [ox, oz] of [[0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) {

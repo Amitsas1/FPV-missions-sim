@@ -44,7 +44,7 @@ export const ARCH_LAYERS = 5;
  * the wall, the curved underside, and collision boxes that follow the curve
  * (each layer's inner edge is where the curve is half-way up the layer).
  */
-export function archHead(out: Built, w: ArchWall, s0: number, s1: number, top: number, colour: number, steps = 8): void {
+export function archHead(out: Built, w: ArchWall, s0: number, s1: number, top: number, colour: number, steps = 8, /** Draws only the wall's face on this side: -1 at d0, 1 at d1 (the rooms draw the rest). */ only?: -1 | 1): void {
   const r = (s1 - s0) / 2;
   const sc = (s0 + s1) / 2;
   const spring = top - r;
@@ -58,6 +58,7 @@ export function archHead(out: Built, w: ArchWall, s0: number, s1: number, top: n
       [w.d0, -1],
       [w.d1, 1],
     ] as const) {
+      if (only && only !== sign) continue;
       // the wall face between the corner and the curve, as a fan from the corner
       for (let i = from; i < to; i++) {
         const [a0, b0] = pts[i];
@@ -66,7 +67,7 @@ export function archHead(out: Built, w: ArchWall, s0: number, s1: number, top: n
       }
     }
     // the curved underside, facing in towards the arch's centre
-    for (let i = from; i < to; i++) {
+    for (let i = from; !only && i < to; i++) {
       const [a0, b0] = pts[i];
       const [a1, b1] = pts[i + 1];
       const ma = (a0 + a1) / 2;

@@ -64,6 +64,10 @@ export interface Ground {
   contact(p: Vec3, r: number, out: Contact): number;
   /** Height of the ground at (x, z). */
   surface(x: number, z: number): number;
+  /** The same, but the bottom of a hole dug there (a cellar). */
+  floor?(x: number, z: number): number;
+  /** The hole dug at (x, z), or within `margin` metres of it, if there is one. */
+  pitAt?(x: number, z: number, margin?: number): object | null;
 }
 
 /** A touch between the drone's sphere and the world. n points away from the surface. */
@@ -178,19 +182,31 @@ export class CollisionWorld {
   /**
    * Drop a sphere straight down from p until it rests on something facing up
    * (a floor, deck, ramp, roof or the ground). Returns the sphere centre's
-   * height there. Walls it slides past on the way down are ignored.
+   * height there. Walls it slides past on the way down are ignored. A floor
+   * more than `drop` below p is not looked for (-Infinity).
    */
-  floorBelow(p: Vec3, r: number): number {
+  floorBelow(p: Vec3, r: number, drop = Infinity): number {
     const out: Contact[] = [];
     const step = 0.05;
     const groundY = this.groundAt(p.x, p.z);
     const q = { x: p.x, y: Math.max(p.y, groundY + r), z: p.z };
+    // where a bigger sphere touches nothing, a small one can fall as far as that is bigger: in a high hall
+    // that takes a few strides, not hundreds of small steps (and ends at the same height)
+    let stride = 0.8;
+    let wait = 0;
     for (; q.y > groundY + r - step; q.y -= step) {
+      if (p.y - q.y > drop + 2 * step) return -Infinity;
       // not onto a passing car's roof
       const n = this.sphereContacts(q, r, out, false);
       let lift = -1;
       for (let i = 0; i < n; i++) if (out[i].ny > 0.7) lift = Math.max(lift, out[i].depth);
       if (lift >= 0) return q.y + lift;
+      if (n > 0 || wait-- > 0) continue;
+      if (this.sphereContacts(q, r + stride, out, false) === 0) {
+        q.y -= stride;
+        stride = Math.min(1.6, stride * 2);
+      } else if (stride > 0.1) stride /= 2;
+      else wait = 5;
     }
     return groundY + r;
   }
@@ -205,9 +221,10 @@ export class CollisionWorld {
     return this.foliage ? this.foliage.density(p) : 0;
   }
 
-  /** Height of the ground (flat or terrain) at (x, z), ignoring boxes. */
+  /** Height of the ground (flat or terrain; the bottom, in a cellar's hole) at (x, z), ignoring boxes. */
   groundAt(x: number, z: number): number {
-    return this.ground ? this.ground.surface(x, z) : this.groundY;
+    if (!this.ground) return this.groundY;
+    return this.ground.floor ? this.ground.floor(x, z) : this.ground.surface(x, z);
   }
 
   /**

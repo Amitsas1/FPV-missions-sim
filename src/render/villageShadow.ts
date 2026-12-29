@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { max, mix, positionWorld, shadow, smoothstep, uniform } from 'three/tsl';
+import { max, mix, modelWorldMatrix, positionLocal, positionWorld, shadow, smoothstep, uniform, varying } from 'three/tsl';
 import { TREE_SHAPES, type Tree } from '../world/town/trees';
 import { SUN_DIRECTION } from './sky';
 
@@ -8,10 +8,20 @@ type ShaderNode = any;
 
 /** Things on this layer are drawn into the village's own shadow map (some, like the tree stand-ins, only there). */
 const LAYER = 3;
+/** Things on this one are drawn into the sharp shadows near the drone, and nowhere else. */
+export const SHADE_LAYER = 4;
 /** How much of the land it covers: this far each way from its middle, across the sunbeams (metres). */
 const HALF = 560;
 /** The middle of what it covers. */
 const MIDDLE = new THREE.Vector3(0, 0, -60);
+
+/**
+ * Where a face asks whether it is in the sun: always a place on the face
+ * itself. (Smoothed edges are worked out from the middle of the pixel, which on
+ * a face thinner than a pixel lies past it, in the air: ledges in the shade of
+ * a wall got rows of sunlit dots.)
+ */
+export const shadeAt = (varying as ShaderNode)((modelWorldMatrix as ShaderNode).mul(positionLocal).xyz).setInterpolation('perspective', 'centroid') as ShaderNode;
 
 /**
  * Shadows for the whole village, beyond the sharp ones near the drone. The

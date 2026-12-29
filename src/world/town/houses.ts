@@ -30,6 +30,8 @@ export const HOUSE_COLOURS = {
   sandstone: [0xdcc39a, 0xd2b68b, 0xe2cca6] as const,
   /** Lighter dressed stone: corners and arches. */
   dressed: 0xeadbbd,
+  /** The same stone from other beds of the quarry. */
+  quarry: [0xe0d0b0, 0xf1e4ca] as const,
   /** Bare concrete of an unfinished house. */
   bare: 0xb3aea4,
   worn: 0x988c7a,
@@ -133,7 +135,7 @@ export function wallFaces(x0: number, z0: number, x1: number, z1: number): Face[
 }
 
 /** A flat rectangle on a wall, `d` out from it. */
-function wallRect(out: Built, f: Face, s0: number, s1: number, y0: number, y1: number, d: number, colour: number): void {
+export function wallRect(out: Built, f: Face, s0: number, s1: number, y0: number, y1: number, d: number, colour: number): void {
   addPoly(out, [f.at(s0, y0, d), f.at(s1, y0, d), f.at(s1, y1, d), f.at(s0, y1, d)], f.out, colour, true);
 }
 
@@ -156,7 +158,7 @@ function decorBox(out: Built, b: AABB, colour: number, solid = false): void {
 }
 
 /** The outside half of an air conditioner on two brackets: a fan behind a grille, and slots down one side. */
-function cooler(out: Built, f: Face, s: number, y: number, C: typeof HOUSE_COLOURS): void {
+export function cooler(out: Built, f: Face, s: number, y: number, C: typeof HOUSE_COLOURS): void {
   out.parts.push({ b: wallBox(f, s - 0.4, s + 0.4, y, y + 0.55, 0, 0.32), colour: C.ac, solid: true, drawn: false });
   decorBox(out, wallBox(f, s - 0.4, s + 0.4, y, y + 0.55, 0.06, 0.32), C.ac);
   for (const k of [-0.28, 0.28]) decorBox(out, wallBox(f, s + k - 0.02, s + k + 0.02, y - 0.04, y, 0, 0.31), C.iron);
@@ -177,7 +179,7 @@ function cooler(out: Built, f: Face, s: number, y: number, C: typeof HOUSE_COLOU
 }
 
 /** Striped awning cloth on a frame, from height y0 at d0 down to y1 at d1, sagging a little, with a scalloped flap along the low edge. */
-function awningCloth(out: Built, f: Face, s0: number, s1: number, y0: number, d0: number, y1: number, d1: number, colour: number): void {
+export function awningCloth(out: Built, f: Face, s0: number, s1: number, y0: number, d0: number, y1: number, d1: number, colour: number): void {
   const n = Math.max(4, Math.round((s1 - s0) / 0.42)) | 1;
   const at = (i: number, v: number): number[] => f.at(s0 + ((s1 - s0) * i) / n, y0 + (y1 - y0) * v - 0.09 * Math.sin(Math.PI * v) - 0.012 * (i % 2), d0 + (d1 - d0) * v);
   const flap = (i: number, drop: number): number[] => f.at(s0 + ((s1 - s0) * i) / n, y1 - 0.012 * (i % 2) - drop, d1);
@@ -190,18 +192,18 @@ function awningCloth(out: Built, f: Face, s0: number, s1: number, y0: number, d0
     }
     // (the stripes show through from below, but nobody sees the sag there)
     addPoly(out, [at(i, 1), at(i + 1, 1), at(i + 1, 0), at(i, 0)], [-f.out[0] * 0.4, -1, -f.out[2] * 0.4], c, true);
-    const q = [flap(i + 0.12, 0.17), flap(i + 0.88, 0.17), at(i + 1, 1), at(i, 1)];
-    addPoly(out, q, f.out, c, true);
-    addPoly(out, [...q].reverse(), back, c, true);
+    // (the flaps hang side by side, their lower edge round; plainer on the side towards the wall)
+    const hung = (along: number[]): number[][] => [...along.map((k) => flap(i + k, 0.1 + 0.07 * Math.sqrt(1 - (k * 2 - 1) ** 2))), at(i + 1, 1), at(i, 1)];
+    addPoly(out, hung([0, 0.1, 0.5, 0.9, 1]), f.out, c, true);
+    addPoly(out, hung([0, 0.5, 1]).reverse(), back, c, true);
   }
 }
 
 /** A window or door with a round top (the arch springs at y1 - half the width). */
-function wallArch(out: Built, f: Face, s0: number, s1: number, y0: number, y1: number, d: number, colour: number): void {
+function wallArch(out: Built, f: Face, s0: number, s1: number, y0: number, y1: number, d: number, colour: number, steps = 10): void {
   const r = (s1 - s0) / 2;
   const spring = y1 - r;
   const pts = [f.at(s0, y0, d), f.at(s1, y0, d)];
-  const steps = 10;
   for (let i = 0; i <= steps; i++) {
     const a = (Math.PI * i) / steps;
     pts.push(f.at(s0 + r + r * Math.cos(a), spring + r * Math.sin(a), d));
@@ -250,7 +252,7 @@ export function archedWindow(out: Built, f: Face, s: number, w: number, y: numbe
 }
 
 /** A box sticking out of a wall: s0..s1 along it, y0..y1 up, d0..d1 out. */
-function wallBox(f: Face, s0: number, s1: number, y0: number, y1: number, d0: number, d1: number): AABB {
+export function wallBox(f: Face, s0: number, s1: number, y0: number, y1: number, d0: number, d1: number): AABB {
   const a = f.at(s0, y0, d0);
   const b = f.at(s1, y1, d1);
   return box(a[0], a[1], a[2], b[0], b[1], b[2]);
@@ -469,11 +471,13 @@ function southInHouse(spec: BuildingSpec): [number, number] {
 
 /**
  * What stands on a flat roof at height y over x0..x1, z0..z1: a stair hut,
- * water tanks and rows of solar panels facing south.
+ * water tanks and rows of solar panels facing south. `taken`: what already
+ * stands there (a chimney).
  */
-export function roofClutter(out: Built, spec: BuildingSpec, x0: number, z0: number, x1: number, z1: number, y: number, rand: () => number, wall: number): void {
+export function roofClutter(out: Built, spec: BuildingSpec, x0: number, z0: number, x1: number, z1: number, y: number, rand: () => number, wall: number, taken: readonly Spot[] = []): void {
   const C = HOUSE_COLOURS;
   const plan = new RoofPlan({ x0: x0 + 0.5, z0: z0 + 0.5, x1: x1 - 0.5, z1: z1 - 0.5 }, rand);
+  for (const s of taken) plan.take(s);
   const area = (x1 - x0) * (z1 - z0);
   // a stair hut over the stairs, in a corner
   if (area > 60 && rand() < 0.6) {
@@ -686,7 +690,7 @@ export function floorFaces(b: BuildingSpec, floor: number): Face[] {
 
 // Draw only exposed faces of a parapet. The collision volume is the full wall.
 // s runs along the outside face, and negative d points into the terrace.
-function parapet(out: Built, f: Face, s0: number, s1: number, y: number, h: number,
+export function parapet(out: Built, f: Face, s0: number, s1: number, y: number, h: number,
   width: number, wall: number, ends = false, reach: [number, number] = ends ? [0.015, 0.015] : [width + 0.015, width + 0.015]): void {
   const p = (s: number, v: number, d: number) => f.at(s, y + v, -d);
   const a = p(s0,0,0), b = p(s1,0,0), c = p(s1,h,0), d = p(s0,h,0);
@@ -877,7 +881,7 @@ export function houseParts(spec: BuildingSpec, out: Built): void {
         const fw = 0.07;
         if (stone) {
           wallArch(out, face, s - winW / 2, s + winW / 2, sill, sill + winH, 0.02, C.frame[1]);
-          wallArch(out, face, s - winW / 2 + fw, s + winW / 2 - fw, sill + fw, sill + winH - fw, 0.03, C.glass);
+          wallArch(out, face, s - winW / 2 + fw, s + winW / 2 - fw, sill + fw, sill + winH - fw, 0.03, C.glass, 8);
         } else {
           casement(out, face, s, winW, sill, winH, frame);
         }

@@ -38,6 +38,24 @@ export const TERRAIN = {
   maxGrade: 0.12,
 };
 
+/**
+ * A hole dug into a plot (a cellar and the steps down to it): inside it there
+ * is no ground, only what is built there. In the plot's own coordinates;
+ * `y` is the height of its floor in the world.
+ */
+export interface Pit {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  y: number;
+}
+
+/** A pit and the frame it is turned with. */
+export interface PlacedPit extends Pit {
+  turn?: Pad['turn'];
+}
+
 /** A flat area: the village square, a building plot. */
 export interface Pad {
   x0: number;
@@ -54,6 +72,12 @@ export interface Pad {
   turn?: { x: number; z: number; cos: number; sin: number };
   /** How far past its edge the land stays exactly level with it, metres (default 1.2). */
   core?: number;
+  /** Holes dug into it (cellars). */
+  pits?: Pit[];
+  /** How much of its street side (z1) slopes to meet the road there, metres. */
+  lean?: number;
+  /** Steps lower than this round its edge have no wall, metres (default TERRAIN.leastWall and a little). */
+  leastWall?: number;
 }
 
 /** A wall near a spot: see `Terrain.wallNear`. */
@@ -109,6 +133,8 @@ export class Terrain {
   private readonly detail: Noise2D;
   /** Pads and road segments near each 32 m cell. */
   private readonly index = new Map<number, Mod[]>();
+  /** Every hole dug into the plots. */
+  readonly pits: readonly PlacedPit[];
 
   constructor(
     readonly seed: number,
@@ -117,6 +143,7 @@ export class Terrain {
   ) {
     this.noise = new Noise2D(seed);
     this.detail = new Noise2D(seed + 1);
+    this.pits = pads.flatMap((pad) => (pad.pits ?? []).map((pit) => ({ ...pit, turn: pad.turn })));
     for (const pad of pads) {
       const b = padBounds(pad);
       this.addToIndex(b.x0 - pad.blend, b.z0 - pad.blend, b.x1 + pad.blend, b.z1 + pad.blend, { kind: 'pad', pad });
@@ -230,7 +257,7 @@ export class Terrain {
   /**
    * How far (x, z) is outside the edge of the nearest road or plot (negative: on it), metres; Infinity if none is near.
    * The edge is the middle of the strip where the land changes from level to hillside.
-   * `rim` keeps that road's or plot's own height, and how wide the strip is.
+   * `rim` keeps that road's or plot's own height, how wide the strip is, and the lowest step that gets a wall.
    */
   gap(x: number, z: number): number {
     let best = Infinity;
@@ -240,10 +267,12 @@ export class Terrain {
       let d: number;
       let flat: number;
       let y: number;
+      let least = TERRAIN.leastWall + 0.1;
       if (m.kind === 'pad') {
         flat = m.pad.core ?? 1.2;
         d = padEdge(m.pad, x, z) - flat / 2;
-        y = m.pad.y;
+        y = padHeight(m.pad, list, x, z);
+        least = m.pad.leastWall ?? least;
       } else {
         const near = nearestOnRoad(m.road, m.seg, x, z);
         flat = m.road.core ?? 1.2;
@@ -254,11 +283,12 @@ export class Terrain {
       best = d;
       this.rim.y = y;
       this.rim.flat = flat;
+      this.rim.least = least;
     }
     return best;
   }
 
-  private readonly rim = { y: 0, flat: 0 };
+  private readonly rim = { y: 0, flat: 0, least: 0 };
 
   /**
    * The wall that holds up the edge of a road or a plot near (x, z), where
@@ -268,7 +298,7 @@ export class Terrain {
     const back = 1.5;
     const gap = this.gap(x, z);
     if (gap < -Math.max(front, back, least) || gap > Math.max(front + TERRAIN.fill, back, least)) return null;
-    const { y, flat } = this.rim;
+    const { y, flat, least: lowest } = this.rim;
     const e = 0.25;
     let ox = this.gap(x + e, z) - this.gap(x - e, z);
     let oz = this.gap(x, z + e) - this.gap(x, z - e);
@@ -279,7 +309,7 @@ export class Terrain {
     // the hillside just outside, clear of the levelled strip
     const far = Math.max(flat / 2 + 0.08, TERRAIN.fill + 0.1);
     const land = this.height(x + ox * (far - gap), z + oz * (far - gap));
-    if (Math.abs(land - y) < TERRAIN.leastWall + 0.1) return null;
+    if (Math.abs(land - y) < lowest) return null;
     const cut = land > y;
     const s = cut ? gap : TERRAIN.fill - gap;
     if (s < -front || s > Math.max(back, least)) return null;
@@ -307,7 +337,7 @@ export class Terrain {
         let flat: number;
         if (m.kind === 'pad') {
           d = padDistance(m.pad, x, z);
-          y = m.pad.y;
+          y = padHeight(m.pad, list, x, z);
           blend = m.pad.blend;
           flat = m.pad.core ?? 1.2;
         } else {
@@ -399,11 +429,32 @@ export class Terrain {
     return h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
   }
 
+  /** The hole dug at (x, z), counting `margin` metres round it, if there is one. */
+  pitAt(x: number, z: number, margin = 0): PlacedPit | null {
+    for (const pit of this.pits) {
+      const t = pit.turn;
+      const dx = t ? x - t.x : x;
+      const dz = t ? z - t.z : z;
+      const lx = t ? dx * t.cos - dz * t.sin : dx;
+      const lz = t ? dx * t.sin + dz * t.cos : dz;
+      if (lx > pit.x0 - margin && lx < pit.x1 + margin && lz > pit.z0 - margin && lz < pit.z1 + margin) return pit;
+    }
+    return null;
+  }
+
+  /** The lowest you can get at (x, z): the ground, or the floor of a hole dug into it. */
+  floor(x: number, z: number): number {
+    const pit = this.pitAt(x, z);
+    return pit ? Math.min(pit.y, this.surface(x, z)) : this.surface(x, z);
+  }
+
   /**
    * The drone's sphere against the drawn ground. Writes at most one contact
    * (the closest point of the ground) and returns how many it wrote.
    */
   contact(p: Vec3, r: number, out: Contact): number {
+    // no ground in a hole: its walls and floor are built
+    if (this.pitAt(p.x, p.z)) return 0;
     const ground = this.groundContact(p, r, out);
     // the drystone wall in front of a terrace's bank or round a plot, and the ledge on top of it
     let depth = ground ? out.depth : 0;
@@ -552,6 +603,26 @@ function padDistance(p: Pad, x: number, z: number): number {
     lz = dx * t.sin + dz * t.cos;
   }
   return Math.hypot(Math.max(p.x0 - lx, 0, lx - p.x1), Math.max(p.z0 - lz, 0, lz - p.z1));
+}
+
+/** How high a plot is at (x, z): level, but for a street side that slopes to the nearest road in `near`. */
+function padHeight(p: Pad, near: readonly Mod[], x: number, z: number): number {
+  if (!p.lean) return p.y;
+  const t = p.turn;
+  const lz = t ? (x - t.x) * t.sin + (z - t.z) * t.cos : z;
+  const down = Math.min(lz, p.z1) - (p.z1 - p.lean);
+  if (down <= 0) return p.y;
+  let left = Infinity;
+  let y = p.y;
+  for (const m of near) {
+    if (m.kind !== 'road') continue;
+    const at = nearestOnRoad(m.road, m.seg, x, z);
+    const d = Math.max(0, at.d - m.road.halfWidth - m.road.shoulder - ROAD_LEVEL);
+    if (d >= left) continue;
+    left = d;
+    y = at.y;
+  }
+  return p.y + ((y - p.y) * down) / (down + left);
 }
 
 /** Nearest point of a road's centre line (among the listed segments): distance and road height there. */
