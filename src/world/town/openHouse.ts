@@ -1,5 +1,5 @@
 import { type ArchWall, archSolids } from './arches';
-import { type Built, addPoly, emptyBuilt } from './built';
+import { type Built, type Poly, addPoly, emptyBuilt } from './built';
 import { UNDER_FLOOR } from './cellar';
 import { Frame } from './frame';
 import { CORNICE, FOOT, between } from './houseFronts';
@@ -96,6 +96,8 @@ class Maker {
   private readonly old: boolean;
   /** What the mason makes, for the rooms' mesh. */
   private readonly stones = emptyBuilt();
+  /** The side of the house each stone is on, 1 to 4. */
+  private readonly sides = new Map<Poly, number>();
   private readonly balconies: { face: Face; s0: number; s1: number; y0: number; y1: number }[] = [];
   private readonly joinery: Finish;
   private readonly timber: Finish;
@@ -438,6 +440,7 @@ class Maker {
     const chips = houseRandom(`${this.spec.id}/stones`);
     const roof = this.b.y1 === this.spec.floors * fh;
     for (const f of b.faces) {
+      const first = stones.polys.length;
       const cut = b.holes[f.side];
       const slabs = this.balconies.filter((q) => q.face.side === f.side).map((q) => ({ ...q, shutter: -TRIM.wide }));
       for (const o of cut) {
@@ -491,6 +494,7 @@ class Maker {
           quoins(stones, f, n ? y0 + 0.055 : 0.54, y1 - (y1 === b.y1 && roof ? 0.4 : 0.12), clear, chips);
         }
       }
+      for (const p of stones.polys.slice(first)) this.sides.set(p, 1 + b.faces.indexOf(f));
     }
   }
 
@@ -504,8 +508,10 @@ class Maker {
       const flat = Math.abs(n[1]) > 0.7 * Math.hypot(n[0], n[1], n[2]);
       const across = Math.abs(n[0]) > Math.abs(n[2]) ? 1 : 0;
       const uv = p.curve?.uvs ?? pts.map((q): [number, number] => (flat ? [q[0], q[1]] : [q[across], q[2]]));
+      m.side = this.sides.get(p) ?? 0;
       m.face(pts, own(n), stoneOf(p.colour), uv, p.detail ? 'fit' : 'shell', null, [], p.curve?.normals.map(own));
     }
+    m.side = 0;
     for (const p of this.stones.parts) {
       if (p.drawn) m.box(p.b.min.x, p.b.max.x, p.b.min.z, p.b.max.z, p.b.min.y, p.b.max.y, stoneOf(p.colour), { bevel: 0.006, layer: 'shell', loose: true });
       this.out.parts.push({ ...p, drawn: false });

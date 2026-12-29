@@ -55,7 +55,8 @@ interface More {
 
 /** Places things in a room. */
 class Placer {
-  constructor(private readonly area: Rect) {}
+  /** `line`: how high the darker paint goes, if there is any. */
+  constructor(private readonly area: Rect, private readonly line = 0) {}
 
   /** With its back to a wall, its middle at `s` along it. */
   by(back: Wall, s: number, name: `${string}/${string}` | FurnitureKind, more: More = {}): Item {
@@ -108,11 +109,10 @@ class Placer {
     return set;
   }
 
-  /** On a wall: its middle at `s`, its foot at `y`. */
-  /** `y`: its middle. */
+  /** On a wall: its middle at `s` and `y` up. A picture hangs clear of the line of the darker paint. */
   pic(back: Wall, s: number, y: number, w: number, h: number, kind: number, name?: Name, d?: number): Item {
     const at = { F: this.area.t0, B: this.area.t1, L: this.area.s0, R: this.area.s1 }[back];
-    return picture(back, at, s, y - h / 2, w, h, kind, name, d);
+    return picture(back, at, s, name ? y - h / 2 : Math.max(y - h / 2, this.line + 0.12), w, h, kind, name, d);
   }
 
   /** A carpet, `w` along a and `d` along b. */
@@ -151,7 +151,7 @@ function room(floor: number, at: readonly [number, number, number, number], look
 
 function fitted(floor: number, area: Rect, look: Look, openings: ShellOpening[], put: (p: Placer) => (Item | Item[])[], lamps: Lamp[], more: Partial<OpenRoom>): OpenRoom {
   const { s0, s1, t0, t1 } = area;
-  const items = put(new Placer(area)).flatMap((i) => (typeof i[0] === 'string' ? [i as Item] : (i as Item[])));
+  const items = put(new Placer(area, Math.max(...[look, ...(more.rooms ?? [])].map((r) => r.dado?.[0] ?? 0)))).flatMap((i) => (typeof i[0] === 'string' ? [i as Item] : (i as Item[])));
   return { floor, area, walls: [], rooms: [{ in: [(s0 + s1) / 2, (t0 + t1) / 2], ...look }], items, lamps, openings, ...more };
 }
 

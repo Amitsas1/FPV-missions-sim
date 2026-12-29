@@ -107,6 +107,8 @@ export interface RoomFace {
   /** Its chart and each corner's place on it, metres; null: lit by the air around it. */
   chart: number | null;
   st: [number, number][];
+  /** Which side of the house it is on, if its light must not be shared round the corner (see spotIds). */
+  side?: number;
 }
 
 /** Faces with less than this to a side are lit by the air around them, metres. (A hair under 24 cm: whether something just that wide counts must not turn on its last digit.) */
@@ -175,6 +177,8 @@ export class RoomMesh {
   readonly stands: Spot[] = [];
   /** While true, small things are part of the house's outside: they are drawn from afar too. */
   front = false;
+  /** While above 0: the side of the house that is being made (see RoomFace.side). */
+  side = 0;
   /** Where furniture touches the floor: from and to along the building's own x and z, and the floor's height. */
   readonly feet: [number, number, number, number, number, boolean?][] = [];
 
@@ -254,7 +258,7 @@ export class RoomMesh {
       uv = uv.slice().reverse();
       st = st.slice().reverse();
     }
-    this.faces.push({ points: world, normals: turned, uv, finish: f, layer: this.front && layer === 'fit' ? 'front' : layer, chart, st, outside: this.front });
+    this.faces.push({ points: world, normals: turned, uv, finish: f, layer: this.front && layer === 'fit' ? 'front' : layer, chart, st, outside: this.front, ...(this.side ? { side: this.side } : {}) });
   }
 
   /**
@@ -643,7 +647,8 @@ export function spotIds(mesh: RoomMesh): { count: number; of: (number[] | null)[
   const of = mesh.faces.map((f) => {
     if (f.chart !== null) return null;
     return f.points.map((p, i) => {
-      const key = ((octant(f.normals[f.normals.length > 1 ? i : 0]) * CELLS + cell(p[0])) * CELLS + cell(p[1])) * CELLS + cell(p[2]);
+      // (a strip along the front and one along the side meet at the corner: the middle of the two would be inside the house)
+      const key = (((octant(f.normals[f.normals.length > 1 ? i : 0]) + 14 * (f.side ?? 0)) * CELLS + cell(p[0])) * CELLS + cell(p[1])) * CELLS + cell(p[2]);
       let id = found.get(key);
       if (id === undefined) found.set(key, (id = found.size));
       return id;
@@ -726,6 +731,7 @@ export function roomsKey(houses: readonly RoomMesh[]): string {
       eat(f.finish.colour);
       eat(f.finish.stuff === 'glow' ? -1 : STUFF[f.finish.stuff].layer);
       eat(f.chart ?? -1);
+      if (f.side) eat(f.side);
       f.st.forEach(all);
     }
     m.charts.forEach(all);
